@@ -70,7 +70,7 @@ const PIL_MODE = {
   fight: N('Fighting'), box: N('Collecting a box'), roam: N('Patrolling'), gate: N('Going to the next wave'), flee: N('Going to a safe zone'),
   repair: N('Repairing'), idle: N('Waiting'), travel: N('Flying to the hunting map'), home: N('Going to the base before stopping'), sell: N('Going to sell the cargo'),
   ore: N('Harvesting ore'), hide: N('Hiding from an enemy pilot'), quest: N('Going to a quest giver'), gate_trip: N('Going to the galaxy gate'),
-  quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'),
+  quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'), quest_summon: N('Provoking the Cubikon'),
 };
 const PIL_REASON = {
   dead: N('Your ship is destroyed.'), jumping: N('Jumping through a portal.'), manual: N('You moved the ship: resuming in {0} s.'),
@@ -81,7 +81,7 @@ const PIL_STOP = {
   players: N('Enemy pilot nearby.'), gate_done: N('Galaxy gate completed.'), gate_not_built: N('The galaxy gate is not built.'),
   gate_lives: N('No life left for the galaxy gate.'), gate_lives_low: N("The gate's lives fell to the limit set: the gate is kept for later."), gate_no_route: N('No route to the galaxy gate.'), gate_none: N('No galaxy gate chosen.'),
   no_quest: N('No quest to play.'), quest_done: N('The chosen quest is done.'), quest_gone: N('The chosen quest is no longer accepted.'),
-  no_repair: N('Low HP and no repair robot.'),
+  no_repair: N('Low HP and no repair robot.'), no_rocket: N('No rocket in stock.'), rocket_forbidden: N('Rockets are forbidden by a quest.'),
 };
 // the journal's lines: the server sends the English template and its values (server/pilot, Pilot.note); each one is listed here so the
 // panel's languages carry it (test_pilot checks that every server template is here)
@@ -100,7 +100,7 @@ const PIL_NOTES = [N('Started in {0} mode.'), N('Stopped.'), N('Stopped: {0}'), 
   N("{0} does not leave the immobile alien\'s zone: left alone for a while."), N("{0} is inside an immobile alien\'s zone: HP too low to draw it out."),
   N('Cargo full and selling is off: quest step set aside.'), N('Skylab upgrade not possible (budget, credits or resources): quest step set aside.'),
   N('Laboratory upgrade not possible (the part is full): quest step set aside.'), N('Quest step made no progress for {0} minutes: set aside.'),
-  N('Quest step set aside: {0}')];
+  N('Quest step set aside: {0}'), N('Smart Bomb: {0} aliens around.')];
 const PIL_QKIND = { q_kill: N('aliens to destroy'), q_visit: N('a map to visit'), q_giver: N('back to the quest giver'),
   q_point: N('a point to reach'), q_travel: N('a distance to fly'), q_stay: N('time to spend on a map'), q_boxes: N('bonus boxes to collect'),
   q_ore: N('ore to collect'), q_grind: N('any aliens to destroy'), q_gate: N('a galaxy gate'), q_pvp: N('enemy pilots'),
@@ -738,10 +738,12 @@ function pilDraw(now) {
     live.add('n' + id);
     if (id === target) targetPos = p;
     if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) continue;
-    const type = r.types[tip] || {}, hunted = f & 8, ignored = f & 32;
+    const type = r.types[tip] || {}, hunted = f & 8, ignored = f & 32, commando = f & 64;
     const a = hunted && !ignored ? 1 : 0.42;
     if (f & 2) { ctx.beginPath(); ctx.arc(sx, sy, IS * 0.62, 0, 7); ctx.fillStyle = 'rgba(255,93,108,.22)'; ctx.fill(); }
     if (f & 1) { ctx.beginPath(); ctx.arc(sx, sy, IS * 0.62, 0, 7); ctx.strokeStyle = `rgba(255,93,108,${(f & 2 ? 0.95 : 0.55) * a})`; ctx.lineWidth = f & 2 ? 2 : 1.25; ctx.stroke(); }
+    if (commando) { ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, IS * 0.82, 0, 7); ctx.strokeStyle = 'rgba(255,214,74,.95)'; ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]); ctx.stroke(); ctx.restore(); }
     if (!pilDrawSprite(ctx, type.icon, sx, sy, IS, 0, a)) {
       ctx.globalAlpha = a; ctx.fillStyle = f & 1 ? '#ff5d6c' : '#b9c7da'; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
     }
@@ -957,7 +959,7 @@ function pilTip(hit, px, py) {
     body = [h('div', { class: 'pil-tip-head' }, pilSprite(type.icon, 26), h('b', null, pilName(type.name))),
       row(T('HP'), hpPct + ' %'), row(T('Behaviour'), f & 2 ? T('Attacking you') : f & 1 ? T('Attacks you on sight') : T('Attacks only when hit')),
       row(T('Hunted here'), f & 8 ? T('Yes') : T('No')), f & 16 ? row(T('Priority'), T('Yes')) : null, f & 32 ? row(T('Left alone'), T('took no damage')) : null,
-      !(f & 4) ? row(T('Can be attacked'), T('No')) : null];
+      f & 64 ? row(T('Commando'), T('Infiltration team')) : null, !(f & 4) ? row(T('Can be attacked'), T('No')) : null];
   } else if (hit.kind === 'pilot') {
     const [, name, , , , , comp, ship, hostile, attacking] = hit.d;
     body = [h('div', { class: 'pil-tip-head' }, gameIcon(ship, 26, null, 'ship'), h('b', null, name)), row(T('Company'), PIL_COMPANY[comp]?.[0] || '—'),
@@ -1116,6 +1118,11 @@ PILC.push({ id: 'travel', tab: 'mode:hunt', order: 10, build: () => pilCard('glo
   pilMapList('travel.maps', T('Empty: the bot stays on the map where it started.')),
   pilFields(field(T('Next map after (s) without aliens'), pilNum('travel.leave_empty_sec', 0, 3600, 10)))) });
 
+PILC.push({ id: 'commando', tab: 'mode:hunt', order: 15, build: () => pilCard('alien', T('Commando hunt (Infiltration)'),
+  T('While the Infiltration event has a commando team, the bot flies to its map, hunts the team for your company’s points and then goes back to its normal hunt. The commandos are targeted even while still hidden, and they are drawn on the live map.'),
+  pilCheck('travel.commando', T('Hunt the commando team automatically')),
+  h('p', { class: 'muted small', style: { margin: '6px 0 0' } }, T('Only during the event’s rounds (evening hours); the bot leaves ordinary aliens alone until the team is destroyed or escapes.'))) });
+
 PILC.push({ id: 'aliens', tab: ['mode:hunt', 'mode:quest'], order: 20, build: () => pilCard('alien', T('Aliens to hunt'),
   PIL.data.config.mode === 'quest' ? T('In Quests mode the quest picks the aliens; the stars still say which ones go first.') : null,
   h('div', { class: 'pil-aliens' })) });
@@ -1228,10 +1235,13 @@ PILC.push({ id: 'combat', tab: 'combat', order: 10, build: () => {
       pilCheck('launcher', T('Fire the rocket launcher when it is full'), T('The rocket launcher (RL-LB1, HST) fires its load at the target once it is fully loaded.')),
       pilCheck('avoid_aggressive', T('Avoid aggressive aliens'),
         T('While fighting or patrolling, keep away from the aggressive aliens that are not attacking yet.')),
-      pilCheck('clear_path', T('Clear the path between maps'),
-        T('On the way to another map (or the gate, the base, a quest giver), destroy the aggressive aliens attacking the ship or about to. Off: the ship keeps going.')),
+      pilCheck('clear_path', T('Clear the map'),
+        T('In every Auto Mode mode, attack every alien met on the way (passive ones too) and hostile pilots: player bots and players of another company or of a clan at war (clan mates, group members, alliances and non-aggression pacts are left alone), then go on to the mode\'s target. Off: only the mode\'s own targets.')),
       pilCheck('defend', T('Defend the work map'),
-        T('On the map the mode works on (hunting, mining, the quest), fight back against the aliens attacking the ship. Off: it ignores them and goes on.'))),
+        T('On the map the mode works on (hunting, mining, the quest), fight back against the aliens attacking the ship. Off: it ignores them and goes on.')),
+      pilCheck('smart_bomb.enabled', T('Smart Bomb when surrounded'),
+        T("When this many aliens attack the ship within the Smart Bomb's blast radius, drop it. Needs the SMB-01 fitted, 10 mines and 100 Xenomit; it is not used on the start map or in a galaxy gate.")),
+      pilFields(field(T('Enemies around'), pilNum('smart_bomb.count', 1, 30, 1)))),
     h('p', { class: 'desc', style: { marginTop: '12px' } }, T('Fire RCB-140 / RSB-75 each time their 3 s cooldown ends (RCB-140 first), then go back to the normal ammo.')),
     h('div', { class: 'row wrap', style: { gap: '14px' } }, slowCheck('ammunition_laser_rcb-140', 'RCB-140'), slowCheck('ammunition_laser_rsb-75', 'RSB-75')),
     h('p', { class: 'desc', style: { marginTop: '12px' } },

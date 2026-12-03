@@ -102,6 +102,7 @@ pub fn laser_weapon(
     target: Option<&str>,
     rng: &mut Random,
     cfg: &CombatCfg,
+    weapon_range: f64,
 ) -> WeaponStats {
     let ship = equipped_lasers(p, lasers);
     let base: f64 = ship.iter().map(|l| lasers.hit(l, target, false, rng)).sum();
@@ -122,7 +123,7 @@ pub fn laser_weapon(
     let _ = (lo, hi);
     WeaponStats {
         damage: (base * mult * roll) as i64,
-        range: cfg.laser_range * lasers.range_factor(&ship),
+        range: (cfg.laser_range * weapon_range * lasers.range_factor(&ship)).trunc(),
         cooldown: cfg.laser_interval,
         attack_type: 1,
     }
@@ -135,6 +136,7 @@ pub fn rocket_weapon(
     npc: &Value,
     rng: &mut Random,
     cfg: &CombatCfg,
+    weapon_range: f64,
 ) -> Option<WeaponStats> {
     let ammo = p.d["selected"].get("rocket").and_then(Value::as_str)?;
     let r = items.e.get("rockets")?.get(ammo)?;
@@ -143,6 +145,7 @@ pub fn rocket_weapon(
         .get(ammo)
         .and_then(Value::as_f64)
         .unwrap_or(cfg.rocket_range);
+    let range = (range * weapon_range).trunc();
     let roll = rng.uniform(cfg.damage_random.0, cfg.damage_random.1);
     Some(WeaponStats {
         damage: (damage * roll) as i64,

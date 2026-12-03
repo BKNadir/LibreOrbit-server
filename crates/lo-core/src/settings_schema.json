@@ -139,6 +139,19 @@
    "apply_mode": "instant"
   },
   {
+   "key": "weapon_range",
+   "name": "Range of your weapons",
+   "group": "ship",
+   "type": "multiplier",
+   "default": 1.0,
+   "min": 1.0,
+   "max": 100.0,
+   "cap": 100.0,
+   "step": 1.0,
+   "description": "Range of your lasers, rockets, particle cannon, Singularity Drive and Hellstorm (game values: lasers 600, most rockets 450-525 units), and the clear-path range. x1.5: 50% farther; x100: every ship on the largest maps. The P.E.T.'s laser uses it too.",
+   "apply_mode": "instant"
+  },
+  {
    "key": "rocket_cooldown",
    "name": "Rocket cooldown",
    "group": "ship",
@@ -449,6 +462,15 @@
    "type": "bool",
    "default": true,
    "description": "You can attack players and bots from your own company (as in the game): forbidden on your company's X-1 and X-2 maps, destroying them brings a penalty. When off, you cannot attack your own company (except clans at war).",
+   "apply_mode": "instant"
+  },
+  {
+   "key": "particle_allies",
+   "name": "Particle weapons hit allies",
+   "group": "combat",
+   "type": "bool",
+   "default": false,
+   "description": "The particle cannon's jump and chain (Helios, Indra) and the Singularity Drive's field also damage ships of your company, your clan (alliance, non-aggression pact) and your group. When off, these area effects spare them; aliens and other ships are still hit.",
    "apply_mode": "instant"
   },
   {
@@ -1738,6 +1760,19 @@
    "apply_mode": "instant"
   },
   {
+   "key": "bank_maximum",
+   "name": "Uridium Bank maximum",
+   "group": "economy",
+   "type": "number",
+   "default": 34500,
+   "min": 0,
+   "max": 34500,
+   "cap": 2147483647,
+   "unit": "U",
+   "description": "How much uridium the Uridium Bank accumulates before it stops (game value 34,500). Any value up to 2,147,483,647 can be typed in the box; the bank window shows it as its maximum.",
+   "apply_mode": "instant"
+  },
+  {
    "key": "cargo",
    "name": "Cargo capacity",
    "group": "economy",
@@ -1766,6 +1801,19 @@
    "type": "bool",
    "default": false,
    "description": "The P.E.T.'s enemy and resource locator gears point to the nearest target on the map with no range limit.",
+   "apply_mode": "instant"
+  },
+  {
+   "key": "pet_range",
+   "name": "P.E.T. range",
+   "group": "economy",
+   "type": "multiplier",
+   "default": 1.0,
+   "min": 1.0,
+   "max": 100.0,
+   "cap": 100.0,
+   "step": 1.0,
+   "description": "Ranges of the P.E.T.: auto-loot and auto-resource collection, locators, markers, mines, Heat Release, Sacrificial Flame, and how far it engages in combat. x1.5: 50% farther; x100: the whole map. Its laser follows the weapon range.",
    "apply_mode": "instant"
   },
   {

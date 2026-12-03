@@ -1,30 +1,38 @@
 //! Uridium Bank (OpenOrbit's `bank.py`, data `bank.json`): every uridium earned in the game is mirrored into the bank
-//! (up to the maximum); the accumulation is bought for credits once it reaches the minimum.
+//! (up to the maximum, the panel's "Uridium Bank maximum" setting `bank_maximum`, game value 34,500); the
+//! accumulation is bought for credits once it reaches the minimum.
 
 use crate::bundles::Msg;
 use crate::items::ItemData;
 use crate::shop::Shop;
+use lo_core::settings::Settings;
 use lo_data::GameData;
 use lo_save::Profile;
 use lo_save::hangar::num;
 use serde_json::json;
+use std::sync::Arc;
 
 pub struct Bank {
-    pub maximum: i64,
+    settings: Arc<Settings>,
     pub credit_price: i64,
     pub min_value: i64,
 }
 
 impl Bank {
-    pub fn load(data: &GameData) -> Result<Bank, String> {
+    pub fn load(data: &GameData, settings: Arc<Settings>) -> Result<Bank, String> {
         let b = data
             .raw("bank.json")
             .map_err(|e| format!("bank.json: {e}"))?;
         Ok(Bank {
-            maximum: b["maximum"].as_i64().unwrap_or(0),
+            settings,
             credit_price: b["credit_price"].as_i64().unwrap_or(0),
             min_value: b["min_value"].as_i64().unwrap_or(0),
         })
+    }
+
+    /// `maximum()`: the bank's maximum accumulation (the panel's Uridium Bank maximum).
+    pub fn maximum(&self) -> i64 {
+        self.settings.level("bank_maximum")
     }
 
     /// `value(p)`: the accumulation.
@@ -38,7 +46,7 @@ impl Bank {
         {
             return;
         }
-        let v = (Self::value(p) + n).min(self.maximum);
+        let v = (Self::value(p) + n).min(self.maximum());
         p.d["bank"] = json!(v);
         p.mark_dirty();
     }
@@ -53,7 +61,7 @@ impl Bank {
         (
             "UridiumBankInfoCommand".to_string(),
             json!({
-                "maxValue": self.maximum, "textKey": "", "secondsLeft": -1,
+                "maxValue": self.maximum(), "textKey": "", "secondsLeft": -1,
                 "price": if v >= self.min_value { format!("{} C", self.price(p)) } else { String::new() },
                 "imgKey": "", "currentValue": v,
             }),

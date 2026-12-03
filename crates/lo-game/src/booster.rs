@@ -250,7 +250,15 @@ pub fn tick(p: &mut Profile, now: f64, dt: f64) -> Vec<String> {
     gone
 }
 
-/// `AttributeBoosterUpdateCommand` fields (`update_cmd`).
+/// The client makes a `PlayerBoosterItem` with its own per-second countdown for every
+/// `boostedDetailsUpdate` entry; dozens of them crashed it inside UnityPlayer. Only this many timers
+/// are sent, always the same types (the first in the profile's order): a removed item's countdown
+/// keeps running in the client, so a stable set avoids creating more. `boostedAttributes` still
+/// counts every active booster.
+pub const DETAILS_MAX: usize = 10;
+
+/// `AttributeBoosterUpdateCommand` fields (`update_cmd`): every booster's effect, at most
+/// [`DETAILS_MAX`] timers; the others go to `boostedDetailsRemove`.
 pub fn update_cmd(
     items: &ItemData,
     p: &mut Profile,
@@ -266,14 +274,17 @@ pub fn update_cmd(
             json!({"attributeType": a, "value": x, "_": "BoosterUpdateModule"})
         })
         .collect();
-    let mut act = active(p, now);
-    act.sort_by(|a, b| a.0.cmp(&b.0));
-    let details: Vec<Value> = act
-        .into_iter()
+    // At most DETAILS_MAX timers, the first ones in the profile's order; the others are removed.
+    let act = active(p, now);
+    let visible = &act[..act.len().min(DETAILS_MAX)];
+    let mut gone: std::collections::BTreeSet<&str> = removed.iter().map(String::as_str).collect();
+    gone.extend(act[visible.len()..].iter().map(|(l, _)| l.as_str()));
+    let details: Vec<Value> = visible
+        .iter()
         .map(|(l, s)| json!({"lootId": l, "secondsLeft": s.trunc() as i64, "_": "BoosterPlayerDetailModule"}))
         .collect();
-    let rem: Vec<Value> = removed
-        .iter()
+    let rem: Vec<Value> = gone
+        .into_iter()
         .map(|l| json!({"lootId": l, "secondsLeft": 0, "_": "BoosterPlayerDetailModule"}))
         .collect();
     json!({"boostedAttributes": attrs, "boostedDetailsUpdate": details, "boostedDetailsRemove": rem})

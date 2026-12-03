@@ -400,13 +400,14 @@ impl Assembly {
             };
             return json!({"_": "AssemblyRecipeUnavailableStatusModule", "type": kind});
         }
-        let seen = self.state(p)["seen"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(key)));
+        // isNew is always false: the client sorts the Available recipes with the new ones first
+        // (AssemblyRecipeModel.Sort: status type, then isNew, then the first output item), and
+        // AssemblyRecipeSelectRequest clears isNew on click, so every click re-sorted the list and the
+        // recipe under the cursor jumped away. The marker is cosmetic; upgrades.rs sends false too.
         json!({
             "_": "AssemblyRecipeAvailableStatusModule",
             "currentBuildCount": self.build_count(p, key, cal, now),
-            "isNew": !seen,
+            "isNew": false,
         })
     }
 

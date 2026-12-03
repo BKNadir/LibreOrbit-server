@@ -299,7 +299,7 @@ impl Game {
         let auction = auction::Auction::load(&data)?;
         let autopilot = autopilot::Autopilot::load(&data)?;
         let gates = gates::Gates::load(&data)?;
-        let bank = bank::Bank::load(&data)?;
+        let bank = bank::Bank::load(&data, settings.clone())?;
         let rankings = rankings::Rankings::load(&data)?;
         let daily_months = data
             .raw("daily_login.json")
@@ -1636,7 +1636,8 @@ impl Session {
                             lo_game::pet::heat_msg(items, &mut p, now),
                         ];
                         let blast = (
-                            lo_game::pet::gear_value(items, &mut p, 20, "range"),
+                            (lo_game::pet::gear_value(items, &mut p, 20, "range")
+                                * self.game.settings.multiplier("pet_range", None)),
                             lo_game::pet::gear_value(items, &mut p, 20, "damage_per_sec"),
                         );
                         (msgs, blast)
@@ -1698,6 +1699,7 @@ impl Session {
                 } else {
                     let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     lo_game::pet::gear_value(&self.game.items, &mut p, gear_now, "range")
+                        * self.game.settings.multiplier("pet_range", None)
                 };
                 let chosen = self.pet_locate.get(&gear_now).copied();
                 let Some(me) = self.map.as_ref().map(|l| l.player) else {
@@ -1825,7 +1827,8 @@ impl Session {
                             let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
                             let items = &self.game.items;
                             (
-                                lo_game::pet::gear_value(items, &mut p, 10, "range"),
+                                (lo_game::pet::gear_value(items, &mut p, 10, "range")
+                                    * self.game.settings.multiplier("pet_range", None)),
                                 lo_game::pet::gear_value(items, &mut p, 10, "damage"),
                                 lo_game::pet::gear_value(items, &mut p, 10, "cooldown_sec"),
                             )
@@ -2151,7 +2154,8 @@ impl Session {
                     pulses,
                     duration,
                     gap,
-                    lo_game::pet::gear_value(items, &mut p, 17, "range"),
+                    (lo_game::pet::gear_value(items, &mut p, 17, "range")
+                        * self.game.settings.multiplier("pet_range", None)),
                     lo_game::pet::gear_value(items, &mut p, 17, "damage"),
                     lo_game::pet::gear_value(items, &mut p, 17, "cooldown_sec"),
                 )
@@ -2281,6 +2285,7 @@ impl Session {
             let range = {
                 let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
                 lo_game::pet::gear_value(&self.game.items, &mut p, t, "range")
+                    * self.game.settings.multiplier("pet_range", None)
             };
             if let Some(link) = &self.map {
                 let _ = link.handle.try_send(lo_world::MapCmd::PetGear {
@@ -2370,7 +2375,8 @@ impl Session {
                 id: uid,
                 speed,
                 follow,
-                laser_range: self.game.combat.laser_range,
+                laser_range: self.game.combat.laser_range
+                    * self.game.settings.multiplier("weapon_range", None),
                 hp,
                 max_hp,
                 shield,
@@ -2444,7 +2450,8 @@ impl Session {
         let (gear, range) = {
             let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
             let gear = p.d["pet"].get("gear").and_then(Value::as_i64).unwrap_or(1);
-            let range = lo_game::pet::gear_value(&self.game.items, &mut p, gear, "range");
+            let range = lo_game::pet::gear_value(&self.game.items, &mut p, gear, "range")
+                * self.game.settings.multiplier("pet_range", None);
             (gear, range)
         };
         if let Some(link) = &self.map {
@@ -6041,6 +6048,7 @@ impl Session {
                             Some(&name),
                             &mut self.rng,
                             &self.game.combat,
+                            self.game.settings.multiplier("weapon_range", None),
                         )
                     };
                     let _ = name;
@@ -6084,6 +6092,7 @@ impl Session {
                             Some(&name),
                             &mut self.rng,
                             &self.game.combat,
+                            self.game.settings.multiplier("weapon_range", None),
                         )
                     };
                     *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = Some(AttackTarget {
@@ -6125,6 +6134,7 @@ impl Session {
                             &self.game.world_data.cfg,
                             &mut self.rng,
                             &self.game.combat,
+                            self.game.settings.multiplier("weapon_range", None),
                         )
                     };
                     if let (Some(w), Some(link)) = (weapon, &self.map) {
@@ -6181,6 +6191,7 @@ impl Session {
                             &self.game.world_data.cfg,
                             &mut self.rng,
                             &self.game.combat,
+                            self.game.settings.multiplier("weapon_range", None),
                         )
                     };
                     if let (Some(w), Some(link)) = (weapon, &self.map) {
