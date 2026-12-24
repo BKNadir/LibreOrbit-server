@@ -1,4 +1,4 @@
-# LibreOrbit
+# LibreOrbit-server
 
 Serveur DarkOrbit libre, écrit en Rust, pour le client Unity original. LibreOrbit est une
 réécriture inspirée d'[OpenOrbit](https://github.com/kaanumay/OpenOrbit) (Kaan UMAY, licence MIT),

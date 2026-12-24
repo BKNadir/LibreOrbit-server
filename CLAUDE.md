@@ -1,4 +1,4 @@
-# LibreOrbit — guide for working on the project
+# LibreOrbit-server — guide for working on the project
 
 Avant tout développement, relire Obsidian/LibreOrbit/LibreOrbit - Architecture Rust.md et la respecter (crates, une tâche par carte, Session seule propriétaire du profil, GameEvent/Progression, SaveStore).
 

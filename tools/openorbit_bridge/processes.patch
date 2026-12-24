@@ -6,7 +6,7 @@ index 25cfc42..146c975 100644
  PORT_NAMES = {8090: 'Web login', 80: 'Web API', 8081: 'Game', 7771: 'Chat', 8099: 'Control channel'}
  SCRIPTS = {'web': 'web.py', 'game': 'game.py'}
  EARLY_EXIT_SEC = 15
-+# LibreOrbit (https://github.com/BKNadir/LibreOrbit): with LIBREORBIT_EXE=<path to libreorbit(.exe)> the panel starts LibreOrbit instead
++# LibreOrbit (https://github.com/BKNadir/LibreOrbit-server): with LIBREORBIT_EXE=<path to libreorbit(.exe)> the panel starts LibreOrbit instead
 +# of the Python server for the services listed in LIBREORBIT_SERVICES (comma-separated, default "web"). Same arguments, ports and logs.
 +LO_EXE = os.environ.get('LIBREORBIT_EXE')
 +LO_SERVICES = {s.strip() for s in (os.environ.get('LIBREORBIT_SERVICES') or 'web').split(',') if s.strip()}
