@@ -16,6 +16,7 @@ pub mod state;
 pub use alien::{AlienEntity, AlienKind};
 pub use combat::{Aim, AttackResult, Blow, Weapon};
 pub use loot::{BoxEntity, MineEntity, OreEntity};
+pub use loot::{Found, Placed};
 pub use msg::{
     Defense, MapCmd, NpcSnapshot, OutPacket, PeaceZone, RewardDelta, SessionMsg, ShipSnapshot,
     Stance,
@@ -372,6 +373,25 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 }) => {
                     let kind = state.box_check(player, &hash, clock.now());
                     let _ = reply.send(kind);
+                }
+                Some(MapCmd::FindItem {
+                    player,
+                    hash,
+                    reply,
+                }) => {
+                    let _ = reply.send(state.find_item(player, &hash, clock.now()));
+                }
+                Some(MapCmd::TakeItem {
+                    player,
+                    hash,
+                    seen,
+                    left,
+                    reply,
+                }) => {
+                    let _ = reply.send(state.take_item(player, &hash, &seen, left));
+                }
+                Some(MapCmd::Place { delay, pos, item }) => {
+                    state.place(clock.now() + delay, pos, item);
                 }
                 Some(MapCmd::TakeBox {
                     player,

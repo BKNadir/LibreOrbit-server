@@ -6,6 +6,7 @@
 mod fire;
 mod hull;
 mod multiplayer;
+mod pickup;
 mod player;
 
 use lo_core::pyrandom::Random;
@@ -514,6 +515,7 @@ impl Game {
                 honor: reward("honor"),
                 items: Vec::new(),
                 alien: None,
+                at: None,
             },
             create: lo_game::world::create_template(&self.world_ctx(), tip, id, true)?,
             model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -600,6 +602,7 @@ impl Game {
                         honor: reward("honor"),
                         items: Vec::new(),
                         alien: None,
+                        at: None,
                     },
                     create,
                     model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -1120,6 +1123,8 @@ struct Session {
     travel: Travel,
     /// The pilot's guns.
     fire: fire::Fire,
+    /// The clicked box the ship is flying to, and until when (`collect_wish`).
+    wish: Option<(String, f64)>,
     /// The repair robot, the shield refill and the combat music.
     hull: hull::Hull,
     /// When the map's last hit reached the ship (`last_hurt`).
@@ -1263,6 +1268,7 @@ pub(crate) struct MapLink {
 enum FromMap {
     Events(Vec<lo_core::GameEvent>),
     Reward(lo_world::RewardDelta),
+    PetItem(String),
 }
 
 /// See `Session::ach_tick`.
@@ -1327,6 +1333,7 @@ impl Session {
             held: Vec::new(),
             travel: Travel::default(),
             fire: Default::default(),
+            wish: None,
             hull: Default::default(),
             hurt_at: Default::default(),
             rng: Random::default(),
@@ -1799,6 +1806,7 @@ impl Session {
         let Some((name, data)) = d.alien else {
             return;
         };
+        let mut events = Vec::new();
         let game = self.game.clone();
         let now = lo_core::pytime::now();
         let pos = self.map_pos().await;
@@ -1913,6 +1921,9 @@ impl Session {
                 ));
                 msgs.extend(stats(&mut p, &mut self.rng));
             }
+            if let Some(at) = d.at {
+                msgs.extend(self.alien_drops(&mut p, &data, at, &boosts, &mut events, now));
+            }
             if let Some((n, key)) = self.streak.kill(now)
                 && game.settings.switch("kill_streak")
             {
@@ -1932,6 +1943,8 @@ impl Session {
         if !msgs.is_empty() {
             let _ = self.write(self.game.encode_msgs(msgs));
         }
+        let msgs = self.progress(events, now);
+        self.send_progress(msgs);
     }
 
     async fn run(mut self) {
@@ -1989,6 +2002,7 @@ impl Session {
                     }
                     self.fire_tick(now).await;
                     self.hull_tick(now).await;
+                    self.wish_tick(now).await;
                     let report = self.notice.flush(now);
                     if !report.is_empty() {
                         let _ = self.write(self.game.encode_msgs(report));
@@ -2002,6 +2016,9 @@ impl Session {
                     match m {
                         FromMap::Events(events) => self.on_events(events),
                         FromMap::Reward(d) => self.alien_reward(d).await,
+                        FromMap::PetItem(hash) => {
+                            self.pickup(&hash, true).await;
+                        }
                     }
                     self.drain_events();
                     continue;
@@ -6548,6 +6565,9 @@ impl Session {
                     self.game.log(&format!("   Spaceball box {h}"));
                     return Ok(());
                 }
+                if self.pickup(&h, false).await {
+                    return Ok(());
+                }
                 let Some(player) = self.map.as_ref().map(|l| l.player) else {
                     return Ok(());
                 };
@@ -6645,17 +6665,7 @@ impl Session {
                 if taken {
                     // The contents: `npc.json`'s bonus_boxes for a BONUS_BOX, `loot.py`'s draw for a keyed box.
                     let mut gained: Vec<(String, i64)> = Vec::new();
-                    if kind == "BONUS_BOX" {
-                        if let Some(list) = self.game.world_data.cfg["bonus_boxes"]
-                            .as_array()
-                            .filter(|a| !a.is_empty())
-                        {
-                            let row = self.rng.choice(list).clone();
-                            if let Some(loot) = row[0].as_str() {
-                                gained.push((loot.to_string(), row[1].as_i64().unwrap_or(1)));
-                            }
-                        }
-                    } else if self.game.loot.key(&kind).is_some() {
+                    if self.game.loot.key(&kind).is_some() {
                         let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
                         gained =
                             self.game
@@ -6718,23 +6728,8 @@ impl Session {
                 Ok(())
             }
             "HarvestRequest" => {
-                // The ore is mined when the ship is close enough; the cargo and the timer come later.
                 let h = d.msg.str("itemHash").unwrap_or("").to_string();
-                let Some(player) = self.map.as_ref().map(|l| l.player) else {
-                    return Ok(());
-                };
-                let mined = self
-                    .map_ask(|reply| lo_world::MapCmd::HarvestOre {
-                        player,
-                        hash: h.clone(),
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                    .is_some();
-                if mined {
-                    self.game.log(&format!("   mined ore {h}"));
-                }
+                self.harvest(&h).await;
                 Ok(())
             }
             "AttackLaserRequest" => self.laser_start(d.msg.int("targetId").unwrap_or(0)).await,
@@ -9406,6 +9401,9 @@ impl Session {
                             p.d["ship"]["shield"] = json!(shield);
                             p.mark_dirty();
                         }
+                        lo_world::SessionMsg::PetItem(hash) => {
+                            let _ = events2.send(FromMap::PetItem(hash));
+                        }
                         lo_world::SessionMsg::Nano(left) => {
                             let mut p = game2.lock();
                             p.d["ship"]["nanoHull"] = json!(left);
@@ -10017,6 +10015,7 @@ impl Session {
                             .unwrap_or(0),
                         items: Vec::new(),
                         alien: None,
+                        at: None,
                     },
                     // the packet the map task sends when the alien enters a view
                     create: w.npc_create(&c, n.id, now).unwrap_or(Value::Null),

@@ -19,6 +19,7 @@ pub mod bank;
 pub mod battle_pass;
 pub mod booster;
 pub mod bundles;
+pub mod cargo;
 pub mod cbs;
 pub mod cbs_assets;
 pub mod chromin;

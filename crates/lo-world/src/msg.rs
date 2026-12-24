@@ -21,6 +21,8 @@ pub struct RewardDelta {
     pub items: Vec<(String, i64)>,
     /// The destroyed alien's name and data: the session adds the bonuses and what else a kill gives.
     pub alien: Option<(String, Value)>,
+    /// Where it died.
+    pub at: Option<Pos>,
 }
 
 /// A message from a map to one of its sessions.
@@ -50,6 +52,8 @@ pub enum SessionMsg {
         hp: i64,
         shield: i64,
     },
+    /// The P.E.T. reached a box or an ore (its hash).
+    PetItem(String),
     /// The nano hull left after a hit.
     Nano(i64),
     /// An alien died; the Infiltration system counts its commandos (`infiltration.on_kill`).
@@ -307,6 +311,26 @@ pub enum MapCmd {
         player: PlayerId,
         hash: String,
         reply: tokio::sync::oneshot::Sender<Option<String>>,
+    },
+    /// The box or ore of that hash.
+    FindItem {
+        player: PlayerId,
+        hash: String,
+        reply: tokio::sync::oneshot::Sender<Option<crate::loot::Found>>,
+    },
+    /// Takes it if it still holds `seen`; `left` stays in the box.
+    TakeItem {
+        player: PlayerId,
+        hash: String,
+        seen: Value,
+        left: Option<Value>,
+        reply: tokio::sync::oneshot::Sender<bool>,
+    },
+    /// A box or an ore, in `delay` seconds.
+    Place {
+        delay: f64,
+        pos: Pos,
+        item: crate::loot::Placed,
     },
     /// Takes a box within the reach -> its type and its `RemoveCollectableCommand`.
     TakeBox {

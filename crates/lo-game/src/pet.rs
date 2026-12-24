@@ -609,7 +609,7 @@ fn next_xp(items: &ItemData, p: &Profile) -> Value {
 }
 
 /// `proto(key)`: the AI protocols' bonus (AI-HP, AI-SH; N.O.V.A. modifiers not ported).
-fn proto(items: &ItemData, p: &mut Profile, key: &str) -> f64 {
+pub fn proto(items: &ItemData, p: &mut Profile, key: &str) -> f64 {
     let ids = config_ids(p, "protocols");
     let protocols = pet(items)["protocols"].clone();
     let mut sum = 0.0;

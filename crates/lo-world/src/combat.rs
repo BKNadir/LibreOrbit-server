@@ -369,6 +369,7 @@ impl MapState {
             reward.honor = (reward.honor as f64 * k).round() as i64;
         }
         reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
+        reward.at = Some(dead.pos(now));
         self.reward(player, reward);
         // the Infiltration system counts its commandos (`on_kill`)
         self.send_msg(player, crate::msg::SessionMsg::AlienKilled { id: target });

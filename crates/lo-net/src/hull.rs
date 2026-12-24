@@ -261,6 +261,12 @@ impl Session {
         self.tell_map(0.0, gain);
     }
 
+    /// `near_zone`, on this pilot's map.
+    pub(crate) fn in_zone(&self, x: f64, y: f64, margin: f64) -> bool {
+        let zones = self.hull.stance.as_ref().map(|s| &s.zones);
+        zones.is_some_and(|z| z.iter().any(|z| z.holds(x, y, margin)))
+    }
+
     /// The new map knows nothing of the ship yet.
     pub(crate) fn forget_stance(&mut self) {
         self.hull.stance = None;

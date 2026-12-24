@@ -142,6 +142,8 @@ struct DroppedMine {
 }
 
 pub struct MapState {
+    /// Boxes and ores to come: `(when, where, what)`.
+    pub(crate) places: Vec<(f64, Pos, crate::loot::Placed)>,
     /// What the last `hit` really dealt, once reduced.
     pub(crate) last_damage: i64,
     pub map_id: MapId,
@@ -181,8 +183,8 @@ pub struct MapState {
     /// `(player, alien)` pairs whose client already has the alien.
     pub(crate) alien_visible: HashSet<(PlayerId, EntityId)>,
     /// `(player, hash)` pairs whose client already has the box / the ore.
-    box_visible: HashSet<(PlayerId, String)>,
-    ore_visible: HashSet<(PlayerId, String)>,
+    pub(crate) box_visible: HashSet<(PlayerId, String)>,
+    pub(crate) ore_visible: HashSet<(PlayerId, String)>,
     /// The mine fields' mines (client objects, sent when a ship joins).
     pub(crate) mines: Vec<MineEntity>,
     /// Aliens waiting to come back: `(due, id, kind, place)`. The id is reused so the session's alien data still
@@ -217,6 +219,7 @@ impl MapState {
     pub fn new(map_id: MapId) -> MapState {
         MapState {
             last_damage: 0,
+            places: Vec::new(),
             map_id,
             tick: 0,
             events: Vec::new(),
@@ -567,6 +570,7 @@ impl MapState {
         self.aliens.clear();
         self.alien_visible.clear();
         self.boxes.clear();
+        self.places.clear();
         self.ores.clear();
         self.mines.clear();
         self.respawns.clear();
@@ -594,6 +598,9 @@ impl MapState {
                 kind: lo_core::BoxKind::Normal,
                 reward: crate::msg::RewardDelta::default(),
                 end_time,
+                load: serde_json::Value::Null,
+                tag: None,
+                pet_wait: 0.0,
             },
         );
         id
@@ -619,6 +626,7 @@ impl MapState {
                 pos,
                 kind: lo_core::OreKind::Ore(loot),
                 amount,
+                home: pos,
             },
         );
         id
@@ -675,6 +683,9 @@ impl MapState {
                 kind: lo_core::BoxKind::Normal,
                 reward,
                 end_time: None,
+                load: serde_json::Value::Null,
+                tag: None,
+                pet_wait: 0.0,
             },
         );
         id
@@ -693,6 +704,7 @@ impl MapState {
                 pos,
                 kind,
                 amount,
+                home: pos,
             },
         );
         id
@@ -1054,42 +1066,18 @@ impl MapState {
         }
     }
 
-    /// The P.E.T. mined an ore (`world.finish_harvest` with `by_pet`): no player distance check.
-    fn pet_take_ore(&mut self, player: PlayerId, id: EntityId) {
-        let Some(o) = self.ores.remove(&id) else {
+    /// The P.E.T. reached a box or an ore: its session takes it (`take_box` / `finish_harvest` with `by_pet`), or leaves it there.
+    fn pet_reached(&mut self, player: PlayerId, id: EntityId, now: f64) {
+        const LEAVE_SEC: f64 = 30.0;
+        let hash = if let Some(b) = self.boxes.get_mut(&id) {
+            b.pet_wait = now + LEAVE_SEC;
+            b.hash.clone()
+        } else if let Some(o) = self.ores.get(&id) {
+            o.hash.clone()
+        } else {
             return;
         };
-        self.events.push(GameEvent::OreMined {
-            by: player,
-            ore: o.kind.clone(),
-            amount: o.amount,
-        });
-        self.send_packets(
-            player,
-            vec![OutPacket {
-                class: "RemoveCollectableCommand",
-                data: json!({"collected": true, "hash": o.hash}),
-            }],
-        );
-    }
-
-    /// The P.E.T. collected a box (`world.take_box` with `by_pet`): no player distance check.
-    fn pet_take_box(&mut self, player: PlayerId, id: EntityId) {
-        let Some(b) = self.boxes.remove(&id) else {
-            return;
-        };
-        self.box_visible.retain(|(_, h)| h != &b.hash);
-        self.events.push(GameEvent::BoxCollected {
-            by: player,
-            kind: b.kind.clone(),
-        });
-        self.send_packets(
-            player,
-            vec![OutPacket {
-                class: "RemoveCollectableCommand",
-                data: json!({"collected": true, "hash": b.hash}),
-            }],
-        );
+        self.send_msg(player, SessionMsg::PetItem(hash));
     }
 
     /// One P.E.T. shot at an alien (`pet.fight`): range from the P.E.T.'s own position, the alien's shield
@@ -1360,6 +1348,7 @@ impl MapState {
         let uncounted = dead.ab.contains_key("uncounted");
         let mut reward = dead.kind.reward.clone();
         reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
+        reward.at = Some(dead_pos);
         if !uncounted {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
         }
@@ -1475,6 +1464,12 @@ impl MapState {
                     let (sx, sy) = h.pos(now);
                     let mut best: Option<(f64, EntityId, Pos)> = None;
                     for b in self.boxes.values() {
+                        if b.pet_wait > now
+                            || b.tag
+                                .is_some_and(|t| self.by_player.get(&t) != Some(&pet.owner))
+                        {
+                            continue;
+                        }
                         if Pos::new(sx, sy).distance(b.pos) <= pet.range {
                             let d = Pos::new(px, py).distance(b.pos);
                             if best.is_none_or(|(bd, _, _)| d < bd) {
@@ -1580,13 +1575,13 @@ impl MapState {
         for (ore_id, owner) in ore_collects {
             if let Some(ship) = self.ships.get(&owner) {
                 let player = ship.player;
-                self.pet_take_ore(player, ore_id);
+                self.pet_reached(player, ore_id, now);
             }
         }
         for (box_id, owner) in collects {
             if let Some(ship) = self.ships.get(&owner) {
                 let player = ship.player;
-                self.pet_take_box(player, box_id);
+                self.pet_reached(player, box_id, now);
             }
         }
         for (owner, id, x, y, ms) in moves {
@@ -2009,6 +2004,7 @@ impl MapState {
     /// One tick: the aliens move and fire at the ships in range, then who sees whom is updated.
     pub fn step(&mut self, now: f64) {
         self.tick += 1;
+        self.place_step(now);
         let ships: Vec<(PlayerId, EntityId, Pos)> = self
             .ships
             .values()
@@ -3220,7 +3216,7 @@ impl MapState {
                     if !seen {
                         let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
                             class: "AddBoxCommand",
-                            data: json!({"hash": b.hash, "boxType": b.tip,
+                            data: json!({"hash": b.hash, "boxType": if b.tag.is_some_and(|t| t != *player) { "FROM_SHIP_BLOCKED" } else { &b.tip },
                                          "x": b.pos.x as i64, "y": b.pos.y as i64}),
                         }]));
                     }
@@ -3900,7 +3896,7 @@ mod tests {
     #[test]
     fn a_pet_collector_takes_a_box() {
         let mut s = MapState::new(1);
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         s.join(
             ShipSnapshot {
                 player: PlayerId(7),
@@ -3921,16 +3917,15 @@ mod tests {
         for t in 3..40 {
             s.step(t as f64);
         }
-        assert!(s.events.iter().any(|e| matches!(
-            e,
-            GameEvent::BoxCollected { by, .. } if *by == PlayerId(7)
-        )));
+        assert!(
+            std::iter::from_fn(|| rx.try_recv().ok()).any(|m| matches!(m, SessionMsg::PetItem(_)))
+        );
     }
 
     #[test]
     fn a_pet_resource_collector_mines_an_ore() {
         let mut s = MapState::new(1);
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         s.join(
             ShipSnapshot {
                 player: PlayerId(7),
@@ -3951,10 +3946,9 @@ mod tests {
         for t in 3..40 {
             s.step(t as f64);
         }
-        assert!(s.events.iter().any(|e| matches!(
-            e,
-            GameEvent::OreMined { by, amount, .. } if *by == PlayerId(7) && *amount == 50
-        )));
+        assert!(
+            std::iter::from_fn(|| rx.try_recv().ok()).any(|m| matches!(m, SessionMsg::PetItem(_)))
+        );
     }
 
     #[test]

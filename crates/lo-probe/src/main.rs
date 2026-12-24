@@ -221,7 +221,8 @@ fn main() {
             }
             "abort_laser" => p.send(Struct::new("AttackAbortLaserRequest")),
             "loot" => {
-                // loot:<seconds>: fly to the first box or ore in view and collect it.
+                // loot:<seconds>[:ore|<box type>]: fly to the first box or ore in view (of that kind) and collect it.
+                let only = parts.get(2).copied().unwrap_or("");
                 let secs: f64 = parts.get(1).and_then(|v| v.parse().ok()).unwrap_or(20.0);
                 let deadline = Instant::now() + Duration::from_secs_f64(secs);
                 let mut item: Option<(String, bool, i64, i64)> = None;
@@ -239,14 +240,14 @@ fn main() {
                         };
                         if item.is_none() && name == "AddBoxCommand" {
                             // A plain bonus box (the keyed loot boxes need a key; `loot_key` opens those).
-                            let bonus =
-                                f.get("boxType").and_then(|v| v.as_str()) == Some("BONUS_BOX");
+                            let kind = if only.is_empty() { "BONUS_BOX" } else { only };
+                            let bonus = f.get("boxType").and_then(|v| v.as_str()) == Some(kind);
                             if bonus && let Some(h) = hash.as_ref() {
                                 let (x, y) = pos();
                                 item = Some((h.clone(), true, x, y));
                             }
                         }
-                        if item.is_none() && name == "AddOreCommand" {
+                        if item.is_none() && name == "AddOreCommand" && matches!(only, "" | "ore") {
                             if let Some(h) = hash.as_ref() {
                                 let (x, y) = pos();
                                 item = Some((h.clone(), false, x, y));

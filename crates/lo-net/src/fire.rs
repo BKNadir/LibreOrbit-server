@@ -10,6 +10,8 @@ pub(crate) enum Later {
     Timer { group: i64, ms: i64, end: f64 },
     /// One more volley of an RSB-75 salvo.
     Volley { target: i64, ammo: String },
+    /// An ore's beam ends (its hash).
+    Harvest(String),
     /// A rocket reaches its target.
     Impact {
         target: i64,
@@ -26,6 +28,14 @@ pub(crate) struct Fire {
     pub later: Vec<(f64, Later)>,
 }
 
+impl Fire {
+    pub fn harvesting(&self, hash: &str) -> bool {
+        self.later
+            .iter()
+            .any(|(_, l)| matches!(l, Later::Harvest(h) if h == hash))
+    }
+}
+
 impl Session {
     /// What the lasers are firing at.
     pub(crate) fn attacking(&self) -> Option<i64> {
@@ -33,7 +43,7 @@ impl Session {
         a.as_ref().map(|t| t.id)
     }
 
-    fn uid(&self) -> i64 {
+    pub(crate) fn uid(&self) -> i64 {
         self.game.lock().user_id().unwrap_or(0).max(0)
     }
 
@@ -177,6 +187,7 @@ impl Session {
                         self.reply(vec![shot::timer_msg(group, ms, false)]);
                     }
                 }
+                Later::Harvest(hash) => self.harvest_end(&hash).await,
                 Later::Volley { target, ammo } => {
                     if self.attacking() == Some(target) && self.can_fire() {
                         let uid = self.uid();
