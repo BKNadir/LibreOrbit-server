@@ -118,7 +118,7 @@ d'OpenOrbit, qui sert de référence de comportement.
 * Rien d'autre : LibreOrbit n'a pas besoin de Python. Les outils de comparaison, eux, demandent
   Python 3 et une copie d'OpenOrbit.
 * `data/` (47 fichiers), `cdn/` et `frontend/openorbit/` sont fournis dans le dépôt.
-* Le **client DarkOrbit** (Unity 1.1.119) n'est pas distribué : il reste hors du dépôt.
+* Le **client DarkOrbit** (Unity 1.1.120) n'est pas distribué : il reste hors du dépôt.
 
 ## Compiler
 
@@ -203,7 +203,7 @@ $env:OO_SAVE_DIR = "C:\chemin\vers\OpenOrbit\server\save"
 
 ### Client de jeu
 
-Le client DarkOrbit n'est pas fourni. LibreOrbit fonctionne avec le client Unity **1.1.119** ; la
+Le client DarkOrbit n'est pas fourni. LibreOrbit fonctionne avec le client Unity **1.1.120** ; la
 page Client du panneau expose ses réglages, sa résolution, sa commande de lancement et l'état du
 correctif, mais le choix du dossier et le lancement automatique (`/api/client/select`, `/api/play`)
 ne sont pas encore portés. Lancez donc le client à la main contre la page de connexion :

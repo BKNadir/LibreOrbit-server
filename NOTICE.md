@@ -23,7 +23,7 @@ official CDN on first request are added to `cdn/` locally and are not part of th
 
 | File | Origin |
 | --- | --- |
-| `protocol_read.json` | MIT (OpenOrbit). Copied unchanged from OpenOrbit (`server/data/`). OpenOrbit extracts it from the DarkOrbit Unity client 1.1.115 (unchanged in 1.1.116 and 1.1.117). SHA-256 `78336c818fa17aca4645c01d5a1bed9601044cd6fa56db92d04c08c11449384c`. |
+| `protocol_read.json` | MIT (OpenOrbit). Copied unchanged from OpenOrbit (`server/data/`). OpenOrbit extracts it from the DarkOrbit Unity client 1.1.120 (fork commit `af7c006`). SHA-256 `402bb1f24ed6ea887fecfb77593a6bc9a6a97fc0ac4861d42d4398b3588533d2`. |
 
 ## OpenOrbit's panel interface (`frontend/openorbit/`)
 

@@ -33,8 +33,8 @@ pub use spec::{Counter, FieldType, MessageSpec, Prim, Spec, SpecError, Step};
 pub use value::{Struct, Value};
 
 /// The `VersionRequest` value of the client `protocol_read.json` was extracted from
-/// (1.1.115; the same in 1.1.116 and 1.1.117).
-pub const CLIENT_HASH: &str = "0b64b1b04d103c9ec4b4f121acb7de36";
+/// (1.1.120).
+pub const CLIENT_HASH: &str = "0d0ffeaada6f418a48a1e5553fced0c1";
 
 /// Id of `VersionRequest`, the first message a client sends (with a 4-byte length).
 pub const VERSION_REQUEST_ID: u16 = 666;

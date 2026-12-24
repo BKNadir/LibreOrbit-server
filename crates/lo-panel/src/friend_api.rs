@@ -149,7 +149,7 @@ pub fn friend(layout: &Layout, save: &Path) -> Result<Value, String> {
         },
         "saves": saves,
         "active": active,
-        "client_version": "1.1.119",
+        "client_version": crate::client_api::SUPPORTED,
         "world": world,
     }))
 }

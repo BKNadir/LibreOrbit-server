@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const LOGIN_URL: &str = "http://127.0.0.1:8090/#darkorbit://";
-const SUPPORTED: &str = "1.1.119";
+/// The game client the protocol tables (`data/protocol*.json`) were extracted from.
+pub const SUPPORTED: &str = "1.1.120";
 const PATCH_TOTAL: i64 = 33_338_491;
 const PATCH_NAME: &str = "BepInEx 6.0.0-be.788";
 
@@ -106,7 +107,7 @@ pub fn client(layout: &Layout, cfg: &Value) -> Value {
                      "unpacked_size": 0, "file": "", "done_files": 0, "file_count": 0,
                      "speed": 0, "time_left_sec": Value::Null, "error": Value::Null,
                      "target": Value::Null, "start": Value::Null, "end_time": Value::Null,
-                     "url": "https://alicdn-oss-prod.darkorbit.com/release/archive/DarkOrbit_Version1.1.119.zip",
+                     "url": "https://alicdn-oss-prod.darkorbit.com/release/archive/DarkOrbit_Version1.1.120.zip",
                      "partial": false},
         "patch": {"state": "none", "running": false, "claimed": 0, "total": PATCH_TOTAL,
                   "error": Value::Null, "folder": Value::Null, "required": true, "name": PATCH_NAME},
