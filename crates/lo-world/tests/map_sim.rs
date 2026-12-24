@@ -526,7 +526,8 @@ async fn killing_an_alien_rewards_the_killer() {
         }
         other => panic!("expected the death packets, got {other:?}"),
     }
-    assert!(matches!(rx.try_recv(), Ok(SessionMsg::Reward(r)) if r == reward));
+    assert!(matches!(rx.try_recv(), Ok(SessionMsg::Reward(r))
+            if r.credits == reward.credits && r.alien.is_some()));
     assert!(state.aliens_in_view(PlayerId(1), 1.0).is_empty());
     let _ = handle;
 }

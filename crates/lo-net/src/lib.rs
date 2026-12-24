@@ -184,6 +184,8 @@ pub struct Game {
     pub return_pass: return_pass::ReturnPass,
     /// The Battle Pass (`battle_pass.py`).
     pub battle_pass: battle_pass::BattlePass,
+    /// What a destroyed alien gives, and the level table.
+    pub kills: kill::Rules,
     /// Achievements and titles (`achievement.py`).
     pub achievement: Arc<achievement::Achievement>,
     /// Event systems outside their events (`galaxy_trek.py`, `urgent_quests.py`, `ship_warp.py`, `nova.py`, `qfc.py`).
@@ -266,6 +268,7 @@ impl Game {
         let resonator = resonator::Resonator::load(&data)?;
         let synthesis = synthesis::Synthesis::load(&data)?;
         let battle_pass = battle_pass::BattlePass::load(&data)?;
+        let kills = kill::Rules::load(&data, &world_data.cfg)?;
         let achievement = achievement::Achievement::load(&data)?;
         let event_systems = event_systems::EventSystems::load(&data)?;
         let infiltration = data
@@ -334,6 +337,7 @@ impl Game {
             ranks,
             quests,
             world_data,
+            kills,
             ship_modules,
             particle,
             assembly,
@@ -382,7 +386,7 @@ impl Game {
             chat: Mutex::new(None),
             maps: lo_world::MapRegistry::new(),
             radiation,
-            progressions: Mutex::new(progression::Bus::with_systems(None)),
+            progressions: Mutex::new(progression::Bus::with_counters()),
             store: lo_store::JsonFileStore::new(layout.save.clone()),
             lasers,
             combat,
@@ -503,6 +507,7 @@ impl Game {
                 experience: reward("ep"),
                 honor: reward("honor"),
                 items: Vec::new(),
+                alien: None,
             },
             create: lo_game::world::create_template(&self.world_ctx(), tip, id, true)?,
             model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -583,6 +588,7 @@ impl Game {
                         experience: reward("ep"),
                         honor: reward("honor"),
                         items: Vec::new(),
+                        alien: None,
                     },
                     create,
                     model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -786,6 +792,50 @@ impl Player {
         }
     }
 
+    /// Every bonus of the active ship (`Profile.mods`).
+    fn mods(&self, p: &mut Profile, rng: &mut Random, now: f64) -> serde_json::Map<String, Value> {
+        stats::mods(
+            &self.items,
+            &self.ship_modules,
+            &self.skill_tree,
+            &self.settings,
+            p,
+            rng,
+            now,
+            Some(&self.cal),
+        )
+    }
+
+    /// `badge_refresh`: the client reads the rank only from its ship's own message, and rebuilds the ship in place when the type changes:
+    /// first another type, then the real one, with its title, drones, modules and formation.
+    fn badge(
+        &self,
+        seed: &Value,
+        p: &mut Profile,
+        pos: Option<lo_world::Pos>,
+        now: f64,
+    ) -> Vec<Msg> {
+        let Some((name, mut f)) = bundles::gemi(&self.world(seed, now), p) else {
+            return Vec::new();
+        };
+        f["refreshMap"] = json!(false);
+        if let Some(at) = pos {
+            f["x"] = json!(at.x as i64);
+            f["y"] = json!(at.y as i64);
+        }
+        let mut other = f.clone();
+        other["typeId"] = json!(if f["typeId"] == "ship_phoenix" {
+            "ship_yamato"
+        } else {
+            "ship_phoenix"
+        });
+        let mut msgs = vec![(name.clone(), other), (name, f)];
+        msgs.extend(self.achievement.title_msgs(p, &self.items));
+        msgs.extend(self.shop.drone_msgs(&self.items, p));
+        msgs.push(stats::module_update(&self.items, &self.ship_modules, p));
+        msgs
+    }
+
     /// Whether the client's hangar is known to be closed (the feature bar item's last `UIWindowUpdateRequest`).
     fn note_hangar(&self, p: &Profile) {
         let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
@@ -941,6 +991,12 @@ pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
 /// The saves to disk every 10 s if they changed; `--stop-file`: saved and closed when the file appears (`autosave`).
 async fn autosave(hub: Arc<Hub>) {
     let g = hub.main.clone();
+    // the events that are open decide which achievements progress
+    let achievements = || {
+        let groups = g.cal.achievement_groups(lo_core::pytime::now());
+        g.achievement.set_events(groups);
+    };
+    achievements();
     let mut last = std::time::Instant::now();
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -957,6 +1013,7 @@ async fn autosave(hub: Arc<Hub>) {
         }
         if last.elapsed().as_secs_f64() >= 10.0 {
             last = std::time::Instant::now();
+            achievements();
             g.save_profile();
             for p in hub.players() {
                 p.save_profile();
@@ -1039,8 +1096,15 @@ struct Session {
     quest: quest::Quests,
     /// The map's game events, processed by the session itself (`game.py`'s `ach_event`/`quest_event`): the map
     /// task owns no profile, so it hands them back here to keep quest rewards and their random draws on one task.
-    events_tx: tokio::sync::mpsc::UnboundedSender<Vec<lo_core::GameEvent>>,
-    events_rx: tokio::sync::mpsc::UnboundedReceiver<Vec<lo_core::GameEvent>>,
+    events_tx: tokio::sync::mpsc::UnboundedSender<FromMap>,
+    events_rx: tokio::sync::mpsc::UnboundedReceiver<FromMap>,
+    /// The kill rewards' log lines waiting for their report, and the kill streak.
+    notice: lo_game::kill::Notice,
+    streak: lo_game::kill::Streak,
+    /// Achievement notices the client could not show yet: it drops them while its map loads.
+    held: Vec<Msg>,
+    /// The distance and play time counters (`ach_tick`): the next check, the last position, what is left over, the seconds.
+    travel: Travel,
     /// Python's global `random` for the systems that draw (the unstable modules roll on first look).
     rng: Random,
     /// The login bundle was sent; the ready bundle answers the next `ReadyRequest`.
@@ -1177,6 +1241,21 @@ pub(crate) struct MapLink {
     handle: lo_world::MapHandle,
 }
 
+/// What a map's task leaves to the session, which alone writes the profile.
+enum FromMap {
+    Events(Vec<lo_core::GameEvent>),
+    Reward(lo_world::RewardDelta),
+}
+
+/// See `Session::ach_tick`.
+#[derive(Default)]
+struct Travel {
+    next: f64,
+    last: Option<lo_world::Pos>,
+    distance: f64,
+    seconds: u32,
+}
+
 /// A portal jump's 3.05 s countdown (`world.jump`: `JumpInitiatedCommand`, then `jump_done`).
 struct JumpState {
     at: f64,
@@ -1225,6 +1304,10 @@ impl Session {
             quest: quest::Quests::default(),
             events_tx,
             events_rx,
+            notice: Default::default(),
+            streak: Default::default(),
+            held: Vec::new(),
+            travel: Travel::default(),
             rng: Random::default(),
             map_pending: false,
             welcomed: false,
@@ -1441,18 +1524,10 @@ impl Session {
             self.rng = rng;
             (res.msgs, res.completed)
         };
-        let mut msgs = msgs;
         if !completed.is_empty() {
-            let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-            let player = lo_core::PlayerId(p.user_id().unwrap_or(0).max(0) as u64);
-            let mut bus = game.progressions.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = game.lock();
             for quest in completed {
-                msgs.extend(bus.apply(
-                    &lo_core::GameEvent::QuestCompleted { player, quest },
-                    &mut p,
-                    now,
-                    &log,
-                ));
+                p.ach("quest", json!({"id": quest}));
             }
         }
         msgs
@@ -1486,57 +1561,141 @@ impl Session {
 
     /// The map's game events: the ordered progression systems (counters, achievements), then the active quests
     /// (`game.py`'s `ach_event`/`quest_event`). The session alone writes the profile and grants the rewards.
-    async fn on_events(&mut self, events: Vec<lo_core::GameEvent>) {
+    fn on_events(&mut self, events: Vec<lo_core::GameEvent>) {
         let game = self.game.clone();
         let now = lo_core::pytime::now();
         let log = |s: &str| game.log(s);
-        let msgs = {
-            let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-            let ctx = quest::QuestCtx {
-                data: &game.quests,
-                links: &game.links,
-                cal: &game.cal,
-                settings: &game.settings,
-                now,
-            };
-            let mut out = Vec::new();
+        let (mut msgs, mut list) = (Vec::new(), Vec::new());
+        {
+            let mut p = game.lock();
+            let mut bus = game.progressions.lock().unwrap_or_else(|e| e.into_inner());
             for ev in &events {
-                {
-                    let mut bus = game.progressions.lock().unwrap_or_else(|e| e.into_inner());
-                    out.extend(bus.apply(ev, &mut p, now, &log));
+                msgs.extend(bus.apply(ev, &mut p, now, &log));
+                let (kind, mut kw) = progression::event_kw(ev);
+                if kind == "kill" {
+                    kw.insert("radiation".into(), json!(self.radiation_since.is_some()));
                 }
-                let (kind, kw) = progression::event_kw(ev);
-                let mult = 1.0
-                    + lo_game::booster::mods(&game.items, &mut p, &game.settings, now)
-                        .iter()
-                        .find(|(k, _)| k == "quest_reward")
-                        .map_or(0.0, |(_, v)| *v);
-                let mut rng = std::mem::take(&mut self.rng);
-                let mut reward = |p: &mut Profile, loot: &str, n: i64| {
-                    game.shop
-                        .reward(
-                            &game.items,
-                            &game.ship_modules,
-                            &game.skill_tree,
-                            &game.settings,
-                            Some(&game.cal),
-                            p,
-                            &mut rng,
-                            &self.menu.status_cache,
-                            loot,
-                            n,
-                            1,
-                            now,
-                            &log,
-                        )
-                        .unwrap_or_default()
-                };
-                // game.py's ach_event: the passes run before the quests (season, Battle Pass, Unity rewards).
-                let map_id = p.d["position"].get("mapId").and_then(Value::as_i64);
-                out.extend(game.season.event(kind, &kw, &game.cal, &mut p, now, &log));
+                if kind == "death" {
+                    self.streak.reset();
+                }
+                list.push((kind.to_string(), kw));
+            }
+        }
+        msgs.extend(self.progress(list, now));
+        self.send_progress(msgs);
+    }
+
+    /// The events raised while the session worked (`Profile::ach`), and those they raise in turn.
+    fn drain_events(&mut self) {
+        let game = self.game.clone();
+        let now = lo_core::pytime::now();
+        let log = |s: &str| game.log(s);
+        let mut msgs = Vec::new();
+        // a quest's reward may complete an achievement or another quest: a few rounds, never an endless one
+        for _ in 0..20 {
+            let list = {
+                let mut p = game.lock();
+                if let Some(level) = game.kills.level_up(&mut p) {
+                    let uid = p.user_id().unwrap_or(0);
+                    msgs.push((
+                        "LevelUpCommand".to_string(),
+                        json!({"uid": uid, "newLevel": level}),
+                    ));
+                }
+                let list = std::mem::take(&mut p.pending);
+                let player = lo_core::PlayerId(p.user_id().unwrap_or(0).max(0) as u64);
+                for (_, kw) in list.iter().filter(|(k, _)| k == "quest") {
+                    let quest = kw.get("id").and_then(Value::as_i64).unwrap_or(0);
+                    let ev = lo_core::GameEvent::QuestCompleted { player, quest };
+                    let mut bus = game.progressions.lock().unwrap_or_else(|e| e.into_inner());
+                    msgs.extend(bus.apply(&ev, &mut p, now, &log));
+                }
+                list
+            };
+            if list.is_empty() {
+                break;
+            }
+            msgs.extend(self.progress(list, now));
+        }
+        self.send_progress(msgs);
+    }
+
+    /// Sends the messages of the events; an achievement notice waits until the client's map is loaded (`Achievements.held`).
+    fn send_progress(&mut self, msgs: Vec<Msg>) {
+        const HELD_MAX: usize = 20;
+        let ready = self.map_ready.load(std::sync::atomic::Ordering::SeqCst);
+        let notice = |m: &Msg| {
+            let text = m.1.get("message").and_then(Value::as_str);
+            text.is_some_and(|t| t.starts_with("0|A|ACG|"))
+        };
+        let (notices, mut msgs): (Vec<Msg>, Vec<Msg>) = msgs.into_iter().partition(notice);
+        self.held.extend(notices);
+        if ready {
+            msgs.append(&mut self.held);
+        } else {
+            let extra = self.held.len().saturating_sub(HELD_MAX);
+            self.held.drain(..extra);
+        }
+        if !msgs.is_empty() {
+            let n = msgs.len();
+            self.game
+                .log(&format!("-> event ({n} messages, at end of step)"));
+            let _ = self.tx.send(self.game.encode_msgs(msgs));
+        }
+    }
+
+    /// One player's events through the Passes, the quests and the achievements, in `game.py`'s order (`ach_event`, `quest_event`).
+    fn progress(
+        &mut self,
+        list: Vec<(String, serde_json::Map<String, Value>)>,
+        now: f64,
+    ) -> Vec<Msg> {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let mut p = game.lock();
+        let ctx = quest::QuestCtx {
+            data: &game.quests,
+            links: &game.links,
+            cal: &game.cal,
+            settings: &game.settings,
+            now,
+        };
+        let mods = game.mods(&mut p, &mut self.rng, now);
+        let mult = 1.0
+            + mods
+                .get("quest_reward")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+        let map_id = p.d["position"].get("mapId").and_then(Value::as_i64);
+        let mut out = Vec::new();
+        for (kind, kw) in &list {
+            let rng = &mut self.rng;
+            let menu = &self.menu.status_cache;
+            let mut reward = |p: &mut Profile, loot: &str, n: i64| {
+                game.shop
+                    .reward(
+                        &game.items,
+                        &game.ship_modules,
+                        &game.skill_tree,
+                        &game.settings,
+                        Some(&game.cal),
+                        p,
+                        rng,
+                        menu,
+                        loot,
+                        n,
+                        1,
+                        now,
+                        &log,
+                    )
+                    .unwrap_or_default()
+            };
+            // Dispatch's gate does not count as a quest
+            if !kw.get("dispatch").is_some_and(truthy) {
+                out.extend(game.season.event(kind, kw, &game.cal, &mut p, now, &log));
                 out.extend(game.battle_pass.event(
                     kind,
-                    &kw,
+                    kw,
                     map_id,
                     &game.cal,
                     &game.settings,
@@ -1548,51 +1707,208 @@ impl Session {
                 ));
                 out.extend(
                     game.daily_rewards
-                        .unity_event(kind, &kw, &game.cal, &mut p, now, &log),
+                        .unity_event(kind, kw, &game.cal, &mut p, now, &log),
                 );
-                let progressed = self
+                let q = self
                     .quest
-                    .event(&ctx, &mut p, kind, &kw, mult, &mut reward, &log);
-                out.extend(progressed.msgs);
-                self.rng = rng;
-                if !progressed.completed.is_empty() {
-                    let player = lo_core::PlayerId(p.user_id().unwrap_or(0).max(0) as u64);
-                    let mut bus = game.progressions.lock().unwrap_or_else(|e| e.into_inner());
-                    for quest in progressed.completed {
-                        out.extend(bus.apply(
-                            &lo_core::GameEvent::QuestCompleted { player, quest },
-                            &mut p,
-                            now,
-                            &log,
-                        ));
-                        let (_, m) = game.achievement.event(
-                            "quest",
-                            &lo_game::achievement::Kw::default(),
-                            &mut p,
-                            now,
-                            &log,
-                        );
-                        out.extend(m);
-                    }
+                    .event(&ctx, &mut p, kind, kw, mult, &mut reward, &log);
+                out.extend(q.msgs);
+                for quest in q.completed {
+                    p.ach("quest", json!({"id": quest}));
                 }
-                // achievements come last (game.py's ach_event returns self.achievement.event(kind, **kw)).
-                let (_, amsgs) = game.achievement.event(
-                    kind,
-                    &progression::achievement_kw(ev),
-                    &mut p,
-                    now,
-                    &log,
-                );
-                out.extend(amsgs);
             }
-            out
+            let period = |ev: &str| game.cal.period(ev, now).map_or(0, |(a, _)| a as i64);
+            let (_, m) = game.achievement.event(kind, kw, &mut p, now, &period, &log);
+            out.extend(m);
+        }
+        out
+    }
+
+    /// `ach_tick`: once a second, the distance covered (a teleport does not count) and the position for the quests; once a minute,
+    /// the play time.
+    async fn ach_tick(&mut self, pos: lo_world::Pos, now: f64) {
+        if now < self.travel.next {
+            return;
+        }
+        self.travel.next = now + 1.0;
+        let map_id = {
+            let mut p = self.game.lock();
+            let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(1);
+            let dead = p.d["ship"]["hitPoints"].as_f64().unwrap_or(1.0) <= 0.0;
+            let t = &mut self.travel;
+            let last = t.last.replace(pos);
+            t.seconds += 1;
+            if dead {
+                return;
+            }
+            let d = last.map_or(0.0, |l| l.distance(pos));
+            if d < 2000.0 {
+                t.distance += d;
+            }
+            if t.distance >= 1.0 {
+                p.ach("distance", json!({"count": t.distance as i64}));
+                t.distance = t.distance.fract();
+            }
+            if t.seconds >= 60 {
+                t.seconds = 0;
+                let company = self.game.links.company(map_id);
+                let own = p.d["pilot"].get("factionId").and_then(Value::as_i64);
+                let pet = self.pet_active.load(std::sync::atomic::Ordering::SeqCst);
+                p.ach(
+                    "minute",
+                    json!({"pet": pet, "pvp_map": self.game.links.name(map_id).starts_with("4-"),
+                           "enemy_map": company.is_some() && company != own}),
+                );
+                if lo_game::ship_ability::cloaked(&self.game.items, &p, now) {
+                    p.ach("cloak_minute", json!({}));
+                }
+            }
+            map_id
+        };
+        let kw = json!({"map": map_id, "x": pos.x as i64, "y": pos.y as i64, "ms": 1000});
+        let kw = kw.as_object().cloned().unwrap_or_default();
+        let msgs = self.run_quest_event("pos", kw).await;
+        if !msgs.is_empty() {
+            let _ = self.write(self.game.encode_msgs(msgs));
+        }
+    }
+
+    /// `npc_reward`: what a destroyed alien gives this player.
+    async fn alien_reward(&mut self, d: lo_world::RewardDelta) {
+        let Some((name, data)) = d.alien else {
+            return;
+        };
+        let game = self.game.clone();
+        let now = lo_core::pytime::now();
+        let pos = self.map_pos().await;
+        let seed = game.templates.entry.get("seed").cloned();
+        let seed = seed.unwrap_or(Value::Null);
+        let log = |s: &str| game.log(s);
+        let base = kill::Amounts {
+            ep: d.experience,
+            honor: d.honor,
+            credits: d.credits,
+            uridium: d.uridium,
+        };
+        let msgs = {
+            let mut p = game.lock();
+            let uid = p.user_id().unwrap_or(0);
+            let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(1);
+            let boosts = lo_game::booster::mods(&game.items, &mut p, &game.settings, now);
+            let mods = game.mods(&mut p, &mut self.rng, now);
+            let o = game.kills.reward(
+                base,
+                &mods,
+                &game.links,
+                map_id,
+                &game.settings,
+                &p,
+                &mut self.rng,
+            );
+            let reason = Some("bonus_abschussAlien");
+            let tot = game.kills.gain(&mut p, &game.bank, o, reason, "");
+            kill::note_kill(&mut p, &data["npc_id"], &o, now);
+            let mut msgs = kill::reward_msgs(&game.items, uid, &tot, &o);
+            if o.credits != 0 || o.uridium != 0 {
+                let menu = &self.menu.status_cache;
+                let buy = &game.shop;
+                msgs.extend(buy.quick_buy_msgs(&game.items, &game.settings, &p, menu, None, now));
+            }
+            // rank points changed: a crossed threshold shows at once
+            if let Some((old, new)) = game
+                .ranks
+                .live_rank(&mut p, &game.settings, game.who(), now)
+            {
+                game.log(&format!("   rank {old} -> {new}"));
+                let up = old.as_i64().is_none_or(|o| new > o);
+                for text in [
+                    if up { "rank_up" } else { "rank_down" }.to_string(),
+                    format!("rang_{new}"),
+                ] {
+                    let (n, m) = game.items.legacy(&format!("0|A|STM|{text}"));
+                    msgs.push((n.to_string(), m));
+                }
+                msgs.extend(game.badge(&seed, &mut p, pos, now));
+            }
+            let mut msgs = self.notice.hold(msgs, now);
+            let points = kill::drone_points(&game.items, &p, &name, &game.settings, &mut self.rng);
+            let up = kill::add_drone_points(&game.items, &mut p, points);
+            let stats = |p: &mut Profile, rng: &mut Random| {
+                stats::apply_stats(
+                    &game.items,
+                    &game.ship_modules,
+                    &game.skill_tree,
+                    &game.settings,
+                    p,
+                    rng,
+                    now,
+                    Some(&game.cal),
+                )
+            };
+            if !up.is_empty() {
+                let text = |x: &Value| {
+                    let loot = x["lootId"].as_str().unwrap_or("");
+                    format!("{} {}", loot.get(6..).unwrap_or(""), x["level"])
+                };
+                let names: Vec<String> = up.iter().map(text).collect();
+                game.log(&format!("   drone leveled up: {}", names.join(", ")));
+                msgs.extend(game.shop.drone_msgs(&game.items, &p));
+                msgs.extend(stats(&mut p, &mut self.rng));
+                msgs.extend(up.iter().map(|x| game.shop.drone_item(&p, x)));
+            }
+            if o.ep > 0 && self.pet_active.load(std::sync::atomic::Ordering::SeqCst) {
+                let (pet, level) = lo_game::pet::gain_xp(
+                    &game.items,
+                    &mut p,
+                    o.ep,
+                    true,
+                    &game.settings,
+                    now,
+                    &boosts,
+                );
+                if let Some(level) = level {
+                    game.log(&format!("   P.E.T. leveled up: {level}"));
+                    p.ach("pet_level", json!({"value": level}));
+                }
+                msgs.extend(pet);
+            }
+            if let Some((loot, hours, shown)) = kill::booster_drop(
+                &game.items,
+                &mut p,
+                &name,
+                &game.settings,
+                &mut self.rng,
+                now,
+            ) {
+                game.log(&format!("   booster found: {loot} ({hours} hours)"));
+                msgs.push((
+                    "BoosterFoundOnMapCommand".to_string(),
+                    json!({"lootId": loot, "hours": shown}),
+                ));
+                msgs.push((
+                    "AttributeBoosterUpdateCommand".to_string(),
+                    lo_game::booster::update_cmd(&game.items, &mut p, &game.settings, &[], now),
+                ));
+                msgs.extend(stats(&mut p, &mut self.rng));
+            }
+            if let Some((n, key)) = self.streak.kill(now)
+                && game.settings.switch("kill_streak")
+            {
+                game.log(&format!("   kill streak: {n} ({key})"));
+                let (n, m) = game.items.legacy(&format!("0|n|KSMSG|{key}"));
+                msgs.push((n.to_string(), m));
+                msgs.push(game.items.stm(key, &[]));
+            }
+            let hint = lo_game::tips::WEALTHY_FAMOUS;
+            msgs.extend(lo_game::tips::show(&game.settings, &mut p, hint, &log));
+            game.log(&format!(
+                "   {name} destroyed: +{} EP, +{} honor, +{} credits, +{} uridium (level {})",
+                o.ep, o.honor, o.credits, o.uridium, tot.level
+            ));
+            msgs
         };
         if !msgs.is_empty() {
-            game.log(&format!(
-                "-> event ({} messages, at end of step)",
-                msgs.len()
-            ));
-            let _ = self.tx.send(game.encode_msgs(msgs));
+            let _ = self.write(self.game.encode_msgs(msgs));
         }
     }
 
@@ -1649,12 +1965,21 @@ impl Session {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
                     }
+                    let report = self.notice.flush(now);
+                    if !report.is_empty() {
+                        let _ = self.write(self.game.encode_msgs(report));
+                    }
+                    self.drain_events();
                     continue;
                 }
                 // The map's game events (`game.py`'s ach_event/quest_event): the session alone runs the
                 // progression systems and grants the quests' rewards.
-                Some(events) = self.events_rx.recv() => {
-                    self.on_events(events).await;
+                Some(m) = self.events_rx.recv() => {
+                    match m {
+                        FromMap::Events(events) => self.on_events(events),
+                        FromMap::Reward(d) => self.alien_reward(d).await,
+                    }
+                    self.drain_events();
                     continue;
                 }
                 // `quest.tick`: timed quests, the 14-day limit, the 5 s list refresh.
@@ -1676,6 +2001,7 @@ impl Session {
                     self.close().await;
                     return;
                 }
+                self.drain_events();
                 if let Err(e) = self.uridium_spent().await {
                     self.note_closed(&e);
                     self.close().await;
@@ -2961,6 +3287,7 @@ impl Session {
                     let now = lo_core::pytime::now();
                     let log = |s: &str| game.log(s);
                     game.shop.stores.returnee_check(&mut p, now, &log);
+                    let mut monthly = Vec::new();
                     game.ranks.daily_rank(
                         &game.items,
                         &mut p,
@@ -2968,8 +3295,11 @@ impl Session {
                         game.who(),
                         now,
                         false,
-                        &mut |_| {},
+                        &mut |kind| monthly.push(kind.to_string()),
                     );
+                    for kind in monthly {
+                        p.ach(&kind, json!({}));
+                    }
                     // the place among today's rivals, then speed, HP, shield and cargo from today's values: the panel's multipliers may
                     // have changed since the last session
                     game.ranks
@@ -7341,6 +7671,7 @@ impl Session {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     settings_requests::apply(&mut p, "DisplaySettingsRequest", &f);
+                    p.ach("display", json!({"use2d": f.get("displayUse2d")}));
                     let tpl = game.templates.entry["ready"]
                         .as_array()
                         .and_then(|a| a.iter().find(|m| m["_m"] == "MenuInitializationCommand"))
@@ -7924,6 +8255,20 @@ impl Session {
                     .await
             }
             // `SILENT`: the fork answers nothing and does not mark them unanswered
+            // hidden achievements; it has no reply
+            "EggTriggerRequest" => {
+                const EGGS: [&str; 4] = [
+                    "MINIMAP_PING",
+                    "GOING_ROUND_THE_MAP",
+                    "GALAXY_GATE_FIREWORK",
+                    "RAINBOW_LASER",
+                ];
+                let egg = d.msg.int("eggTriggerType");
+                if let Some(e) = egg.and_then(|i| EGGS.get(usize::try_from(i).ok()?)) {
+                    self.game.lock().ach("egg", json!({"type": e}));
+                }
+                Ok(())
+            }
             "TrackVariableRequest"
             | "PerformanceTrackingSendInfoRequest"
             | "ProActionBarOpenStateChangeRequest"
@@ -8527,6 +8872,7 @@ impl Session {
         let Some(pos) = self.map_pos().await else {
             return;
         };
+        self.ach_tick(pos, now).await;
         let (gid, peace, inside, here, station, old_gate, new_gate, last_combat) = {
             let Some(gc) = self.gate_ctx.as_ref() else {
                 return;
@@ -9066,6 +9412,8 @@ impl Session {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
+        game.lock().ach("map", json!({"map": map_id}));
+        self.travel.last = None;
         self.ball_next = now + 1.0;
         self.ball_goals = if map_id == game.spaceball.map() {
             game.spaceball.goals(&game.links, map_id)
@@ -9634,6 +9982,10 @@ impl Session {
                             if std::env::var_os("LO_DEBUG_NPCS").is_some() {
                                 game2.log(&format!("   reward {d:?}"));
                             }
+                            if d.alien.is_some() {
+                                let _ = events2.send(FromMap::Reward(d));
+                                continue;
+                            }
                             let mut p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());
                             lo_game::ranks::gain_currency(&mut p, "credits", d.credits, None, "");
                             lo_game::ranks::gain_currency(&mut p, "uridium", d.uridium, None, "");
@@ -9675,7 +10027,7 @@ impl Session {
                         lo_world::SessionMsg::Events(events) => {
                             // The map task owns no profile: hand its events back to the session, which alone
                             // runs the progression systems and their rewards (`game.py`'s ach_event/quest_event).
-                            let _ = events2.send(events);
+                            let _ = events2.send(FromMap::Events(events));
                         }
                         _ => {}
                     }
@@ -9778,6 +10130,7 @@ impl Session {
                             .and_then(Value::as_i64)
                             .unwrap_or(0),
                         items: Vec::new(),
+                        alien: None,
                     },
                     // the packet the map task sends when the alien enters a view
                     create: w.npc_create(&c, n.id, now).unwrap_or(Value::Null),

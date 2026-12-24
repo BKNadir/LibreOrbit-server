@@ -1297,7 +1297,8 @@ impl MapState {
         };
         let dead_pos = dead.pos(now);
         let uncounted = dead.ab.contains_key("uncounted");
-        let reward = dead.kind.reward.clone();
+        let mut reward = dead.kind.reward.clone();
+        reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
         if !uncounted {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
         }

@@ -733,6 +733,8 @@ impl Shop {
         }
         p.d["formation"] = json!(new);
         p.mark_dirty();
+        let drones = p.d["drones"].as_array().map_or(0, Vec::len);
+        p.ach("formation", json!({"drone": drones}));
         // `formation_wait` with a world: the item's shared cooldown group, its timer message
         let fdata = &items.e["combat_items"]["formation"];
         let secs = fdata["cooldown_sec"].as_f64().unwrap_or(0.0)
@@ -5618,6 +5620,7 @@ impl Shop {
                 msgs.extend(self.drone_msgs(items, p));
                 msgs.extend(self.formation_status_msgs(items, p, menu));
                 let total = p.d["drones"].as_array().map_or(0, Vec::len);
+                p.ach("formation", json!({"drone": total}));
                 log(&format!(
                     "   new drone: {g} x{n} (id {last}, total {total})"
                 ));

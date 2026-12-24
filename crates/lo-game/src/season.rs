@@ -1016,7 +1016,7 @@ impl Season {
     }
 
     /// `event`: advances the season's missions with a game event (`season.py: event`) -> the messages (the caller
-    /// sends them). Not ported here yet: the achievement call (`p.ach('quest')` / `level_event`), the Armory Token
+    /// sends them). Not ported here yet: `level_event`, the Armory Token
     /// of a finished daily mission, and the "finish N Battle Pass quests" recursion.
     pub fn event(
         &self,
@@ -1133,6 +1133,7 @@ impl Season {
             SEASON => "season",
             _ => "?",
         };
+        p.ach("quest", json!({"id": q}));
         log(&format!(
             "   Season Pass quest finished: {q} ({name}, {points} points{})",
             if locked { ", Gold Pass waiting" } else { "" }

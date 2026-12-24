@@ -1006,4 +1006,12 @@ pub fn gain_currency(p: &mut Profile, field: &str, n: i64, reason: Option<&str>,
     if let Some(reason) = reason {
         money(p, field, n, reason, detail, 0, None);
     }
+    let key = if field == "honourPoints" {
+        "honor"
+    } else {
+        field
+    };
+    if n > 0 && reason != Some("auction_bookMoneyBack") {
+        p.ach("gain", json!({key: n}));
+    }
 }

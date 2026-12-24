@@ -422,6 +422,7 @@ impl Dispatch {
         p.d["dispatch"]["sent"][slot.to_string()] = json!({"id": rid.parse::<i64>().unwrap_or(0),
                                                            "end_time": end});
         p.mark_dirty();
+        p.ach("dispatch_send", json!({"code": code}));
         log(&format!(
             "   Dispatch: {code} sent (slot {slot}, {} s)",
             r["duration_sec"].as_i64().unwrap_or(0)
@@ -664,6 +665,9 @@ impl Dispatch {
             .as_object_mut()
             .map(|o| o.shift_remove(&slot));
         p.mark_dirty();
+        let code = self.d["collectors"][&rid]["code"].clone();
+        p.ach("dispatch_collect", json!({"code": code}));
+        p.ach("dispatch", json!({"incident": "DISPATCH_RETRIEVER"}));
         let text = got
             .iter()
             .map(|(l, n)| format!("'{l}': {n}"))

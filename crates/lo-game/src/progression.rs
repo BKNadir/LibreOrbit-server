@@ -4,12 +4,10 @@
 //! [`Progression`] subscriber in order (quests → achievements → passes → event points → tips), so one task only
 //! ever writes the profile.
 
-use crate::achievement::Achievement;
 use crate::ranks;
 use lo_core::GameEvent;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
-use std::sync::Arc;
 
 /// A message to send after a progression step (notices may be deferred until the "ready" bundle).
 pub type Msg = (String, Value);
@@ -32,13 +30,10 @@ pub struct Bus {
 }
 
 impl Bus {
-    /// A bus with the systems ported so far: the rank counters, then the achievements.
-    pub fn with_systems(achievements: Option<Arc<Achievement>>) -> Bus {
+    /// A bus with the rank counters; the session runs the quests, Passes and achievements itself.
+    pub fn with_counters() -> Bus {
         let mut bus = Bus::default();
         bus.add(Box::new(Counters));
-        if let Some(a) = achievements {
-            bus.add(Box::new(Achievements(a)));
-        }
         bus
     }
 
@@ -141,8 +136,9 @@ pub fn event_kw(ev: &GameEvent) -> (&'static str, Map<String, Value>) {
         GameEvent::Kill { victim, map, .. } => {
             kw.insert("map".into(), json!(map));
             match victim {
-                lo_core::VictimKind::Alien { npc, .. } => {
+                lo_core::VictimKind::Alien { npc, name } => {
                     kw.insert("avatar".into(), json!("NPC"));
+                    kw.insert("name".into(), json!(name));
                     kw.insert("npc".into(), json!(npc));
                 }
                 lo_core::VictimKind::Player(_) => {
@@ -176,7 +172,16 @@ pub fn event_kw(ev: &GameEvent) -> (&'static str, Map<String, Value>) {
             kw.insert("map".into(), json!(to));
             "jump"
         }
-        GameEvent::Died { .. } => "death",
+        GameEvent::Died { by, .. } => {
+            let reason = match by {
+                Some(lo_core::KillerKind::Radiation) => "RADIATION",
+                Some(lo_core::KillerKind::Player(_)) => "PLAYER",
+                Some(_) => "NPC",
+                None => "MISC",
+            };
+            kw.insert("reason".into(), json!(reason));
+            "death"
+        }
         GameEvent::ItemBought { item, .. } => {
             kw.insert("loot".into(), json!(item));
             "buy"
@@ -197,33 +202,6 @@ pub fn event_kw(ev: &GameEvent) -> (&'static str, Map<String, Value>) {
     (kind, kw)
 }
 
-/// The arguments `Achievement.event` reads from a game event.
-pub fn achievement_kw(ev: &GameEvent) -> crate::achievement::Kw {
-    crate::achievement::Kw {
-        value: match ev {
-            GameEvent::PlayTime { seconds, .. } => i64::from(*seconds) / 60,
-            _ => 0,
-        },
-        ..Default::default()
-    }
-}
-
-/// The achievements (`Achievement.event`): a game event advances its counters and levels.
-pub struct Achievements(Arc<Achievement>);
-
-impl Progression for Achievements {
-    fn on_event(
-        &mut self,
-        ev: &GameEvent,
-        p: &mut Profile,
-        now: f64,
-        log: &dyn Fn(&str),
-    ) -> Vec<Msg> {
-        let (_, msgs) = self.0.event(kind(ev), &achievement_kw(ev), p, now, log);
-        msgs
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,7 +214,7 @@ mod tests {
             std::path::PathBuf::from("/tmp/progression-test.json"),
             json!({"pilot": {}, "ship": {}, "position": {}}),
         );
-        let mut bus = Bus::with_systems(None);
+        let mut bus = Bus::with_counters();
         bus.apply(
             &GameEvent::Kill {
                 by: PlayerId(1),
@@ -272,7 +250,7 @@ mod tests {
             std::path::PathBuf::from("/tmp/progression-test3.json"),
             json!({"pilot": {}, "ship": {}, "position": {}}),
         );
-        let mut bus = Bus::with_systems(None);
+        let mut bus = Bus::with_counters();
         bus.apply(
             &GameEvent::Died {
                 player: PlayerId(1),

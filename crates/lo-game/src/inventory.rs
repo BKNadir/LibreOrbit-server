@@ -278,6 +278,7 @@ pub fn spend(
         if *n <= 0 {
             continue;
         }
+        p.ach("spend", json!({"loot": loot, "count": n}));
         if let Some((_, field)) = CURRENCY.iter().find(|(k, _)| *k == loot.as_str()) {
             crate::ranks::gain_currency(p, field, -*n, Some(reason), detail);
         } else if let Some(t) = items.ores.get(loot) {

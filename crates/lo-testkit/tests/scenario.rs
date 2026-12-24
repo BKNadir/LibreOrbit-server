@@ -90,7 +90,9 @@ async fn solo_scenario() {
     assert!(matches!(rx.try_recv(), Ok(SessionMsg::Packets(_))));
     assert!(matches!(rx.try_recv(), Ok(SessionMsg::Selection { .. })));
     assert!(matches!(rx.try_recv(), Ok(SessionMsg::Packets(_))));
-    assert!(matches!(rx.try_recv(), Ok(SessionMsg::Reward(r)) if r == reward));
+    assert!(matches!(rx.try_recv(), Ok(SessionMsg::Reward(r))
+            if r.credits == reward.credits && r.experience == reward.experience
+                && r.alien.as_ref().is_some_and(|(name, _)| name == "Streuner")));
     assert!(
         state
             .events

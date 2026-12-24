@@ -492,7 +492,7 @@ impl BattlePass {
     }
 
     /// `event`: advances the Pass quests with a game event -> the messages (the caller sends them).
-    /// Not ported: `p.ach('quest')` and the Season Pass's "N Battle Pass quests" recursion (`objective`).
+    /// Not ported: the Season Pass's "N Battle Pass quests" recursion (`objective`).
     #[allow(clippy::too_many_arguments)]
     pub fn event(
         &self,
@@ -563,6 +563,7 @@ impl BattlePass {
             }
         }
         for q in &done {
+            p.ach("quest", json!({"id": q}));
             {
                 let s = st_mut(p);
                 if !s["done"].is_array() {

@@ -840,6 +840,7 @@ pub fn collect(
         p.d["upgrade_paid"][iid.to_string()] = json!({"levels": level, "cost": cost_m});
     }
     set_level(p, kind, iid, level);
+    p.ach("upgrade", json!({"item": loot, "level": level}));
     crate::ranks::note(p, "upgraded_item", &loot, level, Some(now));
     log(&format!("   upgrade finished: {loot} level {level}"));
     let mut msgs = item_msgs(

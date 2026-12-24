@@ -19,6 +19,8 @@ pub struct RewardDelta {
     pub experience: i64,
     pub honor: i64,
     pub items: Vec<(String, i64)>,
+    /// The destroyed alien's name and data: the session adds the bonuses and what else a kill gives.
+    pub alien: Option<(String, Value)>,
 }
 
 /// A message from a map to one of its sessions.

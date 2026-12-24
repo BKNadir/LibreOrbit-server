@@ -131,6 +131,8 @@ pub struct Profile {
     pub temporary_id: Option<(i64, i64)>,
     /// Uridium was spent since the session last looked: the "make a payment" quests count it (never written to the save).
     pub uridium_spent: bool,
+    /// The game events the session has not handled yet (`profile.ach`; never written to the save).
+    pub pending: Vec<(String, Map<String, Value>)>,
 }
 
 impl Profile {
@@ -153,6 +155,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 uridium_spent: false,
+                pending: Vec::new(),
                 temporary_id: None,
             });
         }
@@ -165,6 +168,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             uridium_spent: false,
+            pending: Vec::new(),
             temporary_id: None,
         };
         p.save(false)?;
@@ -191,6 +195,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 uridium_spent: false,
+                pending: Vec::new(),
                 temporary_id: None,
             }
         } else {
@@ -214,8 +219,19 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             uridium_spent: false,
+            pending: Vec::new(),
             temporary_id: None,
         }
+    }
+
+    /// A game event for the counters, quests, Passes and achievements (`profile.ach(kind, **kw)`): the session handles it right after
+    /// what it is doing.
+    pub fn ach(&mut self, kind: &str, kw: Value) {
+        let kw = match kw {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        self.pending.push((kind.to_string(), kw));
     }
 
     /// Marks the profile saved (the caller wrote it, e.g. through `SaveStore`).

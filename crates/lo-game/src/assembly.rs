@@ -629,6 +629,7 @@ impl Assembly {
             }
             p.mark_dirty();
         }
+        p.ach("assembly_build", json!({"recipe": key, "count": amount}));
         log(&format!(
             "   Assembly: {key} x{amount} started ({} s; {} materials)",
             r["duration_sec"].as_i64().unwrap_or(0),
@@ -763,6 +764,7 @@ impl Assembly {
                 log,
             )?);
         }
+        p.ach("assembly_collect", json!({"recipe": key, "count": count}));
         let first = result.keys().next().cloned().unwrap_or_default();
         ranks::note(
             p,
