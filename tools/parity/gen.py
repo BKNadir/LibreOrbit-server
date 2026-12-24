@@ -386,7 +386,7 @@ DONE_MODULES = {
 PARTIAL_MODULES = {
     'multiplayer.py': 'lo-net::multiplayer et lo-net::player (`tools/friends_diff` : infos, entrée, retour, attente de version, sortie, exclusion, joueurs locaux, mauvais mots de passe — réponses et journal identiques) ; page Amis du panneau à porter',
     'shared_maps.py': "lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres, groupe et relations de clan à porter",
-    'player_combat.py': 'tir laser et roquettes entre joueurs, récompense et pénalité ; zone de paix, clans et groupes à porter',
+    'player_combat.py': 'tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans et groupes à porter',
     'game.py': 'boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore',
     'shop.py': 'connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire',
     'pet.py': 'connexion (réparation, HEAT) ; requêtes et monde à faire',

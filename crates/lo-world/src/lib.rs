@@ -14,7 +14,7 @@ pub mod shared;
 pub mod state;
 
 pub use alien::{AlienEntity, AlienKind};
-pub use combat::{Aim, AttackResult, Blow, Weapon};
+pub use combat::{Aim, AimedShip, AttackResult, Blow, Weapon};
 pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
@@ -302,6 +302,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                         eprintln!("map {map_id}: attack {player:?} -> {target:?}: {r:?}");
                     }
                 }
+                Some(MapCmd::Pvp { target }) => state.shot_at(target),
                 Some(MapCmd::Aim { player, target, reply }) => {
                     let _ = reply.send(state.aim(player, target, clock.now()));
                 }

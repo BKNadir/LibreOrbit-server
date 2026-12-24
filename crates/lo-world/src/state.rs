@@ -33,6 +33,8 @@ pub struct ShipEntity {
     pub stance: crate::msg::Stance,
     /// The last combat state line and when (`combat_sent`).
     combat_sent: (i64, f64),
+    /// The threat indicator's last value and when it is counted again (`threat_tick`).
+    threat: (usize, f64),
     out: UnboundedSender<SessionMsg>,
 }
 
@@ -146,6 +148,8 @@ pub struct MapState {
     pub(crate) places: Vec<(f64, Pos, crate::loot::Placed)>,
     /// What the last `hit` really dealt, once reduced.
     pub(crate) last_damage: i64,
+    /// `shield_penetration` of the pilot whose shot is being applied.
+    pub(crate) pierce: f64,
     pub map_id: MapId,
     pub tick: u64,
     /// Events produced since the last tick; the map task publishes them.
@@ -219,6 +223,7 @@ impl MapState {
     pub fn new(map_id: MapId) -> MapState {
         MapState {
             last_damage: 0,
+            pierce: 0.0,
             places: Vec::new(),
             map_id,
             tick: 0,
@@ -435,6 +440,7 @@ impl MapState {
                 defense: Default::default(),
                 stance: Default::default(),
                 combat_sent: (-1, 0.0),
+                threat: (0, 0.0),
                 max_hp: ship.hp.max(1),
                 max_shield: ship.shield.max(0),
                 alive: true,
@@ -915,7 +921,8 @@ impl MapState {
         self.last_damage = amount;
         let mut left = amount;
         // the shield takes its share only; the nano hull melts before the hull
-        let absorbed = ship.shield.min((left as f64 * d.absorb) as i64);
+        let absorb = (d.absorb - self.pierce).max(0.0);
+        let absorbed = ship.shield.min((left as f64 * absorb) as i64);
         ship.shield -= (absorbed as f64 * (1.0 + d.shield_damage_taken).max(0.0)) as i64;
         left -= absorbed;
         let nano = ship.defense.nano.min(left).max(0);
@@ -1222,20 +1229,7 @@ impl MapState {
                 self.send_only(player, vec![packet.clone()]);
                 self.send_only(target_player, vec![packet]);
                 if died {
-                    self.events.push(GameEvent::Kill {
-                        by: player,
-                        victim: lo_core::VictimKind::Player(target_player),
-                        map: self.map_id,
-                    });
-                    if let Some(ship) = self.ships.get(&target_id) {
-                        let msg = SessionMsg::PlayerKilled {
-                            victim_uid: target_player.0,
-                            victim_name: ship.name.clone(),
-                            victim_loot: ship.loot.clone(),
-                            victim_faction: ship.faction as i64,
-                        };
-                        self.send_msg(player, msg);
-                    }
+                    self.player_killed(player, target_id);
                 }
             }
             if let Some(mine) = self.pet_mines.get_mut(i) {
@@ -1739,6 +1733,51 @@ impl MapState {
         }
     }
 
+    /// The one who destroyed a pilot: his session pays the reward or the penalty (`player_combat.on_kill`).
+    pub(crate) fn player_killed(&mut self, by: PlayerId, victim: EntityId) {
+        if let Some(ship) = self.ships.get(&victim) {
+            let msg = SessionMsg::PlayerKilled {
+                victim_uid: ship.player.0,
+                victim_name: ship.name.clone(),
+                victim_loot: ship.loot.clone(),
+                victim_faction: ship.faction as i64,
+            };
+            self.send_msg(by, msg);
+        }
+    }
+
+    /// `threat_tick`: once a second, how many hostile pilots are near (the minimap's indicator, 5 at most).
+    fn threats(&mut self, now: f64) {
+        const RADIUS: f64 = 2000.0;
+        let mut changed = Vec::new();
+        for s in self.ships.values().filter(|s| now >= s.threat.1) {
+            let near = |o: &&ShipEntity| {
+                let friend = s.stance.clan != 0 && s.stance.clan == o.stance.clan;
+                o.id != s.id
+                    && o.alive
+                    && !o.stance.gone
+                    && !o.stance.cloaked
+                    && !friend
+                    && o.faction != s.faction
+                    && o.pos(now).distance(s.pos(now)) <= RADIUS
+            };
+            let n = self.ships.values().filter(near).take(5).count();
+            changed.push((s.id, if s.alive { n } else { 0 }));
+        }
+        for (id, n) in changed {
+            let Some(s) = self.ships.get_mut(&id) else {
+                continue;
+            };
+            let old = std::mem::replace(&mut s.threat, (n, now + 1.0)).0;
+            if old != n {
+                s.send(SessionMsg::Packets(vec![OutPacket {
+                    class: "LegacyModule",
+                    data: json!({"message": format!("0|n|w|{n}")}),
+                }]));
+            }
+        }
+    }
+
     pub(crate) fn end_protection(&mut self, player: PlayerId) {
         let Some(id) = self.by_player.get(&player).copied() else {
             return;
@@ -2209,6 +2248,7 @@ impl MapState {
         }
         self.alien_hits(now);
         self.alien_ceasefires(now);
+        self.threats(now);
         // `rocket`: a rocket with its own cooldown and flight (`alien.rocket`); a launcher fires a whole salvo at
         // once (`combat_items.salvo`), and Hexor picks one of its special rockets.
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();

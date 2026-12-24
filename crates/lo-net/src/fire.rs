@@ -48,7 +48,7 @@ impl Session {
     }
 
     /// Neither destroyed nor jumping.
-    fn can_fire(&self) -> bool {
+    pub(crate) fn can_fire(&self) -> bool {
         let p = self.game.lock();
         let hp = p.d["ship"].get("hitPoints").and_then(Value::as_f64);
         self.jump.is_none() && hp.unwrap_or(1.0) > 0.0
@@ -132,10 +132,15 @@ impl Session {
         let Some(aim) = self.aim_at(target).await else {
             return Ok(());
         };
-        if !self.can_fire() || (aim.data.is_none() && !self.pvp_allowed(aim.faction)?) {
+        if let Some(denied) = self.attack_error(target, &aim) {
+            self.reply(denied);
+            return Ok(());
+        }
+        if !self.can_fire() {
             return Ok(());
         }
         let now = lo_core::pytime::now();
+        self.reveal(now);
         *self.selected.lock().unwrap_or_else(|e| e.into_inner()) = Some(target);
         *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = Some(AttackTarget {
             id: target,
@@ -203,6 +208,15 @@ impl Session {
                     blow,
                     npc,
                 } => {
+                    // a pilot hit in flight may have reached a safe zone, cloaked or jumped
+                    if npc.is_none() {
+                        let Some(aim) = self.aim_at(target).await else {
+                            continue;
+                        };
+                        if self.attack_error(target, &aim).is_some() {
+                            continue;
+                        }
+                    }
                     if hit {
                         self.strike(target, blow, npc.as_ref(), now).await;
                     } else {
@@ -246,6 +260,15 @@ impl Session {
             *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
             return;
         };
+        let pilot = aim.ship.is_some();
+        if let Some(denied) = self.attack_error(target, &aim) {
+            self.reply(denied);
+            self.laser_stop();
+            return;
+        }
+        if aim.ship.is_some() {
+            self.pvp_shot(target, now);
+        }
         let game = self.game.clone();
         let cfg = &game.world_data.cfg["combat"];
         let chance = cfg["laser_hit_chance"].as_f64().unwrap_or(0.8);
@@ -311,19 +334,31 @@ impl Session {
             }
             let (chance, more) = shot::laser_chance(c, p, &mut s.fire.gun, chance);
             msgs.extend(more);
+            let foe = aim.ship.as_ref();
+            let chance = chance * (1.0 - foe.map_or(0.0, |s| s.evasion.clamp(0.0, 1.0)));
             let mut blow = None;
             if s.rng.random() < chance {
                 let to = shot::Target {
                     name: &aim.name,
                     data: aim.data.as_ref(),
+                    friend: foe.is_some()
+                        && p.d["pilot"]["factionId"].as_i64() == Some(aim.faction as i64),
                 };
                 let d = shot::laser_damage(c, p, &mut s.fire.gun, &mut s.rng, &ammo, &to);
                 let source = if aim.data.is_some() { "pve" } else { "pvp" };
                 let k = c.settings.multiplier("player_damage", Some(source));
                 let pierce = c.mods.get("shield_penetration").and_then(Value::as_f64);
+                // `_hit` rounds a pilot's damage, `hit_npc` cuts an alien's
+                let scale = |v: i64| match foe {
+                    Some(s) => {
+                        let k = k * (1.0 + s.laser_taken).max(0.0);
+                        (v as f64 * k).round_ties_even() as i64
+                    }
+                    None => (v as f64 * k) as i64,
+                };
                 blow = Some(lo_world::Blow {
-                    damage: (d.normal as f64 * k) as i64,
-                    shield: (d.shield as f64 * k) as i64,
+                    damage: scale(d.normal),
+                    shield: scale(d.shield),
                     attack_type: 1,
                     strike: d.crit,
                     pierce: pierce.unwrap_or(0.0),
@@ -348,6 +383,10 @@ impl Session {
         self.fighting(now, 0.0);
         if let Some(blow) = blow {
             self.strike(target, blow, aim.data.as_ref(), now).await;
+            // destroying a pilot ends the attack
+            if pilot && self.aim_at(target).await.is_none() {
+                self.laser_stop();
+            }
             // LF-5 Anchorlock: a chance to slow the target down
             if aim.data.is_some()
                 && let Some((chance, slow, sec)) = game.lasers.slow_proc(&ship)
@@ -519,12 +558,16 @@ impl Session {
     /// `rocket` (`AttackRocketRequest`). The special rockets' own effects are not ported: they fly as ordinary ones at aliens.
     pub(crate) async fn rocket(&mut self, target: i64) -> std::io::Result<()> {
         let now = lo_core::pytime::now();
-        if now < self.fire.gun.rocket_ready - shot::ROCKET_ALLOWANCE || !self.can_fire() {
+        if !self.can_fire() {
             return Ok(());
         }
         let Some(aim) = self.aim_at(target).await else {
             return Ok(());
         };
+        if let Some(denied) = self.attack_error(target, &aim) {
+            self.reply(denied);
+            return Ok(());
+        }
         let npc = aim.data.is_some();
         let game = self.game.clone();
         let selected = {
@@ -534,10 +577,15 @@ impl Session {
         };
         let row = &game.items.e["rockets"][selected.as_str()];
         let special = row.get("special").is_some_and(truthy);
-        if !row.is_object() || (special && (!npc || row["damage"].as_f64().is_none())) {
+        if !npc && (special || !row.is_object()) {
+            let text = game.shop.reason_text("special_rocket_pvp");
+            self.reply(vec![lo_game::shop::Shop::screen(text)]);
             return Ok(());
         }
-        if !npc && !self.pvp_allowed(aim.faction)? {
+        if !row.is_object() || (special && row["damage"].as_f64().is_none()) {
+            return Ok(());
+        }
+        if now < self.fire.gun.rocket_ready - shot::ROCKET_ALLOWANCE {
             return Ok(());
         }
         let cfg = &game.world_data.cfg;
@@ -585,8 +633,14 @@ impl Session {
             let source = if npc { "pve" } else { "pvp" };
             let k = c.settings.multiplier("player_damage", Some(source));
             let pierce = c.mods.get("shield_penetration").and_then(Value::as_f64);
+            let scaled = dmg as f64 * k;
+            let scaled = if npc {
+                scaled
+            } else {
+                scaled.round_ties_even()
+            };
             let blow = lo_world::Blow {
-                damage: (dmg as f64 * k) as i64,
+                damage: scaled as i64,
                 attack_type: 0,
                 pierce: pierce.unwrap_or(0.0),
                 ammo: rocket,
@@ -604,6 +658,10 @@ impl Session {
         });
         self.reply(msgs);
         if let Some(reload) = reload {
+            self.reveal(now);
+            if !npc {
+                self.pvp_shot(target, now);
+            }
             self.fighting(now, reload + flight);
         }
         Ok(())

@@ -309,7 +309,14 @@ impl Session {
             .collect();
         zones.extend(gc.station.as_ref().map(|s| zone(true)(&place(s))));
         zones.extend(soft);
-        let cloaked = ship_ability::cloaked(&game.items, &game.lock(), now);
+        let (cloaked, clan) = {
+            let p = game.lock();
+            let clan = p.d["pilot"].get("clanId").and_then(Value::as_i64);
+            (
+                ship_ability::cloaked(&game.items, &p, now),
+                clan.unwrap_or(0),
+            )
+        };
         let old = self.hull.stance.as_ref();
         let zones = match old {
             Some(o) if *o.zones == zones => o.zones.clone(),
@@ -320,6 +327,7 @@ impl Session {
             fighting,
             cloaked,
             gone,
+            clan,
             zones,
         };
         if old == Some(&new) {

@@ -60,6 +60,8 @@ pub enum SessionMsg {
     AlienKilled {
         id: EntityId,
     },
+    /// Another pilot shot at this one, hit or not (`last_pvp`).
+    Pvp,
     /// A player destroyed another player (`player_combat.on_kill`): the session pays the PvP reward or the
     /// friendly-fire penalty.
     PlayerKilled {
@@ -136,6 +138,8 @@ pub struct Stance {
     pub cloaked: bool,
     /// Jumping: nobody chases it.
     pub gone: bool,
+    /// The pilot's clan (0: none): its members may not attack each other.
+    pub clan: i64,
     /// The zones aliens stay out of (`zone_circles`).
     pub zones: std::sync::Arc<Vec<PeaceZone>>,
 }
@@ -503,6 +507,10 @@ pub enum MapCmd {
         id: EntityId,
     },
     /// A timed status effect on a player's ship or an alien (`status_effects.Effects.add`).
+    /// A pilot is shot at: his session hears of it.
+    Pvp {
+        target: EntityId,
+    },
     /// The target of a shot (`MapState::aim`).
     Aim {
         player: PlayerId,

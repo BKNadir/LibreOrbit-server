@@ -38,6 +38,23 @@ pub struct Aim {
     /// The alien's row; `None` for a player's ship.
     pub data: Option<serde_json::Value>,
     pub faction: i32,
+    /// A pilot's ship: what protects it.
+    pub ship: Option<AimedShip>,
+}
+
+/// What `player_combat.attack_error` and the shots read from the attacked pilot.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AimedShip {
+    /// Jumping.
+    pub gone: bool,
+    pub cloaked: bool,
+    /// In a safe zone and not fighting.
+    pub protected: bool,
+    pub immune: bool,
+    pub clan: i64,
+    pub evasion: f64,
+    /// `laser_taken`: a ratio added to 1.
+    pub laser_taken: f64,
 }
 
 /// The outcome of an attack.
@@ -68,6 +85,7 @@ impl MapState {
                 name: a.kind.name.clone(),
                 data: Some(a.kind.data.clone()),
                 faction: 0,
+                ship: None,
             });
         }
         let s = self.ships.get(&target)?;
@@ -76,7 +94,22 @@ impl MapState {
             name: s.name.clone(),
             data: None,
             faction: s.faction,
+            ship: Some(AimedShip {
+                gone: s.stance.gone,
+                cloaked: s.stance.cloaked,
+                protected: s.stance.peace.is_some() && !s.stance.fighting,
+                immune: s.effects.invulnerable(now),
+                clan: s.stance.clan,
+                evasion: s.defense.evasion,
+                laser_taken: s.defense.laser_taken,
+            }),
         })
+    }
+
+    pub fn shot_at(&self, target: EntityId) {
+        if let Some(s) = self.ships.get(&target) {
+            s.tell(crate::msg::SessionMsg::Pvp);
+        }
     }
 
     /// A shot that hits -> (damage dealt, shield taken from the target).
@@ -131,10 +164,11 @@ impl MapState {
             a.engaged = Some(player);
             (taken, a.hp, a.shield)
         } else if let Some(s) = self.ships.get_mut(&target).filter(|s| s.alive) {
+            let dmg = blow.shield as f64 * (1.0 + s.defense.damage_taken).max(0.0);
             let taken = if s.effects.invulnerable(now) {
                 0
             } else {
-                blow.shield.min(s.shield).max(0)
+                (dmg as i64).min(s.shield).max(0)
             };
             s.shield -= taken;
             let (hp, shield) = (s.hp, s.shield);
@@ -144,12 +178,14 @@ impl MapState {
             return 0;
         };
         self.end_protection(player);
+        let nano = self.ships.get(&target).map_or(0, |s| s.defense.nano);
         let packet = crate::msg::OutPacket {
             class: "AttackHitCommand",
             data: serde_json::json!({
                 "attackType": {"_": "AttackTypeModule", "attackTypeValue": blow.attack_type},
                 "attackerId": ship_id.0, "victimId": target.0, "victimHitpoints": hp, "victimShield": left,
-                "victimNanoHull": 0, "damage": taken, "skilled": blow.attack_type == 1, "strike": blow.strike,
+                "victimNanoHull": nano, "damage": taken, "skilled": victim.is_none() && blow.attack_type == 1,
+                "strike": victim.is_none() && blow.strike,
                 "cannonType": 0,
             }),
         };
@@ -415,6 +451,7 @@ impl MapState {
             .map(|s| s.name.clone())
             .unwrap_or_default();
         self.mark_fired(player, weapon, now);
+        self.pierce = blow.pierce;
         let (died, hp, shield) = self.hit(
             target_player,
             damage,
@@ -422,6 +459,9 @@ impl MapState {
             Some((ship_id, attacker_name)),
             0,
         );
+        self.pierce = 0.0;
+        let damage = self.last_damage;
+        let nano = self.ships.get(&target).map_or(0, |s| s.defense.nano);
         let packet = crate::msg::OutPacket {
             class: "AttackHitCommand",
             data: serde_json::json!({
@@ -430,10 +470,10 @@ impl MapState {
                 "victimId": target.0,
                 "victimHitpoints": hp,
                 "victimShield": shield,
-                "victimNanoHull": 0,
+                "victimNanoHull": nano,
                 "damage": damage,
-                "skilled": blow.attack_type == 1,
-                "strike": blow.strike,
+                "skilled": false,
+                "strike": false,
                 "cannonType": 0,
             }),
         };
@@ -448,11 +488,7 @@ impl MapState {
             self.mirror(&[player, target_player], std::slice::from_ref(&destroyed));
             self.send_only(target_player, vec![destroyed.clone()]);
             self.send_only(player, vec![destroyed]);
-            self.events.push(lo_core::GameEvent::Kill {
-                by: player,
-                victim: lo_core::VictimKind::Player(target_player),
-                map: self.map_id,
-            });
+            self.player_killed(player, target);
         }
         AttackResult::Hit {
             damage,

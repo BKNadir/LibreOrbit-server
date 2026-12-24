@@ -2929,6 +2929,13 @@ impl Shop {
         }
     }
 
+    /// The raw text of a refusal, in the client's language.
+    pub fn reason_text(&self, key: &str) -> &'static str {
+        let row = REASONS.iter().find(|(k, _)| *k == key);
+        let (en, tr) = row.map_or(("", ""), |(_, v)| *v);
+        if self.lang == "tr" { tr } else { en }
+    }
+
     /// `reason`: the raw text of a refusal that has no client key (`REASONS`), in the client's language.
     pub fn reason(&self, key: &str) -> Value {
         let (en, tr) = REASONS
@@ -3065,7 +3072,7 @@ impl Shop {
     }
 
     /// `galaxy_gates.screen`: an on-screen message (`MessageCommand`).
-    pub(crate) fn screen(text: &str) -> Msg {
+    pub fn screen(text: &str) -> Msg {
         (
             "MessageCommand".to_string(),
             json!({
@@ -6486,7 +6493,7 @@ fn formation_menu_status(
 }
 
 /// The refusal texts that have no key in the client (`REASONS`): English and Turkish.
-pub static REASONS: [(&str, (&str, &str)); 21] = [
+pub static REASONS: [(&str, (&str, &str)); 22] = [
     (
         "other_ship",
         (
@@ -6608,6 +6615,13 @@ pub static REASONS: [(&str, (&str, &str)); 21] = [
         (
             "Some equipment were not available to be loaded into the saved configuration.",
             "Kayıtlı config'teki bazı eşyalar yüklenemedi (satılmış ya da başka gemide).",
+        ),
+    ),
+    (
+        "special_rocket_pvp",
+        (
+            "Special rockets cannot be used against players.",
+            "Özel roketler oyunculara karşı kullanılamaz.",
         ),
     ),
     (

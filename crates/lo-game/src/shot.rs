@@ -82,6 +82,8 @@ pub struct Damage {
 pub struct Target<'a> {
     pub name: &'a str,
     pub data: Option<&'a Value>,
+    /// A pilot of the same company: no home advantage against a friend.
+    pub friend: bool,
 }
 
 /// The game data a shot reads.
@@ -240,8 +242,12 @@ pub fn laser_damage(
     } else {
         c.m("npc") + c.m("npc_laser")
     };
-    base *=
-        (1.0 + c.m("laser") + c.m("home_laser") + versus) * (1.0 + stats::lab_bonus(c.items, p, 0));
+    let home = if target.friend {
+        0.0
+    } else {
+        c.m("home_laser")
+    };
+    base *= (1.0 + c.m("laser") + home + versus) * (1.0 + stats::lab_bonus(c.items, p, 0));
     let a = &c.items.e["laser_ammo"][ammo];
     let (lo, hi) = (
         num(&c.items.e["damage_random"][0]).unwrap_or(0.76),

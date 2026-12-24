@@ -358,13 +358,35 @@ pub fn drone_points(
 ) -> i64 {
     let table = &items.e["drone_points"];
     let order = table["_ship_order"].as_array();
-    let ship = p.d["ship"]["lootId"].as_str().unwrap_or("");
+    let ship = p.ship(None)["lootId"].as_str().unwrap_or("");
     let n = order.map_or(0, Vec::len);
     let col = order
         .and_then(|o| o.iter().position(|x| x == ship))
         .unwrap_or(n.saturating_sub(1));
     let pts = table[plain_name(name)][col].as_i64().unwrap_or(0);
     settings.amount("drone_xp", pts, None, rng)
+}
+
+/// `pvp_drone_points`: by the ship destroyed (an unknown one counts as a Goliath) and the ship flown.
+pub fn pvp_drone_points(
+    items: &ItemData,
+    p: &Profile,
+    victim: &str,
+    settings: &Settings,
+    rng: &mut Random,
+) -> i64 {
+    let table = &items.e["drone_points"]["player"];
+    let order = table["_ship_order"].as_array();
+    let ship = p.ship(None)["lootId"].as_str().unwrap_or("");
+    let n = order.map_or(0, Vec::len);
+    let col = order
+        .and_then(|o| o.iter().position(|x| x == ship))
+        .unwrap_or(n.saturating_sub(1));
+    let row = match &table[victim] {
+        r if r.is_array() => r,
+        _ => &table["ship_goliath"],
+    };
+    settings.amount("drone_xp", row[col].as_i64().unwrap_or(0), None, rng)
 }
 
 /// `add_drone_points` -> the drones that went up a level.

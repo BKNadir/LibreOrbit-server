@@ -543,7 +543,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `pet.py` | 1890 | connexion (réparation, HEAT) ; requêtes et monde à faire |
 | [ ] | `pilot_ids.py` | 41 | à porter |
 | [x] | `platform_compat.py` | 45 | `listen_address` et `is_local` portés dans `lo-web` (ports < 1024 sur macOS en 0.0.0.0 filtré) ; les certificats macOS ne concernent que Python (le serveur Rust ne fait pas de requêtes HTTPS) |
-| [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; zone de paix, clans et groupes à porter |
+| [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans et groupes à porter |
 | [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
 | [ ] | `plutus_experiments.py` | 233 | à porter |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |

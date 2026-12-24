@@ -257,13 +257,7 @@ impl Qfc {
         ships.sort();
         ships.dedup();
         if ships.is_empty() {
-            ships.push(
-                p.d["ship"]
-                    .get("lootId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-            );
+            ships.push(p.ship(None)["lootId"].as_str().unwrap_or("").to_string());
         }
         let ship = ship
             .map(str::to_string)

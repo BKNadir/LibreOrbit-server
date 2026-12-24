@@ -39,6 +39,7 @@ fn main() {
         let target = Target {
             name: q["npc"]["name"].as_str().unwrap_or(""),
             data: (!q["pvp"].as_bool().unwrap_or(false)).then_some(&q["npc"]),
+            friend: false,
         };
         let mut shots = Vec::new();
         let mut ctx = Ctx {

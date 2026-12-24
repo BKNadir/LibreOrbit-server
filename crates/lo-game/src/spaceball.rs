@@ -54,6 +54,16 @@ impl SpaceballData {
         !self.d.is_null() && cal.is_active(EVENT, now)
     }
 
+    /// `pvp_factor`: during Space Cup, destroying a pilot on the match's map pays double.
+    pub fn pvp_factor(&self, map_id: i64, cal: &EventCalendar, now: f64) -> f64 {
+        let cup = &self.d["mayhem"];
+        let on = |ev: &str| cal.is_active(ev, now);
+        if map_id != self.map() || !cup["event"].as_str().is_some_and(on) {
+            return 1.0;
+        }
+        cup["pvp_factor"].as_f64().unwrap_or(1.0)
+    }
+
     pub fn map(&self) -> i64 {
         i(&self.d["map"])
     }
