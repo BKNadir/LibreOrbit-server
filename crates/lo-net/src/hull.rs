@@ -64,7 +64,7 @@ fn robot_highlight() -> Value {
 }
 
 impl Session {
-    fn last_combat(&self) -> f64 {
+    pub(crate) fn last_combat(&self) -> f64 {
         *self.combat_at.lock().unwrap_or_else(|e| e.into_inner())
     }
 

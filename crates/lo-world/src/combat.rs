@@ -213,6 +213,49 @@ impl MapState {
         }
     }
 
+    /// `alien_cpu`: one called alien at a time; it hunts its caller and does not come back once destroyed.
+    pub fn call_alien(
+        &mut self,
+        player: PlayerId,
+        mut kind: crate::alien::AlienKind,
+        angle: f64,
+        limit: usize,
+        (w, h): (f64, f64),
+        now: f64,
+    ) -> Result<(), &'static str> {
+        const AWAY: f64 = 800.0;
+        const EDGE: f64 = 600.0;
+        let at = self.pos_of(player, now).ok_or("")?;
+        if self
+            .aliens
+            .values()
+            .any(|a| a.hp > 0 && a.ab.contains_key("cpu"))
+        {
+            return Err("msg_aliencpu_npc_already_exists");
+        }
+        if self.aliens.len() > limit {
+            return Err("msg_aliencpu_npc_limit_reached");
+        }
+        kind.hunt = true;
+        let x = (at.x + angle.cos() * AWAY).max(EDGE).min(w - EDGE);
+        let y = (at.y + angle.sin() * AWAY).max(EDGE).min(h - EDGE);
+        let id = self.spawn_alien(kind, crate::Pos::new(x.trunc(), y.trunc()));
+        if let Some(a) = self.aliens.get_mut(&id) {
+            a.kind.create["userId"] = serde_json::json!(id.0);
+            a.summoned = true;
+            a.ab.insert("cpu".into(), 1.0);
+        }
+        Ok(())
+    }
+
+    pub fn let_go(&mut self, player: PlayerId) {
+        for a in self.aliens.values_mut() {
+            if a.engaged == Some(player) {
+                a.engaged = None;
+            }
+        }
+    }
+
     /// The shield-only part of a shot (SAB-50, CBO-100): it never touches the hull.
     fn drain_shield(&mut self, player: PlayerId, target: EntityId, blow: &Blow, now: f64) -> i64 {
         if blow.shield <= 0 {

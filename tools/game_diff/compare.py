@@ -62,6 +62,8 @@ PASSES_OLD = next((a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--p
 CHROMIN_OLD = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--chromin-old=')), None)
 # `--map=N`: start the test profile on this map (its center), e.g. 16 for 4-4 and Spaceball
 MAP = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--map=')), None)
+# `--at=x,y`: where the ship is on the `--map` (the middle by default)
+AT = next((tuple(int(n) for n in a.split('=', 1)[1].split(',')) for a in sys.argv[6:] if a.startswith('--at=')), None)
 # `--event=<spec>`: pass `--event <spec>` to both servers (`none`: no event runs, a deterministic login; the calendar
 # itself is compared by `tools/calendar_diff`)
 EVENT = next((a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--event=')), None)
@@ -326,7 +328,8 @@ def main():
     if MAP is not None:
         npc = json.load(open(os.path.join(LO_ROOT, 'data', 'npc.json'), encoding='utf8'))
         size = npc['maps'].get(str(MAP), {}).get('size') or npc['map_size']
-        profile['position'] = {'mapId': MAP, 'x': size[0] // 2, 'y': size[1] // 2}
+        x, y = AT or (size[0] // 2, size[1] // 2)
+        profile['position'] = {'mapId': MAP, 'x': x, 'y': y}
     if FIT or AMMO or HULL is not None or MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
         with open(profile_path, 'w', encoding='utf8') as fh:
             json.dump(profile, fh)

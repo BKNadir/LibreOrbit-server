@@ -314,6 +314,10 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::LayMine { order, reply }) => {
                     let _ = reply.send(state.lay_mine(*order, clock.now()));
                 }
+                Some(MapCmd::CallAlien { player, kind, angle, limit, size, reply }) => {
+                    let _ = reply.send(state.call_alien(player, *kind, angle, limit, size, clock.now()));
+                }
+                Some(MapCmd::LetGo { player }) => state.let_go(player),
                 Some(MapCmd::Provoke { player, alien }) => state.provoke(player, alien),
                 Some(MapCmd::Aim { player, target, reply }) => {
                     let _ = reply.send(state.aim(player, target, clock.now()));

@@ -545,6 +545,20 @@ pub enum MapCmd {
         order: Box<crate::mines::MineOrder>,
         reply: tokio::sync::oneshot::Sender<Result<Pos, &'static str>>,
     },
+    /// An alien CPU: this alien appears near the ship and goes after it -> why not, as the client's text key.
+    CallAlien {
+        player: PlayerId,
+        kind: Box<crate::alien::AlienKind>,
+        angle: f64,
+        /// No more than this many aliens on the map.
+        limit: usize,
+        size: (f64, f64),
+        reply: tokio::sync::oneshot::Sender<Result<(), &'static str>>,
+    },
+    /// The pilot leaves by a jump CPU: the aliens let go (`jump_tick`).
+    LetGo {
+        player: PlayerId,
+    },
     /// An alien hit by an effect turns on the pilot.
     Provoke {
         player: PlayerId,

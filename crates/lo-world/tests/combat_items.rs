@@ -84,3 +84,15 @@ fn the_emp_makes_the_chasing_aliens_let_go() {
     assert!(a.next_shot >= 13.0);
     assert_eq!(m.emp(P, 3.0, 10.0), 0);
 }
+
+#[test]
+fn one_called_alien_at_a_time_and_it_hunts() {
+    let mut m = map();
+    let size = (21000.0, 13500.0);
+    assert_eq!(m.call_alien(P, alien(0), 0.0, 0, size, 0.0), Ok(()));
+    let again = m.call_alien(P, alien(0), 0.0, 9, size, 0.0);
+    assert_eq!(again, Err("msg_aliencpu_npc_already_exists"));
+    let id = lo_core::EntityId(2);
+    assert_eq!(m.alien_pos(id, 0.0), Some(Pos::new(1800.0, 1000.0)));
+    assert!(m.alien(id).unwrap().kind.hunt);
+}

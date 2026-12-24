@@ -1,7 +1,7 @@
 //! The combat items of the shortcut bar (`combat_items.Items`): rocket launcher, special rockets, Smart Bomb, Insta-Shield, EMP,
 //! Ghostifier, cloak CPU and the on/off CPUs.
 //!
-//! Mines, fireworks and sprays are in `mines`. Not ported yet: jump CPUs and the alien-calling CPUs; the EMP does not stop other pilots' P.E.T.s.
+//! Mines, fireworks and sprays are in `mines`, the jump and alien CPUs in `jumps`. Not ported yet: the EMP does not stop other pilots' P.E.T.s.
 
 use super::*;
 use crate::fire::Later;
@@ -172,6 +172,10 @@ impl Session {
             // the target is chosen on the space map's jump panel
             let msgs = game.windows(&game.lock(), ["spacemap"].into_iter(), true, now);
             self.reply(msgs);
+        } else if is("jump_cpu") {
+            self.jump_home(now).await;
+        } else if s["alien_cpu"].get(item).is_some() {
+            self.alien_cpu(item, now).await;
         } else {
             return self.lay(item, now).await;
         }

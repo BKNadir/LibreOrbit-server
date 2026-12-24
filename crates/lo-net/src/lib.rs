@@ -7,6 +7,7 @@ mod fire;
 mod gear;
 mod hits;
 mod hull;
+mod jumps;
 mod mines;
 mod multiplayer;
 mod pickup;
@@ -1137,6 +1138,7 @@ struct Session {
     /// The pilot's guns.
     fire: fire::Fire,
     gear: gear::Gear,
+    jump_cpu: jumps::JumpCpu,
     hero_effects: mines::HeroEffects,
     /// The last state sent of the items whose counter depends on mines and Xenomit.
     gear_shown: std::collections::HashMap<String, Value>,
@@ -1361,6 +1363,7 @@ impl Session {
             travel: Travel::default(),
             fire: Default::default(),
             gear: Default::default(),
+            jump_cpu: Default::default(),
             hero_effects: Default::default(),
             gear_shown: Default::default(),
             wish: None,
@@ -1977,6 +1980,16 @@ impl Session {
                 ));
                 msgs.extend(self.ship_stats(&mut p, now));
             }
+            if data["saturn"] == true {
+                // the Saturn Transmitter's alien counts as an enemy pilot in the quests
+                let own = p.d["pilot"]["factionId"].as_i64().unwrap_or(1);
+                let foes: Vec<i64> = (1..=3).filter(|f| *f != own).collect();
+                let faction = self.rng.choice(&foes);
+                let mut kw = serde_json::Map::new();
+                kw.insert("ship".into(), data["saturn_look"].clone());
+                kw.insert("faction".into(), json!(faction));
+                events.push(("kill_player".to_string(), kw));
+            }
             if let Some(at) = d.at {
                 msgs.extend(self.alien_drops(&mut p, &data, at, &boosts, &mut events, now));
             }
@@ -2060,6 +2073,7 @@ impl Session {
                     self.hull_tick(now).await;
                     self.wish_tick(now).await;
                     self.gear_tick(now);
+                    self.jump_cpu_tick(now).await;
                     let sums = self
                         .hits
                         .lock()
@@ -8523,6 +8537,8 @@ impl Session {
                     };
                     if let Some(msgs) = msgs {
                         self.send_bundle(msgs, "advanced jump list").await?;
+                    } else {
+                        self.jcpu(&parts).await;
                     }
                 } else if key == "i" && parts.len() > 1 {
                     // the client asks about an entity it does not know; the map answers when it is in view
@@ -10011,6 +10027,7 @@ impl Session {
             self.map = Some(link);
             self.forget_stance();
             self.carry_infection();
+            self.jump_cpu = jumps::JumpCpu::new(now);
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
