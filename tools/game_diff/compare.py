@@ -21,6 +21,7 @@ MONEY = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--m
 # `--loot=<lootId>:<n>` (repeatable): stored resources in the test profile (so upgrades and rewards can be compared)
 LOOT = [(l, int(n)) for a in sys.argv[6:] if a.startswith('--loot=') for l, n in [a.split('=', 1)[1].rsplit(':', 1)]]
 # `--bank=N`: accumulated uridium in the test profile (so the Uridium Bank claim can be compared)
+HULL = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--hull=')), None)      # `--hull=N`: a damaged ship, N HP and N shield
 BANK = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--bank=')), None)
 # `--item=<lootId>` (repeatable): an item put in the test profile with the next id (`@item0`, `@item1` ... in the steps)
 ITEMS = [a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--item=')]
@@ -169,8 +170,25 @@ def run(kind, base):
         l = re.sub(r"ore clusters: .*", "ore clusters: <positions>", l)
         l = re.sub(r"(Infiltration: commando team )\S+( \()", r"\1<map>\2", l)
         lines.append(l)
-    shutil.rmtree(tmp, ignore_errors=True) if not KEEP else print('kept: %s' % tmp)
+    shutil.rmtree(tmp, ignore_errors=True) if not KEEP else print('kept: %s' % tmp, flush=True)
     return msgs, lines
+
+
+def both(base):
+    """The two servers at the same time, each in a private network (they listen on the same port); one after the other without `unshare`."""
+    try:
+        subprocess.run(['unshare', '-rn', 'true'], check=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return run('python', base), run('rust', base)
+    out = {k: os.path.join(tempfile.mkdtemp(prefix='lo_game_out_'), 'out.json') for k in ('python', 'rust')}
+    sides = [subprocess.Popen(['unshare', '-rn', 'sh', '-c', 'ip link set lo up; exec "$@"', 'sh', sys.executable, '-I', os.path.abspath(__file__)]
+                              + sys.argv[1:], env=dict(os.environ, LO_DIFF_SIDE=json.dumps([k, base, out[k], STEPS]))) for k in out]
+    if any([p.wait() for p in sides]):
+        raise SystemExit('one side failed')
+    answers = [json.load(open(p, encoding='utf8')) for p in out.values()]
+    for p in out.values():
+        shutil.rmtree(os.path.dirname(p), ignore_errors=True)
+    return answers
 
 
 # Counters that follow the clock: the two servers run a few seconds apart, so these may differ by that much (unit: tolerance).
@@ -198,9 +216,15 @@ def clock_only(x, y, key=None):
 
 
 def main():
+    if os.environ.get('LO_DIFF_SIDE'):
+        global STEPS
+        kind, base, out, STEPS = json.loads(os.environ['LO_DIFF_SIDE'])
+        answer = run(kind, base)
+        with open(out, 'w', encoding='utf8') as fh:
+            json.dump(answer, fh)
+        return
     base = make_save(tempfile.mkdtemp(prefix='lo_game_base_'))
     # `@ship` in the steps: the save's first ship id (they are drawn when the profile is made)
-    global STEPS
     profile_path = os.path.join(base, 'slots', 'main', 'profile.json')
     profile = json.load(open(profile_path, encoding='utf8'))
     if '@ship' in STEPS:
@@ -211,6 +235,8 @@ def main():
         profile['pilot']['credits'] = profile['pilot']['uridium'] = MONEY
     for loot, n in LOOT:
         profile.setdefault('other_items', {})[loot] = n
+    if HULL is not None:
+        profile['ship']['hitPoints'] = profile['ship']['shield'] = HULL
     if BANK is not None:
         profile['bank'] = BANK
     if AJP:
@@ -291,8 +317,7 @@ def main():
     if MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
         with open(profile_path, 'w', encoding='utf8') as fh:
             json.dump(profile, fh)
-    py, pyl = run('python', base)
-    rs, rsl = run('rust', base)
+    (py, pyl), (rs, rsl) = both(base)
     # Tips depend on the events running at the moment of the run (the event calendar), like the clock counters.
     tips = {'NormalTipsCommand', 'AgatusEventInfoCommand'}
     py = [m for m in py if m.get('name') not in tips]

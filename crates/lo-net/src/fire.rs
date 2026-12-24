@@ -382,19 +382,37 @@ impl Session {
     }
 
     /// `lab_spend`: the laser or rocket upgrade runs down with the shots.
-    fn lab_spend(&self, p: &mut Profile, part: i64, n: i64) -> Vec<Msg> {
+    pub(crate) fn lab_spend(&self, p: &mut Profile, part: i64, n: i64) -> Vec<Msg> {
         let key = part.to_string();
         let left = p.d["upgrades"][&key][1].as_i64().unwrap_or(0) - n;
         if left > 0 {
             p.d["upgrades"][&key][1] = json!(left);
         } else {
-            if let Some(u) = p.d["upgrades"].as_object_mut() {
-                u.shift_remove(&key);
+            for map in ["upgrades", "lab_clock"] {
+                if let Some(u) = p.d[map].as_object_mut() {
+                    u.shift_remove(&key);
+                }
             }
             self.game.log(&format!("   upgrade finished: part {part}"));
         }
         p.mark_dirty();
-        vec![self.game.shop.lab_cmd(p)]
+        let mut msgs = Vec::new();
+        if left <= 0 && part >= 2 {
+            // the ship's speed or shield goes back to what it was
+            let game = &self.game;
+            msgs.extend(stats::apply_stats(
+                &game.items,
+                &game.ship_modules,
+                &game.skill_tree,
+                &game.settings,
+                p,
+                &mut Random::default(),
+                lo_core::pytime::now(),
+                Some(&game.cal),
+            ));
+        }
+        msgs.push(self.game.shop.lab_cmd(p));
+        msgs
     }
 
     /// The map applies a hit; the damage counts for the quests and the leeches give their share back.

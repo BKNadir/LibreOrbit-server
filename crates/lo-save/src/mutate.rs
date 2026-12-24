@@ -118,6 +118,34 @@ impl Profile {
         did
     }
 
+    /// `lab_due`: the minutes of an engine or shield upgrade passed since its clock, offline too -> how many to spend now.
+    pub fn lab_due(&mut self, part: i64, minute: f64, now: f64) -> i64 {
+        let key = part.to_string();
+        let left = self.d["upgrades"][&key][1].as_i64();
+        if !self.d["lab_clock"].is_object() {
+            self.d["lab_clock"] = json!({});
+        }
+        let Some(left) = left else {
+            if let Some(c) = self.d["lab_clock"].as_object_mut() {
+                c.shift_remove(&key);
+            }
+            return 0;
+        };
+        let Some(t) = self.d["lab_clock"][&key].as_f64() else {
+            self.d["lab_clock"][&key] = json!(now);
+            self.mark_dirty();
+            return 0;
+        };
+        let step = if minute > 0.0 { minute } else { 60.0 };
+        let n = ((now - t) / step).floor() as i64;
+        if n <= 0 {
+            return 0;
+        }
+        self.d["lab_clock"][&key] = json!(t + n as f64 * step);
+        self.mark_dirty();
+        n.min(left)
+    }
+
     /// `item_id`: the recorded id, otherwise a stable number derived from the lootId (Python's `zlib.crc32`).
     pub fn item_id_of(&self, loot: &str) -> i64 {
         if let Some(iid) = self.d["item_id"].get(loot).and_then(Value::as_i64) {

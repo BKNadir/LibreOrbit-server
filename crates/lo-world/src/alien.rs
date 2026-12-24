@@ -95,6 +95,10 @@ pub struct AlienEntity {
     pub next_think: f64,
     /// When the alien may fire again.
     pub next_shot: f64,
+    /// The ship its laser is on: the client must be told when it ends (`alien_ceasefire`).
+    pub firing: Option<PlayerId>,
+    /// The damage of the shots that hit since the last second, and when it goes out as one hit (`npc_hit_tick`).
+    pub pending_hit: Option<(f64, PlayerId, i64)>,
     /// The ship it is chasing (`world.py: engaged`); set by aggression or by being hit.
     pub engaged: Option<PlayerId>,
     /// The destination of its last move and its duration (`MoveCommand.timeToTarget`), 0 when it stands still.
@@ -118,6 +122,8 @@ impl AlienEntity {
             mover: Mover::new(pos.x, pos.y),
             next_think: 0.0,
             next_shot: 0.0,
+            firing: None,
+            pending_hit: None,
             engaged: None,
             goal: None,
             ab: std::collections::HashMap::new(),

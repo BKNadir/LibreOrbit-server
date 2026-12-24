@@ -50,6 +50,8 @@ pub enum SessionMsg {
         hp: i64,
         shield: i64,
     },
+    /// The nano hull left after a hit.
+    Nano(i64),
     /// An alien died; the Infiltration system counts its commandos (`infiltration.on_kill`).
     AlienKilled {
         id: EntityId,
@@ -102,6 +104,55 @@ pub struct ShipSnapshot {
     pub hp: i64,
     pub shield: i64,
     pub faction: i32,
+}
+
+/// What protects a ship: its session computes it from the profile and refreshes it every second.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Defense {
+    pub max_hp: i64,
+    pub max_shield: i64,
+    /// The profile's values, used only when a maximum changed (equipment, formation).
+    pub hp: i64,
+    pub shield: i64,
+    pub nano: i64,
+    /// The share of a hit the shield takes (`shield_absorb`).
+    pub absorb: f64,
+    /// The chance to escape a shot, and the part of it that comes from the skill (its misses have their own color).
+    pub evasion: f64,
+    pub skill_evasion: f64,
+    /// `laser_taken`, `damage_taken`, `shield_damage_taken`: ratios added to 1.
+    pub laser_taken: f64,
+    pub damage_taken: f64,
+    pub shield_damage_taken: f64,
+    /// Shield Mechanics at its last level: the white shield.
+    pub white_shield: bool,
+    /// The panel's multipliers: the aliens' damage and hit chance.
+    pub npc_damage: f64,
+    pub npc_hit: f64,
+    /// Anti-AI Emergency Reserves: aliens cannot bring the hull below this.
+    pub hp_floor: i64,
+}
+
+impl Default for Defense {
+    fn default() -> Defense {
+        Defense {
+            max_hp: 0,
+            max_shield: 0,
+            hp: 0,
+            shield: 0,
+            nano: 0,
+            absorb: 1.0,
+            evasion: 0.0,
+            skill_evasion: 0.0,
+            laser_taken: 0.0,
+            damage_taken: 0.0,
+            shield_damage_taken: 0.0,
+            white_shield: false,
+            npc_damage: 1.0,
+            npc_hit: 1.0,
+            hp_floor: 0,
+        }
+    }
 }
 
 /// The fields a session reads from an alien (selection, hostility, autopilot).
@@ -404,7 +455,11 @@ pub enum MapCmd {
         blow: crate::combat::Blow,
         reply: tokio::sync::oneshot::Sender<(i64, i64)>,
     },
-    /// The shooter's shield after a Shield Leech; its HP after an Energy Leech.
+    Defense {
+        player: PlayerId,
+        defense: Box<Defense>,
+    },
+    /// What the session gave back or took: leeches, repair robot, shield refill and formation drain.
     Refill {
         player: PlayerId,
         hp: i64,

@@ -29,6 +29,7 @@ pub struct ShipEntity {
     pub effects: lo_core::status_effects::Effects,
     /// The on-the-spot repair's attack protection is on (`world.invuln_until`): its visual closes when it ends.
     pub protection_on: bool,
+    pub defense: crate::msg::Defense,
     out: UnboundedSender<SessionMsg>,
 }
 
@@ -138,6 +139,8 @@ struct DroppedMine {
 }
 
 pub struct MapState {
+    /// What the last `hit` really dealt, once reduced.
+    pub(crate) last_damage: i64,
     pub map_id: MapId,
     pub tick: u64,
     /// Events produced since the last tick; the map task publishes them.
@@ -210,6 +213,7 @@ pub struct MapState {
 impl MapState {
     pub fn new(map_id: MapId) -> MapState {
         MapState {
+            last_damage: 0,
             map_id,
             tick: 0,
             events: Vec::new(),
@@ -278,6 +282,21 @@ impl MapState {
         self.ship(player).map(|s| s.pos(now))
     }
 
+    /// The ship's protection; a new maximum (equipment, formation) brings the profile's HP and shield with it.
+    pub fn set_defense(&mut self, player: PlayerId, d: crate::msg::Defense) {
+        if let Some(id) = self.by_player.get(&player).copied()
+            && let Some(ship) = self.ships.get_mut(&id)
+        {
+            if ship.alive && (d.max_hp, d.max_shield) != (ship.max_hp, ship.max_shield) {
+                ship.max_hp = d.max_hp.max(1);
+                ship.max_shield = d.max_shield.max(0);
+                ship.hp = d.hp.clamp(1, ship.max_hp);
+                ship.shield = d.shield.clamp(0, ship.max_shield);
+            }
+            ship.defense = d;
+        }
+    }
+
     /// What the ship's own shots give back (Shield Leech, Energy Leech); the session has already written the profile.
     pub fn refill(&mut self, player: PlayerId, hp: i64, shield: i64) {
         if let Some(id) = self.by_player.get(&player).copied()
@@ -285,7 +304,8 @@ impl MapState {
             && ship.alive
         {
             ship.hp = (ship.hp + hp.max(0)).min(ship.max_hp.max(ship.hp));
-            ship.shield = (ship.shield + shield.max(0)).min(ship.max_shield.max(ship.shield));
+            let top = ship.max_shield.max(ship.shield);
+            ship.shield = (ship.shield + shield).clamp(0, top);
         }
     }
 
@@ -398,6 +418,7 @@ impl MapState {
                 speed: ship.speed,
                 hp: ship.hp,
                 shield: ship.shield,
+                defense: Default::default(),
                 max_hp: ship.hp.max(1),
                 max_shield: ship.shield.max(0),
                 alive: true,
@@ -858,15 +879,26 @@ impl MapState {
         if !ship.alive {
             return (true, ship.hp, ship.shield);
         }
+        let d = &ship.defense;
+        let alien = cause == 1;
+        let k = if alien { d.npc_damage } else { 1.0 };
         let amount = if ship.effects.invulnerable(now) {
             0
         } else {
-            amount
+            (amount.max(0) as f64 * (1.0 + d.damage_taken).max(0.0) * k) as i64
         };
-        let mut left = amount.max(0);
-        let absorbed = ship.shield.min(left);
-        ship.shield -= absorbed;
+        self.last_damage = amount;
+        let mut left = amount;
+        // the shield takes its share only; the nano hull melts before the hull
+        let absorbed = ship.shield.min((left as f64 * d.absorb) as i64);
+        ship.shield -= (absorbed as f64 * (1.0 + d.shield_damage_taken).max(0.0)) as i64;
         left -= absorbed;
+        let nano = ship.defense.nano.min(left).max(0);
+        if nano > 0 {
+            ship.defense.nano -= nano;
+            left -= nano;
+            let _ = ship.out.send(SessionMsg::Nano(ship.defense.nano));
+        }
         // HP Link (`pet.link_take`): the hull damage goes to the linked P.E.T. first; when its HP runs out it is
         // destroyed and the ship takes the rest.
         let mut pet_hit: Option<(i64, i64, Option<i64>)> = None;
@@ -887,7 +919,8 @@ impl MapState {
                 let _ = ship.out.send(SessionMsg::PetDestroyed { id: pid });
             }
         }
-        ship.hp = (ship.hp - left).max(0);
+        let floor = if alien { ship.defense.hp_floor } else { 0 };
+        ship.hp = (ship.hp - left).max(floor.min(ship.hp)).max(0);
         let (hp, shield) = (ship.hp, ship.shield);
         if hp > 0 {
             let _ = ship.out.send(SessionMsg::Damaged { hp, shield });
@@ -1594,6 +1627,73 @@ impl MapState {
 
     /// `world.end_invuln`: the on-the-spot repair's attack protection ends (its time ran out or the player
     /// attacked): the effect goes and the client's shield visual closes.
+    /// `npc_hit_flush`: the damage of a second's shots goes out as one hit.
+    fn alien_hits(&mut self, now: f64) {
+        let due: Vec<(EntityId, String, PlayerId, i64)> = self
+            .aliens
+            .values_mut()
+            .filter(|a| a.pending_hit.is_some_and(|(at, _, _)| now >= at))
+            .filter_map(|a| {
+                let (_, p, dmg) = a.pending_hit.take()?;
+                Some((a.id, a.kind.name.clone(), p, dmg))
+            })
+            .collect();
+        for (id, name, player, damage) in due {
+            let Some(ship) = self.ship(player).filter(|s| s.alive).map(|s| s.id) else {
+                continue;
+            };
+            let (died, hp, shield) = self.hit(player, damage, now, Some((id, name)), 1);
+            let nano = self.ship(player).map_or(0, |s| s.defense.nano);
+            let mut packets = vec![OutPacket {
+                class: "AttackHitCommand",
+                data: json!({"attackType": {"_": "AttackTypeModule", "attackTypeValue": 1}, "attackerId": id.0,
+                             "victimId": ship.0, "victimHitpoints": hp, "victimShield": shield, "victimNanoHull": nano,
+                             "damage": self.last_damage, "skilled": false, "strike": false, "cannonType": 0}),
+            }];
+            if died {
+                packets.push(OutPacket {
+                    class: "ShipDestroyedCommand",
+                    data: json!({"destroyedUserId": ship.0, "explosionTypeId": 0}),
+                });
+            }
+            self.send_packets(player, packets);
+        }
+    }
+
+    /// `alien_ceasefire`: an alien that stopped firing (gave up, out of range, frozen, its target gone) says so, or the client keeps it
+    /// turned to its old target.
+    fn alien_ceasefires(&mut self, now: f64) {
+        let mut ended = Vec::new();
+        for a in self.aliens.values() {
+            let Some(p) = a.firing else {
+                continue;
+            };
+            let ship = self
+                .by_player
+                .get(&p)
+                .and_then(|id| self.ships.get(id))
+                .filter(|s| s.alive);
+            let on = a.engaged == Some(p)
+                && !a.effects.frozen(now)
+                && ship.is_some_and(|s| s.pos(now).distance(a.pos(now)) <= a.kind.range.max(1.0));
+            if !on {
+                ended.push((a.id, p));
+            }
+        }
+        for (id, p) in ended {
+            if let Some(a) = self.aliens.get_mut(&id) {
+                a.firing = None;
+            }
+            self.send_packets(
+                p,
+                vec![OutPacket {
+                    class: "AttackAbortLaserCommand",
+                    data: json!({"uid": id.0}),
+                }],
+            );
+        }
+    }
+
     pub(crate) fn end_protection(&mut self, player: PlayerId) {
         let Some(id) = self.by_player.get(&player).copied() else {
             return;
@@ -1946,7 +2046,6 @@ impl MapState {
             if alien.kind.passive || alien.engaged.is_none() || now < alien.next_shot {
                 continue;
             }
-            let aname = alien.kind.name.clone();
             let (apos, damage, range, period) = (
                 alien.pos(now),
                 ((alien.kind.damage.max(0) as f64)
@@ -1964,41 +2063,72 @@ impl MapState {
             }) else {
                 continue;
             };
+            if damage <= 0 || alien.effects.frozen(now) {
+                continue;
+            }
+            let data = &alien.kind.data;
+            let own = data.get("hit").and_then(Value::as_f64).unwrap_or(0.7);
+            let double = data.get("double_chance").and_then(Value::as_f64);
+            let blind = alien.effects.accuracy_loss(now);
+            let first = alien.next_shot == 0.0;
+            let Some(d) = self.ships.get(ship_id).map(|s| s.defense.clone()) else {
+                continue;
+            };
+            let full = self.ships.get(ship_id).is_some_and(|s| s.shield > 0);
             if let Some(a) = self.aliens.get_mut(&id) {
                 a.next_shot = now + period;
+                a.firing = Some(*player);
             }
-            let (died, hp, shield) = self.hit(*player, damage, now, Some((id, aname)), 1);
-            self.send_packets(
-                *player,
-                vec![OutPacket {
-                    class: "AttackHitCommand",
-                    data: json!({
-                        "attackType": {"_": "AttackTypeModule", "attackTypeValue": 1},
-                        "attackerId": id.0,
-                        "victimId": ship_id.0,
-                        "victimHitpoints": hp,
-                        "victimShield": shield,
-                        "victimNanoHull": 0,
-                        "damage": damage,
-                        "skilled": false,
-                        "strike": false,
-                        "cannonType": 0,
-                    }),
-                }],
-            );
-            if died {
-                self.send_packets(
-                    *player,
-                    vec![OutPacket {
-                        class: "ShipDestroyedCommand",
-                        data: json!({"destroyedUserId": ship_id.0, "explosionTypeId": 0}),
-                    }],
-                );
+            // `npc_shoot`: the laser, then either the damage counted for the next second or the miss
+            let mut packets = Vec::new();
+            if first {
+                packets.push(OutPacket {
+                    class: "LegacyModule",
+                    data: json!({"message": format!("0|n|LSH|{}|{}", ship_id.0, id.0)}),
+                });
+            }
+            packets.push(OutPacket {
+                class: "AttackLaserRunCommand",
+                data: json!({"attackerId": id.0, "targetId": ship_id.0, "laserColor": 0,
+                             "isDiminishedBySkillShield": d.laser_taken < 0.0 || (d.white_shield && full),
+                             "skilledLaser": false, "visualType": 0}),
+            });
+            let chance = if d.npc_hit == 1.0 {
+                own
             } else {
+                (own * d.npc_hit).clamp(0.0, 1.0)
+            };
+            let aim = chance * (1.0 - blind);
+            let roll = self.rng.float();
+            if roll < aim * (1.0 - d.evasion) {
+                let mut raw = damage as f64 * self.rng.uniform(0.8, 1.0);
+                if double.is_some_and(|c| self.rng.float() < c) {
+                    raw *= 2.0;
+                }
+                let dealt = (raw * (1.0 + d.laser_taken).max(0.0)) as i64;
+                if let Some(a) = self.aliens.get_mut(&id) {
+                    let (at, sum) = match a.pending_hit {
+                        Some((at, p, sum)) if p == *player => (at, sum),
+                        _ => (now + 1.0 - now.rem_euclid(1.0), 0),
+                    };
+                    a.pending_hit = Some((at, *player, sum + dealt));
+                }
+                self.send_packets(*player, packets);
                 // `alien.after_shot`: the hit reverses the controls and/or slows the ship.
                 self.after_shot(id, *player, now);
+            } else {
+                // a miss is purple, blue when the evasion skill saved the ship
+                let skill = roll < aim * (1.0 - (d.evasion - d.skill_evasion));
+                packets.push(OutPacket {
+                    class: "AttackMissedCommand",
+                    data: json!({"attackType": {"_": "AttackTypeModule", "attackTypeValue": 1},
+                                 "targetUserId": ship_id.0, "skillColorId": if skill { 3 } else { 0 }}),
+                });
+                self.send_packets(*player, packets);
             }
         }
+        self.alien_hits(now);
+        self.alien_ceasefires(now);
         // `rocket`: a rocket with its own cooldown and flight (`alien.rocket`); a launcher fires a whole salvo at
         // once (`combat_items.salvo`), and Hexor picks one of its special rockets.
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();
@@ -2165,7 +2295,7 @@ impl MapState {
                         "victimHitpoints": hp,
                         "victimShield": shield,
                         "victimNanoHull": 0,
-                        "damage": damage,
+                        "damage": self.last_damage,
                         "skilled": false,
                         "strike": false,
                         "cannonType": 0,
@@ -2368,7 +2498,7 @@ impl MapState {
                     "victimHitpoints": hp,
                     "victimShield": shield,
                     "victimNanoHull": 0,
-                    "damage": damage,
+                    "damage": self.last_damage,
                     "skilled": false,
                     "strike": false,
                     "cannonType": 0,
@@ -2473,7 +2603,7 @@ impl MapState {
                         "victimHitpoints": hp,
                         "victimShield": shield,
                         "victimNanoHull": 0,
-                        "damage": damage,
+                        "damage": self.last_damage,
                         "skilled": false,
                         "strike": false,
                         "cannonType": 0,
@@ -2610,7 +2740,7 @@ impl MapState {
                             "victimHitpoints": hp,
                             "victimShield": shield,
                             "victimNanoHull": 0,
-                            "damage": damage,
+                            "damage": self.last_damage,
                             "skilled": false,
                             "strike": false,
                             "cannonType": 0,
@@ -2863,7 +2993,7 @@ impl MapState {
                         "victimHitpoints": hp,
                         "victimShield": shield,
                         "victimNanoHull": 0,
-                        "damage": damage,
+                        "damage": self.last_damage,
                         "skilled": false,
                         "strike": false,
                         "cannonType": 0,

@@ -86,11 +86,14 @@ fn an_aggressive_alien_chases_and_fires() {
             aggressive: true,
             notice_distance: 1000.0,
             keep: 200.0,
+            data: serde_json::json!({"hit": 1.0}),
             ..AlienKind::default()
         },
         Pos::new(500.0, 0.0),
     );
     state.step(1.0);
+    // the damage of a second's shots goes out as one hit at its end
+    state.step(2.0);
     let classes = packet_classes(&mut rx);
     assert!(
         classes.contains(&"ShipCreateCommand".to_string()),
@@ -125,6 +128,7 @@ fn a_non_aggressive_alien_only_answers_when_hit() {
             damage: 10,
             range: 550.0,
             period: 1.0,
+            data: serde_json::json!({"hit": 1.0}),
             ..AlienKind::default()
         },
         Pos::new(500.0, 0.0),
@@ -148,6 +152,7 @@ fn a_non_aggressive_alien_only_answers_when_hit() {
     ));
     packet_classes(&mut rx);
     state.step(1.0);
+    state.step(2.0);
     let classes = packet_classes(&mut rx);
     assert!(
         classes.contains(&"AttackHitCommand".to_string()),

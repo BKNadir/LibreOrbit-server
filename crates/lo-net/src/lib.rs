@@ -4,6 +4,7 @@
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
 mod fire;
+mod hull;
 mod multiplayer;
 mod player;
 
@@ -500,8 +501,12 @@ impl Game {
                     self.combat.npc_fixed_range
                 } else {
                     self.combat.npc_range
-                }),
-            period: self.combat.npc_period,
+                })
+                * self.settings.multiplier("npc_range", None),
+            period: d
+                .get("shot_interval_sec")
+                .and_then(Value::as_f64)
+                .unwrap_or(self.combat.npc_period),
             reward: lo_world::RewardDelta {
                 credits: reward("credits"),
                 uridium: reward("uridium"),
@@ -581,8 +586,12 @@ impl Game {
                             self.combat.npc_fixed_range
                         } else {
                             self.combat.npc_range
-                        }),
-                    period: self.combat.npc_period,
+                        })
+                        * self.settings.multiplier("npc_range", None),
+                    period: d
+                        .get("shot_interval_sec")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(self.combat.npc_period),
                     reward: lo_world::RewardDelta {
                         credits: reward("credits"),
                         uridium: reward("uridium"),
@@ -1108,6 +1117,10 @@ struct Session {
     travel: Travel,
     /// The pilot's guns.
     fire: fire::Fire,
+    /// The repair robot, the shield refill and the combat music.
+    hull: hull::Hull,
+    /// When the map's last hit reached the ship (`last_hurt`).
+    hurt_at: Arc<Mutex<f64>>,
     /// Python's global `random` for the systems that draw (the unstable modules roll on first look).
     rng: Random,
     /// The login bundle was sent; the ready bundle answers the next `ReadyRequest`.
@@ -1311,6 +1324,8 @@ impl Session {
             held: Vec::new(),
             travel: Travel::default(),
             fire: Default::default(),
+            hull: Default::default(),
+            hurt_at: Default::default(),
             rng: Random::default(),
             map_pending: false,
             welcomed: false,
@@ -1970,6 +1985,7 @@ impl Session {
                         }
                     }
                     self.fire_tick(now).await;
+                    self.hull_tick(now).await;
                     let report = self.notice.flush(now);
                     if !report.is_empty() {
                         let _ = self.write(self.game.encode_msgs(report));
@@ -3983,6 +3999,13 @@ impl Session {
                     };
                 }
                 if self.select_ammo(&mid, action_type).await? {
+                    return Ok(());
+                }
+                // SELECT (a single click in the item bar) has no answer; clicking again does not stop the repair
+                if mid == "equipment_extra_repbot_rep" {
+                    if action_type != 0 {
+                        self.start_repair().await;
+                    }
                     return Ok(());
                 }
                 self.game.log(
@@ -8791,9 +8814,11 @@ impl Session {
             && self.equip_ready == Some(ready)
             && radiation == self.beacon_radiation
             && !radiation_warning
+            && !std::mem::take(&mut self.hull.beacon)
         {
             return;
         }
+        self.hull.beacon = false;
         let was = self.equip_ready;
         let seed = self
             .game
@@ -8811,7 +8836,7 @@ impl Session {
                     station,
                     near_gate: gid.is_some(),
                     pos: Some((pos.x, pos.y)),
-                    repairing: false,
+                    repairing: self.hull.repairing,
                     gate_peace: peace,
                     radiation,
                     void,
@@ -9284,6 +9309,7 @@ impl Session {
             let ready2 = self.map_ready.clone();
             let ball2 = self.ball_id.clone();
             let hits2 = self.ball_hits.clone();
+            let hurt2 = self.hurt_at.clone();
             let events2 = self.events_tx.clone();
             tokio::spawn(async move {
                 while let Some(m) = out_rx.recv().await {
@@ -9295,6 +9321,21 @@ impl Session {
                                 continue;
                             }
                             for p in &packets {
+                                // a shot at this ship: fighting even when it missed
+                                let at = |k: &str| p.data.get(k).and_then(Value::as_u64);
+                                let me = Some(player.0);
+                                if p.class == "AttackMissedCommand" && at("targetUserId") == me {
+                                    *combat2.lock().unwrap_or_else(|e| e.into_inner()) =
+                                        lo_core::pytime::now();
+                                }
+                                if p.class == "AttackHitCommand" && at("victimId") == me {
+                                    *hurt2.lock().unwrap_or_else(|e| e.into_inner()) =
+                                        lo_core::pytime::now();
+                                    let n = p.data.get("damage").and_then(Value::as_i64);
+                                    if let Some(n) = n.filter(|n| *n > 0) {
+                                        game2.lock().ach("damage_taken", json!({"count": n}));
+                                    }
+                                }
                                 if p.class == "AttackHitCommand" {
                                     let victim = p
                                         .data
@@ -9356,6 +9397,11 @@ impl Session {
                             let mut p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());
                             p.d["ship"]["hitPoints"] = json!(hp);
                             p.d["ship"]["shield"] = json!(shield);
+                            p.mark_dirty();
+                        }
+                        lo_world::SessionMsg::Nano(left) => {
+                            let mut p = game2.lock();
+                            p.d["ship"]["nanoHull"] = json!(left);
                             p.mark_dirty();
                         }
                         lo_world::SessionMsg::Emp { name } => {
@@ -9921,8 +9967,12 @@ impl Session {
                         } else {
                             game.combat.npc_range
                         }
-                    }),
-                    period: game.combat.npc_period,
+                    }) * game.settings.multiplier("npc_range", None),
+                    period: n
+                        .d
+                        .get("shot_interval_sec")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(game.combat.npc_period),
                     reward: lo_world::RewardDelta {
                         credits: n
                             .d

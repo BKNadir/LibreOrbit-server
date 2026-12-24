@@ -404,6 +404,8 @@ fn reverse_shot_and_slowing_shots_on_a_laser_hit() {
         json!({"reverse_shot": {"sec": 4, "cooldown_sec": 8},
                "slowing_shots": {"speed": 120, "sec": 5, "range": 300, "visual": "SAB_SHOT"}}),
     );
+    k.damage = 10;
+    k.data = json!({"hit": 1.0});
     k.damage = 50;
     let mut m = state(vec![("turret", k.clone())], json!({}));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -507,8 +509,12 @@ fn a_launcher_fires_a_whole_salvo() {
         "{salvo:?}"
     );
     // The last rocket arrives after `salvo_time` (1.633 s here) and hits.
-    m.step(4.0);
-    let classes = packets(&mut rx);
+    // (a rocket may miss: the next salvos follow every 5 s)
+    let mut classes = Vec::new();
+    for t in 4..60 {
+        m.step(t as f64);
+        classes.extend(packets(&mut rx));
+    }
     assert!(
         classes.contains(&"AttackHitCommand".to_string()),
         "{classes:?}"
