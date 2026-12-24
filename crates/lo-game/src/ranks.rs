@@ -512,7 +512,7 @@ fn hof_mine(p: &Profile, points: i64, value: i64) -> Value {
 }
 
 /// Python's `str.title()` for the ship's category name.
-fn title(s: &str) -> String {
+pub(crate) fn title(s: &str) -> String {
     let mut out = String::new();
     let mut start = true;
     for c in s.chars() {
@@ -988,6 +988,9 @@ pub fn money(
     list.insert(0, entry);
     list.truncate(LOG_LIMIT);
     p.mark_dirty();
+    if amount < 0 && cur == "uridium" {
+        p.uridium_spent = true;
+    }
 }
 
 /// The part of `gain` a purchase spends (`inventory.spend`): credits/uridium and the history entry.

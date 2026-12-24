@@ -5,7 +5,8 @@
 use lo_core::settings::{Settings, Values};
 use lo_data::GameData;
 use lo_game::event_calendar::EventCalendar;
-use lo_game::login_markers::{BeaconState, LoginMarkers, Player, Station};
+use lo_game::login_markers::{BeaconState, LoginMarkers, Player, Station, hidden_buttons};
+use lo_game::{items::ItemData, ship_ability};
 use lo_save::Profile;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -62,6 +63,7 @@ fn same_as_openorbit() {
         .cloned()
         .unwrap_or(Value::Null);
     let markers = LoginMarkers::load(&data).unwrap();
+    let items = ItemData::load(&data).unwrap();
     let cal = EventCalendar::load(&data, Arc::new(Settings::unbound())).unwrap();
     let (mut n_gemi, mut n_isaret, mut n_arayuz) = (0, 0, 0);
     for case in fx["cases"].as_array().unwrap() {
@@ -73,7 +75,14 @@ fn same_as_openorbit() {
             guest: case["guest"].as_bool().unwrap(),
             host: true,
         };
-        let gemi = markers.ship_init(&profile(), &seed, &set, who, None);
+        let gemi = markers.ship_init(
+            &profile(),
+            &seed,
+            &set,
+            who,
+            None,
+            ship_ability::cloaked(&items, &profile(), lo_core::pytime::now()),
+        );
         assert_eq!(Value::Object(gemi.clone()), case["gemi"], "{name} @gemi");
         assert_eq!(
             serde_json::to_string(&gemi).unwrap(),
@@ -133,7 +142,13 @@ fn same_as_openorbit() {
             let now = x["now"].as_f64().unwrap();
             let hooks = x["hooks"].as_object().unwrap().clone();
             let hook = |id: &str| hooks.get(id).and_then(Value::as_bool);
-            let ui = markers.ui_layout(&profile(), &cal, now, &hook);
+            let ui = markers.ui_layout(
+                &profile(),
+                &cal,
+                now,
+                &hook,
+                &hidden_buttons(&set, &profile()),
+            );
             let want = &fx["uis"][x["ui"].as_u64().unwrap() as usize];
             match want.get("summary") {
                 Some(s) => assert_eq!(&summary(&ui), s, "{name} @arayuz at {now}"),

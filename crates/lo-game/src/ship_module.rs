@@ -509,6 +509,35 @@ impl ShipModules {
         }
     }
 
+    /// `adapt`: fitting an unstable module on a ship it does not fit adds that ship to its rolled ships -> whether it fits now. Modules
+    /// with fixed ships are left as they are.
+    pub fn adapt(
+        &self,
+        items: &crate::items::ItemData,
+        p: &mut Profile,
+        iid: &str,
+        ship_loot: &str,
+        rng: &mut Random,
+    ) -> bool {
+        let unstable = p.d["items"]
+            .get(iid)
+            .and_then(Value::as_str)
+            .is_some_and(|l| self.unstable(l));
+        if !unstable || !truthy(&items.client_items["items"][ship_loot]["slots"]) {
+            return false;
+        }
+        self.state(p, iid, rng);
+        let Some(ships) = p.d["unstable"][iid]["ships"].as_array_mut() else {
+            return false;
+        };
+        if !ships.iter().any(|s| s.as_str() == Some(ship_loot)) {
+            ships.push(json!(ship_loot));
+            ships.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            p.mark_dirty();
+        }
+        true
+    }
+
     /// `type_taken(p, iid, current)`: another module of this type is already fitted.
     pub fn type_taken(&self, p: &Profile, iid: i64, current: &[i64]) -> bool {
         let kind = p.d["items"]

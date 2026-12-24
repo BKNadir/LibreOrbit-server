@@ -14,6 +14,7 @@ use crate::shop::Shop;
 use lo_core::settings::{Settings, truthy};
 use lo_data::GameData;
 use lo_save::Profile;
+use lo_save::hangar::num;
 use serde_json::{Map, Value, json};
 
 /// The inventory updates a build or a skip needs (the session's `inventory.update_msgs`).
@@ -49,14 +50,51 @@ pub const ALL_FILTERS: [&str; 11] = [
 pub struct Assembly {
     /// `recipes.json` (the recipes).
     pub t: Value,
+    /// The world's recipes for the client plugin ([`client_overrides`]).
+    overrides: Vec<String>,
+}
+
+/// `client_overrides`: the world's changed and new recipes for the client plugin (`Recipes.cs`), which keeps its own recipe data.
+/// `0|OOR|reset` restores it, then one `0|OOR|set|<recipe>|<seconds>|<ingredients>|<results>` per recipe that differs.
+fn client_overrides(base: &Value, t: &Value) -> Vec<String> {
+    let mut out = vec!["0|OOR|reset".to_string()];
+    for (k, r) in t["recipes"].as_object().into_iter().flatten() {
+        let b = base["recipes"].get(k);
+        if b.is_none_or(|b| {
+            ["duration_sec", "parts", "result"]
+                .iter()
+                .any(|f| r[*f] != b[*f])
+        }) {
+            out.push(format!(
+                "0|OOR|set|{k}|{}|{}|{}",
+                num(&r["duration_sec"]).unwrap_or(0.0) as i64,
+                crate::upgrades::pairs(&r["parts"]),
+                crate::upgrades::pairs(&r["result"])
+            ));
+        }
+    }
+    out
 }
 
 impl Assembly {
     pub fn load(data: &GameData) -> Result<Assembly, String> {
-        let t = data
+        let base = data
             .raw("recipes.json")
             .map_err(|e| format!("recipes.json: {e}"))?;
-        Ok(Assembly { t })
+        // with the world's changes (World Editor > Assembly: changed and new recipes)
+        let t = data
+            .load("recipes.json")
+            .map_err(|e| format!("recipes.json: {e}"))?;
+        let overrides = client_overrides(&base, &t);
+        Ok(Assembly { t, overrides })
+    }
+
+    /// What the client plugin is told at login: the world's recipes, then its upgrade levels and bonuses.
+    pub fn client_lines<'a>(&'a self, items: &'a ItemData) -> impl Iterator<Item = &'a str> {
+        self.overrides
+            .iter()
+            .chain(&items.upgrade_overrides)
+            .map(String::as_str)
     }
 
     fn recipes(&self) -> &Map<String, Value> {
@@ -985,7 +1023,14 @@ impl Assembly {
         cal: &EventCalendar,
         now: f64,
     ) -> Vec<Msg> {
-        let mut out = vec![self.content(shop, items, settings, p, cal, now)];
+        let mut out: Vec<Msg> = self
+            .client_lines(items)
+            .map(|line| {
+                let (name, f) = items.legacy(line);
+                (name.to_string(), f)
+            })
+            .collect();
+        out.push(self.content(shop, items, settings, p, cal, now));
         for _ in 0..2 {
             out.push((
                 "AssemblyRecipeContentModule".to_string(),

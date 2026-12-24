@@ -23,7 +23,11 @@ const DELETE: &str = "$delete";
 pub const LIVE: [&str; 2] = ["shop", "social.json"];
 
 fn virtual_file(file: &str) -> Option<Value> {
-    (file == "shop").then(|| json!({"products": {}}))
+    match file {
+        "shop" => Some(json!({"products": {}})),
+        "upgrades" => Some(json!({"classes": {}, "bonus": {}})),
+        _ => None,
+    }
 }
 
 /// A World Editor world (empty: the standard world).

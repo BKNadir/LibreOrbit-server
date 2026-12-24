@@ -1,0 +1,53 @@
+{
+ "name": "overrides",
+ "patches": {
+  "upgrades": {
+   "/classes/upgrade_upgrade-class0-drone": {
+    "max_level": 19,
+    "growth": 1.35
+   },
+   "/classes/upgrade_upgrade-class0": {
+    "max_level": 500
+   },
+   "/classes/upgrade_upgrade-class1": {
+    "max_level": 2,
+    "growth": 2.0
+   },
+   "/classes/upgrade_upgrade-class3-cbs": {
+    "max_level": 90
+   },
+   "/bonus/equipment_cannon_shield_mr-c01": {
+    "CANNON_DEF_UPGRADE": 2.5,
+    "NO_SUCH_BONUS": 1
+   },
+   "/bonus/no_such_item": {
+    "X": 3
+   }
+  },
+  "recipes.json": {
+   "/recipes/recipe_blueprint-1hbooster-cd/duration_sec": 12,
+   "/recipes/recipe_blueprint-1hbooster-cd/parts": {
+    "resource_collectable_mucosum": 7
+   },
+   "/recipes/recipe_of-this-world": {
+    "usage": "ALWAYS_USABLE",
+    "visibility": "ON_SCHEDULE",
+    "max_count": null,
+    "scale": 1.0,
+    "stackable": true,
+    "duration_sec": 5,
+    "level": 0,
+    "parts": {
+     "resource_collectable_mucosum": 30,
+     "resource_collectable_boltrum": 1,
+     "resource_collectable_scrapium": 25
+    },
+    "result": {
+     "booster_dmg-b01": 1
+    },
+    "recorded": 198,
+    "custom": true
+   }
+  }
+ }
+}

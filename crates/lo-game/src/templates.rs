@@ -115,7 +115,13 @@ pub fn lab_items(p: &Profile) -> Value {
 
 /// The menu item's current state in the interface (`window_item`).
 pub fn window_item(ctx: &Ctx, p: &Profile, item_id: &Value) -> Option<Map<String, Value>> {
-    let ui = ctx.markers.ui_layout(p, ctx.cal, ctx.now, ctx.hook);
+    let ui = ctx.markers.ui_layout(
+        p,
+        ctx.cal,
+        ctx.now,
+        ctx.hook,
+        &crate::login_markers::hidden_buttons(ctx.settings, p),
+    );
     ui["featureBars"]
         .as_array()
         .into_iter()
@@ -391,7 +397,7 @@ pub fn patch_template(
         }
         "LegacyModule" if msg.starts_with("0|n|INV|") => {
             let part = msg.split('|').nth(3).unwrap_or_default().to_string();
-            let hidden = i64::from(p.d.get("cpu_hidden").is_some_and(truthy));
+            let hidden = i64::from(crate::ship_ability::cloaked(ctx.items, p, ctx.now));
             return with(
                 &f,
                 &[("message", json!(format!("0|n|INV|{part}|{hidden}")))],

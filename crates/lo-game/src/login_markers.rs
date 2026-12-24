@@ -14,6 +14,7 @@ use lo_core::settings::{Settings, truthy};
 use lo_data::GameData;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 
 /// Feature bar windows of the modes: always visible (`MODE_WINDOWS`).
 pub const MODE_WINDOWS: [&str; 6] = [
@@ -197,7 +198,7 @@ impl LoginMarkers {
     // -------------------------------------------------------------- @gemi
 
     /// `ShipInitializationCommand` (`Profile.ship_init`). `captain_energy`: the fitted N.O.V.A.'s fields, when the session
-    /// has bound it.
+    /// has bound it. `cloaked`: [`crate::ship_ability::cloaked`].
     pub fn ship_init(
         &self,
         p: &Profile,
@@ -205,6 +206,7 @@ impl LoginMarkers {
         settings: &Settings,
         who: Player,
         captain_energy: Option<&Map<String, Value>>,
+        cloaked: bool,
     ) -> Map<String, Value> {
         let mut f = lo_save::default_ship_init();
         let d = &p.d;
@@ -234,6 +236,8 @@ impl LoginMarkers {
                 f.insert("typeId".into(), json!(ship));
             }
         }
+        // the hero is drawn cloaked from its creation (INV only reaches a ship that already exists)
+        f.insert("cloaked".into(), json!(cloaked));
         f
     }
 
@@ -332,6 +336,7 @@ impl LoginMarkers {
         cal: &EventCalendar,
         now: f64,
         hook: &dyn Fn(&str) -> Option<bool>,
+        hidden: &HashSet<String>,
     ) -> Value {
         let mut ui = p.d["ui"].clone();
         let has_pet = p.d.get("pet").is_some_and(truthy);
@@ -362,6 +367,10 @@ impl LoginMarkers {
                 }
                 if HIDDEN_WINDOWS.contains(&id.as_str()) {
                     it.insert("visible".into(), json!(false));
+                }
+                if hidden.contains(&id) {
+                    it.insert("visible".into(), json!(false));
+                    it.insert("maximized".into(), json!(false));
                 }
             }
         }
@@ -420,6 +429,48 @@ impl LoginMarkers {
         }
         ui
     }
+}
+
+/// The top left row of the menu (`settings.TOP_ROW`): one of its buttons has to stay.
+const TOP_ROW: [&str; 17] = [
+    "user",
+    "ship",
+    "ship_warp",
+    "chat",
+    "group",
+    "minimap",
+    "spacemap",
+    "quests",
+    "refinement",
+    "assembly",
+    "log",
+    "pet",
+    "contacts",
+    "booster",
+    "dispatch",
+    "ggBuilder",
+    "rankings",
+];
+
+/// `Profile.hidden_buttons`: the menu buttons hidden on the panel. With no button left in the top row a client without the plugin
+/// cannot build its menu: "user" stays.
+pub fn hidden_buttons(settings: &Settings, p: &Profile) -> HashSet<String> {
+    let mut hidden: HashSet<String> = settings
+        .get("hidden_buttons")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    let has_pet = p.d.get("pet").is_some_and(truthy);
+    if !TOP_ROW
+        .iter()
+        .any(|b| !hidden.contains(*b) && (*b != "pet" || has_pet))
+    {
+        hidden.remove("user");
+    }
+    hidden
 }
 
 fn bars_mut(ui: &mut Value) -> impl Iterator<Item = &mut Value> {

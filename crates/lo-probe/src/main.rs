@@ -741,7 +741,16 @@ fn main() {
                     .get(1)
                     .copied()
                     .unwrap_or("MileageMarketExchangeRequest");
-                p.send(Struct::new(n));
+                // store_req:<request>[:<field>=<number, true/false or text>…]
+                let mut m = Struct::new(n);
+                for (k, v) in parts.iter().skip(2).filter_map(|x| x.split_once('=')) {
+                    m = match (v.parse::<i64>(), v.parse::<bool>()) {
+                        (Ok(i), _) => m.with(k, i),
+                        (_, Ok(b)) => m.with(k, b),
+                        _ => m.with(k, v),
+                    };
+                }
+                p.send(m);
             }
             "cbs_req" => {
                 let n = parts.get(1).copied().unwrap_or("EquipModuleRequest");

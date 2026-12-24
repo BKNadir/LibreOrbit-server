@@ -227,6 +227,26 @@ impl BattlePass {
         cal.period(ev, start).is_some() || cal.forced(ev) || cal.period(ev, now).is_some()
     }
 
+    /// Whether a pass runs, or would start now (`ensure() is not None`, without starting it): the Objectives window is in the menu.
+    pub fn running(&self, cal: &EventCalendar, settings: &Settings, p: &Profile, now: f64) -> bool {
+        let period = st(p).and_then(|s| s.get("period")).and_then(Value::as_str);
+        let start = st(p)
+            .and_then(|s| s.get("start"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let event = period.map(|x| x.rsplit_once('-').map_or(x, |(a, _)| a));
+        let next = self.event_key(cal, now);
+        if start == 0.0 && period.is_some() && next.as_deref() == period {
+            return true; // an old save with no start: its pass starts today
+        }
+        if event.is_some_and(|ev| {
+            now < start + self.duration(settings) && self.kept(ev, start, now, cal, settings)
+        }) {
+            return true;
+        }
+        next.is_some() && next.as_deref() != period
+    }
+
     /// `ensure`: the save's running pass (period name), starting the open event's pass from day 1; `None` without one.
     #[allow(clippy::too_many_arguments)]
     fn ensure(

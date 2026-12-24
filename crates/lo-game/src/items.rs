@@ -28,6 +28,8 @@ pub struct ItemData {
     pub stacks: HashMap<String, i64>,
     /// `client_items.json` (the whole file: slots, upgrade classes, recipes, the client's items).
     pub client_items: Value,
+    /// The world's extra upgrade levels and bonuses, as sent to the client at login (`upgrades.client_overrides`).
+    pub upgrade_overrides: Vec<String>,
     /// `new_systems.json` `nova` (the stats' captain perks).
     pub nova: Value,
     /// `items.json` `ores.kinds` reversed: lootId -> ore type (`inventory.ORES`).
@@ -86,7 +88,9 @@ impl ItemData {
         for (k, v) in o6["boosters"]["kinds"].as_object().into_iter().flatten() {
             booster_kinds.entry(k.clone()).or_insert_with(|| v.clone());
         }
-        let client_items = data.raw("client_items.json").unwrap_or(Value::Null);
+        let mut client_items = data.raw("client_items.json").unwrap_or(Value::Null);
+        let world = data.load("upgrades").unwrap_or(Value::Null);
+        let upgrade_overrides = crate::upgrades::apply_world(&mut client_items, &world);
         let nova = data
             .raw("new_systems.json")
             .map(|v| v["nova"].clone())
@@ -112,6 +116,7 @@ impl ItemData {
         Ok(ItemData {
             stacks,
             client_items,
+            upgrade_overrides,
             nova,
             ores,
             abilities: read(data, "ship_abilities.json")?,

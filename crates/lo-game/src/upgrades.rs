@@ -124,6 +124,111 @@ pub fn badge(items: &ItemData, loot: &str, level: i64) -> Vec<String> {
         .collect()
 }
 
+/// `loot:n,loot:n` of a cost table.
+pub(crate) fn pairs(d: &Value) -> String {
+    d.as_object()
+        .into_iter()
+        .flatten()
+        .map(|(l, n)| format!("{l}:{}", num(n).unwrap_or(0.0) as i64))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The highest level a class can be raised to (as the client shows it).
+const MAX_SHOWN: i64 = 100;
+
+/// `extra_rows`: the rows of the levels above the standard (the last level's materials and time x growth per extra level).
+fn extra_rows(base: &[Value], max_level: i64, growth: f64) -> Vec<Value> {
+    let Some(last) = base.last() else {
+        return Vec::new();
+    };
+    let raised =
+        |v: &Value, f: f64| (num(v).unwrap_or(0.0) * f).ceil().min(f64::from(i32::MAX)) as i64;
+    (1..max_level - base.len() as i64)
+        .map(|k| {
+            let f = growth.powi(k as i32);
+            let cost: serde_json::Map<String, Value> = last["cost"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(l, a)| (l.clone(), json!(raised(a, f))))
+                .collect();
+            json!({"level": base.len() as i64 + k, "duration_sec": raised(&last["duration_sec"], f),
+                   "cost": cost, "jump_to": last.get("jump_to").cloned().unwrap_or(json!({}))})
+        })
+        .collect()
+}
+
+/// Applies the world's upgrade changes (World Editor > Assembly > Upgrades) to the client's item data -> the lines that tell the client
+/// (`client_overrides`; the plugin's `UpgradeLevels.cs`). Clan Battle Station modules (`-cbs`) keep their levels.
+pub(crate) fn apply_world(client: &mut Value, world: &Value) -> Vec<String> {
+    let mut out = vec!["0|OOU|reset".to_string()];
+    for (k, c) in client
+        .get_mut("upgrades")
+        .and_then(Value::as_object_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(w) = world["classes"].get(k).filter(|_| !k.ends_with("-cbs")) else {
+            continue;
+        };
+        let Some(levels) = c.get_mut("levels").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let max = w.get("max_level").and_then(num).unwrap_or(0.0) as i64;
+        if max <= levels.len() as i64 + 1 {
+            continue;
+        }
+        let growth = w.get("growth").and_then(num).unwrap_or(1.0);
+        let extra = extra_rows(levels, max.min(MAX_SHOWN), growth);
+        for r in &extra {
+            out.push(format!(
+                "0|OOU|set|{k}|{}|{}|{}|{}",
+                r["level"],
+                r["duration_sec"],
+                pairs(&r["cost"]),
+                pairs(&r["jump_to"])
+            ));
+        }
+        let raised = !extra.is_empty();
+        levels.extend(extra);
+        if raised {
+            // the Upgrade window also stops at the item's own highest level: raised for the class's items
+            let n = levels.len() + 1;
+            let loots: Vec<&str> = c["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            out.push(format!("0|OOU|items|{n}|{}", loots.join(",")));
+        }
+    }
+    let mut bonus: Vec<(&String, &String, &Value)> = world["bonus"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(l, v)| Some((l, v.as_object()?)))
+        .flat_map(|(l, v)| v.iter().map(move |(kind, pct)| (l, kind, pct)))
+        .collect();
+    bonus.sort_by_key(|(l, kind, _)| (*l, *kind));
+    for (loot, kind, pct) in bonus {
+        let Some(pct) = num(pct) else { continue };
+        let row = client["items"]
+            .get_mut(loot)
+            .and_then(|i| i.get_mut("upgrade"))
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .find(|u| u["type"].as_str() == Some(kind));
+        if let Some(row) = row {
+            row["percent"] = json!(pct);
+            out.push(format!("0|OOU|bonus|{loot}|{kind}|{pct:?}"));
+        }
+    }
+    out
+}
+
 /// `factor(loot, level, kind)`: 1 + level x percent (1 when the item has no bonus of that type).
 pub fn factor(items: &ItemData, loot: &str, level: i64, kind: &str) -> f64 {
     if level == 0 {

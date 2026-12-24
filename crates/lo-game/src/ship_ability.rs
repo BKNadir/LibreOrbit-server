@@ -103,6 +103,37 @@ pub fn is_active(items: &ItemData, p: &mut Profile, item: &str, now: f64) -> boo
     now < s.get("end_time").and_then(num).unwrap_or(0.0)
 }
 
+/// One effect of the running abilities, with the ship's own value (`effect`); `None` when none has it.
+pub fn effect(items: &ItemData, p: &Profile, key: &str, now: f64) -> Option<Value> {
+    let states = p.d.get("ship_abilities");
+    ship_items(items, p).into_iter().find_map(|item| {
+        let def = abilities(items).get(&item)?;
+        let s = states.and_then(|s| s.get(&item));
+        let active = if def.get("toggle").is_some_and(truthy) {
+            s.and_then(|s| s.get("on")).is_some_and(truthy)
+        } else {
+            now < s
+                .and_then(|s| s.get("end_time"))
+                .and_then(num)
+                .unwrap_or(0.0)
+        };
+        if !active {
+            return None;
+        }
+        special(items, p, &item)
+            .and_then(|o| o.get("effect"))
+            .and_then(|e| e.get(key))
+            .or_else(|| def["effect"].get(key))
+            .cloned()
+    })
+}
+
+/// Hidden now: the cloaking CPU, or Ultimate Cloaking still running (`Profile.cloaked`: a re-login within its 30 s).
+pub fn cloaked(items: &ItemData, p: &Profile, now: f64) -> bool {
+    p.d.get("cpu_hidden").is_some_and(truthy)
+        || effect(items, p, "cloak", now).is_some_and(|v| truthy(&v))
+}
+
 /// The ability's timer (`timer_fields`).
 pub fn timer_fields(items: &ItemData, p: &mut Profile, item: &str, now: f64) -> Timer {
     let s = state(p).get(item).cloned().unwrap_or(json!({}));

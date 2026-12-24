@@ -265,21 +265,35 @@ pub fn gemi(w: &World, p: &mut Profile) -> Option<Msg> {
 /// A login marker (`Profile.generate`) -> (message name, fields).
 fn generate(w: &World, p: &mut Profile, marker: &str, station: Option<Station>) -> Option<Msg> {
     // the session's window hooks (game.py): no match and no urgent quest on this server
+    let returnee = w.shop.stores.returnee_active(p, w.now);
+    let pass = w.battle_pass.running(w.cal, w.settings, p, w.now);
     let hook = |id: &str| match id {
+        "returnee_login" => Some(returnee),
+        "battle_pass" => Some(pass),
         "diminish_quests" | "tdm" | "sectorcontrol" => Some(false),
         _ => None,
     };
     let (name, f) = match marker {
         "@gemi" => (
             "ShipInitializationCommand",
-            Value::Object(
-                w.markers
-                    .ship_init(p, w.seed, w.settings, Player::LOCAL, None),
-            ),
+            Value::Object(w.markers.ship_init(
+                p,
+                w.seed,
+                w.settings,
+                Player::LOCAL,
+                None,
+                crate::ship_ability::cloaked(w.items, p, w.now),
+            )),
         ),
         "@arayuz" => (
             "UILayoutCommand",
-            w.markers.ui_layout(p, w.cal, w.now, &hook),
+            w.markers.ui_layout(
+                p,
+                w.cal,
+                w.now,
+                &hook,
+                &crate::login_markers::hidden_buttons(w.settings, p),
+            ),
         ),
         "@isaret" => (
             "BeaconCommand",

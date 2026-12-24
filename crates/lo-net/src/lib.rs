@@ -160,8 +160,10 @@ pub struct Game {
     pub mode_passes: mode_passes::ModePasses,
     /// The daily reward windows (`daily_rewards.py`).
     pub daily_rewards: daily_rewards::DailyRewards,
-    /// The event stores (`stores.py`) outside their events.
-    pub stores: stores::Stores,
+    /// The menu buttons hidden on the panel (`settings.hidden_buttons`), as last sent.
+    hidden_buttons: Mutex<std::collections::HashSet<String>>,
+    /// The client's hangar window is closed (`shop.window_closed('hangar')`).
+    hangar_closed: std::sync::atomic::AtomicBool,
     /// Fever, the Ship Boost Event (`fever.py`).
     pub fever: fever::Fever,
     /// Kristallon Apotheosis (`apotheosis.py`), the week and collection windows.
@@ -279,7 +281,6 @@ impl Game {
         let clan = clan::Clan::new();
         let fiesta = fiesta::Fiesta::load(&data)?;
         let cbs = cbs::Cbs::new();
-        let stores = stores::Stores::load(&data)?;
         let fever = fever::Fever::load(&data)?;
         let apotheosis = lo_game::apotheosis::Apotheosis::load(&data);
         let daily_rewards = daily_rewards::DailyRewards::load(&data)?;
@@ -363,7 +364,8 @@ impl Game {
             clan,
             fiesta,
             cbs,
-            stores,
+            hidden_buttons: Mutex::default(),
+            hangar_closed: Default::default(),
             fever,
             apotheosis,
             daily_rewards,
@@ -688,10 +690,29 @@ impl Game {
     /// Frames of the messages; one that cannot be encoded is logged and skipped (`encode`).
     pub fn encode_msgs(&self, msgs: Vec<Msg>) -> Vec<u8> {
         let mut data = Vec::new();
+        // the hangar grid's pack alone only while the hangar is open: received with the hangar closed, the client's hangar opened black the
+        // next time. It gets the whole list when it opens.
+        let closed = self
+            .hangar_closed
+            .load(std::sync::atomic::Ordering::Relaxed);
         for (name, fields) in msgs {
+            if closed && name == "InventoryItemPack" {
+                continue;
+            }
             let mut f = fields;
             if let Some(o) = f.as_object_mut() {
                 o.shift_remove("_m");
+                // `hide_buttons`: a hidden menu button stays hidden, whichever system sends it
+                if name == "WindowItemCommand"
+                    && o.get("itemId").and_then(Value::as_str).is_some_and(|id| {
+                        self.hidden_buttons
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .contains(id)
+                    })
+                {
+                    o.insert("visible".into(), json!(false));
+                }
             }
             let encoded = Struct::from_json(&f, Some(&name))
                 .map_err(|e| e.to_string())
@@ -706,6 +727,63 @@ impl Game {
             }
         }
         data
+    }
+
+    /// Whether the client's hangar is known to be closed (the feature bar item's last `UIWindowUpdateRequest`).
+    fn note_hangar(&self, p: &Profile) {
+        let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
+        let closed = rows(&p.d["ui"]["featureBars"])
+            .iter()
+            .flat_map(|b| rows(&b["featureBarItems"]))
+            .find(|it| it["itemId"].as_str() == Some("hangar"))
+            .is_some_and(|it| it["maximized"].as_bool() == Some(false));
+        self.hangar_closed
+            .store(closed, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Menu buttons hidden or shown again on the panel while the game runs (`game.hidden_tick`): the changed buttons'
+    /// `WindowItemCommand`. A shown one gets its own visibility back.
+    fn hidden_tick(&self, p: &Profile, now: f64) -> Vec<Msg> {
+        let hidden = login_markers::hidden_buttons(&self.settings, p);
+        let changed: Vec<String> = {
+            let mut sent = self
+                .hidden_buttons
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if *sent == hidden {
+                return Vec::new();
+            }
+            let mut c: Vec<String> = hidden.symmetric_difference(&sent).cloned().collect();
+            c.sort();
+            sent.clone_from(&hidden);
+            c
+        };
+        let returnee = self.shop.stores.returnee_active(p, now);
+        let pass = self.battle_pass.running(&self.cal, &self.settings, p, now);
+        let hook = |id: &str| match id {
+            "diminish_quests" | "tdm" | "sectorcontrol" => Some(false),
+            "returnee_login" => Some(returnee),
+            "battle_pass" => Some(pass),
+            _ => None,
+        };
+        let ctx = templates::Ctx {
+            items: &self.items,
+            maps: &self.links,
+            markers: &self.markers,
+            cal: &self.cal,
+            settings: &self.settings,
+            now,
+            hook: &hook,
+            daily: None,
+        };
+        changed
+            .iter()
+            .filter_map(|id| templates::window_item(&ctx, p, &json!(id)))
+            .map(|mut it| {
+                it.insert("maximized".into(), json!(false));
+                ("WindowItemCommand".to_string(), Value::Object(it))
+            })
+            .collect()
     }
 
     /// The profile to disk if it changed (`save_profile`); an error is logged and tried again later.
@@ -1501,9 +1579,28 @@ impl Session {
                     self.close().await;
                     return;
                 }
+                if let Err(e) = self.uridium_spent().await {
+                    self.game.log(&format!("   connection closed: {e}"));
+                    self.close().await;
+                    return;
+                }
             }
         }
         self.close().await;
+    }
+
+    /// Uridium spent by the request just answered advances the Passes' "make a payment" quests (`ranks.money` -> `ach('recharge')`: in the
+    /// real game, a payment).
+    async fn uridium_spent(&mut self) -> std::io::Result<()> {
+        let spent = {
+            let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut p.uridium_spent)
+        };
+        if spent {
+            self.pass_event("recharge", None, lo_core::pytime::now())
+                .await?;
+        }
+        Ok(())
     }
 
     /// `pet.tick`'s fuel: the P.E.T. uses its level's rate per minute while in space; the gauge goes out at most
@@ -2707,6 +2804,8 @@ impl Session {
                     autopilot::Autopilot::open(&mut p);
                     self.revive_on_login(&mut p);
                     let now = lo_core::pytime::now();
+                    let log = |s: &str| game.log(s);
+                    game.shop.stores.returnee_check(&mut p, now, &log);
                     game.ranks.daily_rank(
                         &game.items,
                         &mut p,
@@ -2716,6 +2815,26 @@ impl Session {
                         false,
                         &mut |_| {},
                     );
+                    // the place among today's rivals, then speed, HP, shield and cargo from today's values: the panel's multipliers may
+                    // have changed since the last session
+                    game.ranks
+                        .live_rank(&mut p, &game.settings, login_markers::Player::LOCAL, now);
+                    stats::apply_stats(
+                        &game.items,
+                        &game.ship_modules,
+                        &game.skill_tree,
+                        &game.settings,
+                        &mut p,
+                        &mut self.rng,
+                        now,
+                        Some(&game.cal),
+                    );
+                    game.note_hangar(&p);
+                    *game
+                        .hidden_buttons
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) =
+                        login_markers::hidden_buttons(&game.settings, &p);
                     let seed = game
                         .templates
                         .entry
@@ -2853,6 +2972,17 @@ impl Session {
                     &self.game.cal,
                     lo_core::pytime::now(),
                 ));
+                {
+                    let game = &self.game;
+                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
+                    msgs.extend(game.shop.stores.login_msgs(
+                        &game.items,
+                        &mut p,
+                        &game.cal,
+                        lo_core::pytime::now(),
+                        &|s: &str| game.log(s),
+                    ));
+                }
                 self.send_bundle(msgs, "ready bundle").await?;
                 // OpenOrbit's recorded tail: the part before the notices (portals, beacons, event systems) and
                 // the station's map assets after them. The middle is produced below.
@@ -4003,8 +4133,69 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let now = lo_core::pytime::now();
-                    game.stores
-                        .handle(&kind, &f, &mut p, &game.cal, &game.markers, now)
+                    let log = |s: &str| game.log(s);
+                    let hook = |_: &str| None;
+                    let ctx = templates::Ctx {
+                        items: &game.items,
+                        maps: &game.links,
+                        markers: &game.markers,
+                        cal: &game.cal,
+                        settings: &game.settings,
+                        now,
+                        hook: &hook,
+                        daily: None,
+                    };
+                    let menu = &self.menu;
+                    let mut urng = std::mem::take(&mut self.rng);
+                    let mut rrng = lo_core::pyrandom::Random::default();
+                    let mut reward = |p: &mut Profile, loot: &str, n: i64| {
+                        game.shop
+                            .reward(
+                                &game.items,
+                                &game.ship_modules,
+                                &game.skill_tree,
+                                &game.settings,
+                                Some(&game.cal),
+                                p,
+                                &mut rrng,
+                                &menu.status_cache,
+                                loot,
+                                n,
+                                1,
+                                now,
+                                &log,
+                            )
+                            .unwrap_or_default()
+                    };
+                    let mut update = |p: &mut Profile, loots: &[String]| {
+                        lo_game::inventory::update_msgs(
+                            &game.shop,
+                            &game.ship_modules,
+                            &ctx,
+                            menu,
+                            p,
+                            &mut urng,
+                            loots,
+                            &[],
+                        )
+                    };
+                    let msgs = game.shop.stores.handle(
+                        &kind,
+                        &f,
+                        &game.shop,
+                        &game.items,
+                        &mut p,
+                        &game.cal,
+                        &game.markers,
+                        now,
+                        &mut stores::Session {
+                            reward: &mut reward,
+                            update: &mut update,
+                            log: &log,
+                        },
+                    );
+                    self.rng = urng;
+                    msgs
                 };
                 if msgs.is_empty() {
                     Ok(())
@@ -7109,6 +7300,7 @@ impl Session {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     settings_requests::apply(&mut p, name, &f);
+                    game.note_hangar(&p);
                 }
                 self.game.log("   profile written: UIWindowUpdateRequest");
                 Ok(())
@@ -8054,7 +8246,12 @@ impl Session {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let log = |s: &str| game.log(s);
-                    game.bank.claim(&game.shop, &game.items, &mut p, &log)
+                    let uridium = |p: &Profile| p.d["pilot"].get("uridium").and_then(Value::as_f64);
+                    let before = uridium(&p);
+                    let msgs = game.bank.claim(&game.shop, &game.items, &mut p, &log);
+                    // the bank bought: a payment too
+                    p.uridium_spent |= uridium(&p) > before;
+                    msgs
                 };
                 self.send_bundle(msgs, "Uridium Bank").await
             }
@@ -9988,6 +10185,8 @@ impl Session {
                             n,
                         )
                     };
+                    end_game.shop.stores.tick(&mut p, now);
+                    let hidden = end_game.hidden_tick(&p, now);
                     let mut msgs = end_game.shop.chromin.tick(
                         &end_game.shop,
                         &end_game.items,
@@ -10024,6 +10223,7 @@ impl Session {
                             msgs.push((n.to_string(), m));
                         }
                     }
+                    msgs.extend(hidden);
                     msgs.extend(end_game.event_end.tick(
                         &mut p,
                         &end_game.cal,

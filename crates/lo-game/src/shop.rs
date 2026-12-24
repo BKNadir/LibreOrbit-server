@@ -61,8 +61,10 @@ pub struct Shop {
     /// The Stellar Pathfinder packages (`stores.SP['packages']`) and their level window.
     sp_pkg: HashSet<String>,
     sp_level: (i64, Option<i64>),
-    /// The Returnee campaign's length (`stores.RL['duration_days']`).
-    returnee_days: i64,
+    /// The EP table (`levels.json`): (level, EP needed).
+    levels: Vec<(i64, i64)>,
+    /// The event stores (Mileage Market, VIP Merchant, Returnee Login ...).
+    pub stores: crate::stores::Stores,
     /// The Uridium Bank's ceiling (`bank.B['maximum']`), credited by the uridium rewards.
     bank_max: i64,
     /// The client's language (the chat's `ChatAuthenticateUserRequest`; the raw refusal texts are English until then).
@@ -179,7 +181,7 @@ impl Shop {
             .flatten()
             .filter_map(|(_, b)| b["key"].as_str().map(str::to_string))
             .collect();
-        // `stores.py`: the Stellar packages' level window and the Returnee campaign's length
+        // `stores.py`: the Stellar packages' level window
         let stores = data.raw("stores.json").unwrap_or(Value::Null);
         let sp_pkg = stores["stellar"]["packages"]
             .as_array()
@@ -195,7 +197,6 @@ impl Shop {
             level.first().and_then(Value::as_i64).unwrap_or(1),
             level.get(1).and_then(Value::as_i64),
         );
-        let returnee_days = stores["returnee"]["duration_days"].as_i64().unwrap_or(15);
         let bank_max = data
             .raw("bank.json")
             .ok()
@@ -243,7 +244,15 @@ impl Shop {
             sale_rules,
             sp_pkg,
             sp_level,
-            returnee_days,
+            stores: crate::stores::Stores::load(data)?,
+            levels: data
+                .load("levels.json")
+                .map_err(|e| format!("levels.json: {e}"))?["levels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| Some((num(&r[0])? as i64, num(&r[1])? as i64)))
+                .collect(),
             bank_max,
             lang: "en".into(),
         })
@@ -860,7 +869,7 @@ impl Shop {
             .and_then(|e| e.get("calendar"))
             .and_then(Value::as_str);
         if ev == Some("returnee") {
-            if !self.returnee_active(p, now) {
+            if !self.stores.returnee_active(p, now) {
                 return false;
             }
         } else if let Some(e) = ev
@@ -883,17 +892,6 @@ impl Shop {
             return !self.bought_set(cal, p, ev, now).contains(loot);
         }
         true
-    }
-
-    /// `stores.returnee_active`: the campaign started and its time is not up.
-    fn returnee_active(&self, p: &Profile, now: f64) -> bool {
-        let Some(st) = p.d.get("stores").and_then(|s| s.get("returnee")) else {
-            return false;
-        };
-        let start = st.get("start").and_then(num).unwrap_or(0.0);
-        start > 0.0
-            && !st.get("off").is_some_and(truthy)
-            && now < start + self.returnee_days as f64 * 86400.0
     }
 
     /// `stores.bought_set`: the rows already bought in this event's period (or the account's once-only list).
@@ -976,7 +974,11 @@ impl Shop {
         if !pet_owned {
             list.retain(|it| loot_of(it) != PET_FUEL);
         }
-        list.retain(|it| !self.owned_unique(items, settings, p, &loot_of(it)));
+        list.retain(|it| {
+            let l = loot_of(it);
+            !self.owned_unique(items, settings, p, &l)
+                && !cal.is_some_and(|c| self.pass_package_owned(items, p, c, &l, now))
+        });
         list.retain(|it| {
             let l = loot_of(it);
             self.contents(items, p, &l, 1).is_some()
@@ -2224,7 +2226,11 @@ impl Shop {
             buy_category,
             0,
             0,
-            Some(self.stack_msg(key)),
+            Some(if key == "fuel_full" {
+                self.reason(key)
+            } else {
+                self.stack_msg(key)
+            }),
             &[],
             0,
             now,
@@ -2665,6 +2671,13 @@ impl Shop {
                     err = Some("other_ship");
                 } else if panel == "upgrades"
                     && !modules.equip_allowed(
+                        p,
+                        &iid.to_string(),
+                        ship["lootId"].as_str().unwrap_or(""),
+                        rng,
+                    )
+                    && !modules.adapt(
+                        items,
                         p,
                         &iid.to_string(),
                         ship["lootId"].as_str().unwrap_or(""),
@@ -3167,6 +3180,12 @@ impl Shop {
         let has = p.d["ships"][&sid]["configs"].get(n.to_string()).is_some();
         if !has {
             return Vec::new();
+        }
+        // in Astral only Config 1, while inside the run (a run left without ending it does not close the player's own ship)
+        if n != 1 && truthy(&p.d["pve"]["astral"]["run"]["inside"]) {
+            log(&format!("   Astral: Config {n} is closed"));
+            let (nm, m) = items.legacy("0|S|CFG|1");
+            return vec![(nm.to_string(), m)];
         }
         if now - *last < CONFIG_COOLDOWN_SEC {
             log("   config switch waiting");
@@ -3930,18 +3949,11 @@ impl Shop {
     ) -> Option<Vec<Msg>> {
         ranks::note(p, "received_item", loot, n, Some(now));
         let pet_loot = items.e["pet"]["loot"].as_str().unwrap_or("");
-        if loot == pet_loot
-            || PASS_ITEMS.contains(&loot)
-            || items.e["pet"]["designs"].get(loot).is_some()
-            || loot.starts_with("resource_premium-")
-            || loot.starts_with("tech_")
-            || loot == "resource_pet-fuel"
-            || loot == "resource_logfile"
-            || loot == "resource_wordpuzzle-letter"
-            || loot == "resource_extra-energy"
-            || loot == "resource_repairvoucher"
-        {
+        if loot == pet_loot || PASS_ITEMS.contains(&loot) || loot == "resource_wordpuzzle-letter" {
             return None;
+        }
+        if let Some(msgs) = self.reward_counter(items, p, menu, loot, n, now) {
+            return Some(msgs);
         }
         if crate::particle::is_item(loot) {
             // `new_systems.reward` -> `particle`: a new instance with its attributes, the item and its hangar row
@@ -4129,7 +4141,11 @@ impl Shop {
                 p,
                 settings,
                 loot,
-                booster::Gain::Shop { n, hours: None },
+                // a reward's count is in hours
+                booster::Gain::Shop {
+                    n,
+                    hours: Some(1.0),
+                },
                 now,
             );
             msgs.push((
@@ -4203,6 +4219,253 @@ impl Shop {
             }
             Some(msgs)
         }
+    }
+
+    /// `_reward`'s counters kept outside the inventory: Premium time, experience, the Shop Discount's days, technologies, gate energy,
+    /// repair vouchers, P.E.T. fuel and log discs. `None`: another kind of reward.
+    #[allow(clippy::too_many_arguments)]
+    fn reward_counter(
+        &self,
+        items: &ItemData,
+        p: &mut Profile,
+        menu: &Map<String, Value>,
+        loot: &str,
+        n: i64,
+        now: f64,
+    ) -> Option<Vec<Msg>> {
+        let line = |text: String| {
+            let (name, f) = items.legacy(&text);
+            (name.to_string(), f)
+        };
+        let lot = |n: i64| line(format!("0|LM|ST|LOT|{loot}|{n}"));
+        let gates = |p: &mut Profile, key: &str| {
+            let have = p.d["gates"].get(key).and_then(num).unwrap_or(0.0) as i64;
+            if !p.d["gates"].is_object() {
+                p.d["gates"] = json!({"energy": 0, "multiplier": 0, "spin": 1, "log_disk": 0, "voucher": 0, "gates": {}});
+            }
+            p.d["gates"][key] = json!(have + n);
+        };
+        // one text for a single piece, another with the count
+        let gathered = |one: &str, many: &str| {
+            line(if n == 1 {
+                format!("0|A|STM|{one}")
+            } else {
+                format!("0|A|STM|{many}|%COUNT%|{n}")
+            })
+        };
+        let day = items.e["shop_discount"]["day"].get(loot).and_then(num);
+        let out = if loot.starts_with("resource_premium-")
+            && items.client_items["items"][loot]["type"].as_str() == Some("PREMIUM")
+        {
+            // Premium is always on here: only the record
+            p.d["pilot"]["premium"] = json!(true);
+            vec![lot(n)]
+        } else if loot == "currency_experience" {
+            let ep = p.d["pilot"].get("ep").and_then(num).unwrap_or(0.0) as i64 + n;
+            let old = p.d["pilot"].get("level").and_then(num).unwrap_or(1.0) as i64;
+            let level = self
+                .levels
+                .iter()
+                .filter(|(_, need)| *need <= ep)
+                .map(|(l, _)| *l)
+                .max()
+                .unwrap_or(1)
+                .max(old);
+            p.d["pilot"]["ep"] = json!(ep);
+            p.d["pilot"]["level"] = json!(level);
+            vec![line(format!("0|LM|ST|EP|{n}|{ep}|{level}"))]
+        } else if let Some(days) = day {
+            // the discount's duration is added (the gauge comes at the next login)
+            let end = p.d.get("shop_discount").and_then(num).unwrap_or(0.0);
+            p.d["shop_discount"] = json!(end.max(now) + days * 86400.0 * n as f64);
+            vec![lot(n)]
+        } else if loot.starts_with("tech_") {
+            let have = p.d["technology"].get(loot).and_then(num).unwrap_or(0.0) as i64;
+            if !p.d["technology"].is_object() {
+                p.d["technology"] = json!({});
+            }
+            p.d["technology"][loot] = json!(have + n);
+            let st = menu
+                .get(loot)
+                .and_then(Value::as_object)
+                .cloned()
+                .and_then(|st| crate::technology::menu_status(items, p, loot, st, now));
+            st.map(|st| ("MenuItemStatusCommand".to_string(), Value::Object(st)))
+                .into_iter()
+                .chain([lot(n)])
+                .collect()
+        } else if loot == "resource_extra-energy" {
+            gates(p, "energy");
+            vec![gathered(
+                "log_msg_gather_extra-energy_s_collected",
+                "log_msg_gather_extra-energy_p_collected",
+            )]
+        } else if loot == "resource_repairvoucher" {
+            gates(p, "voucher");
+            vec![gathered(
+                "log_msg_gather_repair-voucher_s",
+                "log_msg_gather_repair-voucher_p",
+            )]
+        } else if loot == "resource_logfile" {
+            gates(p, "log_disk");
+            vec![lot(n)]
+        } else if loot == PET_FUEL && crate::pet::owned(p) {
+            let before = crate::pet::fuel(p);
+            let max = crate::pet::max_fuel(items);
+            let add = (max - before).min(n as f64).max(0.0);
+            p.d["pet"]["fuel"] = json!((before + add) as i64);
+            let mut out = Vec::new();
+            if add > 0.0 {
+                out.push(lot(add as i64));
+                out.push(crate::pet::fuel_msg(items, p));
+                if before <= 0.0 {
+                    // the window still said "no fuel": launch possible again
+                    out.push(crate::pet::init_msg(p));
+                }
+            }
+            if add < n as f64 {
+                out.push(("PetFuelCargoFullMessage".to_string(), json!({})));
+            }
+            out
+        } else {
+            return None;
+        };
+        p.mark_dirty();
+        Some(out)
+    }
+
+    /// `package_fit`: what can be given now of a package's contents, and what is skipped: owned ships, P.E.T., formations and designs, drones
+    /// over the room -> (given, [(lootId, count, error key)]).
+    fn package_fit(
+        &self,
+        items: &ItemData,
+        p: &Profile,
+        grants: Vec<(String, i64)>,
+    ) -> (Vec<(String, i64)>, Vec<Skipped>) {
+        let ships = || {
+            p.d["ships"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(_, s)| s)
+        };
+        let has = |v: &Value, l: &str| {
+            v.as_array()
+                .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(l)))
+        };
+        let pet_loot = items.e["pet"]["loot"].as_str().unwrap_or("");
+        let (mut fit, mut skipped) = (Vec::new(), Vec::new());
+        let mut taken = 0; // Flax and Iris share the room
+        for (g, n) in grants {
+            let design = design_base(&g).is_some();
+            let skip = if g.starts_with("ship_")
+                && !design
+                && ships().any(|s| s["lootId"].as_str() == Some(&g))
+            {
+                Some("items_shop_error_ship_contains_ship")
+            } else if g == pet_loot && crate::pet::owned(p) {
+                Some("eqt_error_generic")
+            } else if items.e["formations"].get(&g).is_some()
+                && (g == "drone_formation_default" || has(&p.d["formations"], &g))
+            {
+                Some("items_drone_formation_already_in_use")
+            } else if design && ships().any(|s| has(&s["designs"], &g)) {
+                Some("items_design_already_in_use")
+            } else {
+                None
+            };
+            if let Some(key) = skip {
+                skipped.push((g, 1, key));
+            } else if let Some(d) = items.e["drones"].get(&g) {
+                let shared = !d.get("single").is_some_and(truthy);
+                let room = self.drone_slots(items, p, &g) - if shared { taken } else { 0 };
+                let k = n.min(room).max(0);
+                if shared {
+                    taken += k;
+                }
+                if k > 0 {
+                    fit.push((g.clone(), k));
+                }
+                if k < n {
+                    skipped.push((g, n - k, "drone_have_max"));
+                }
+            } else {
+                fit.push((g, n));
+            }
+        }
+        (fit, skipped)
+    }
+
+    /// `skipped_msg`: what a package could not give, on the screen.
+    fn skipped_msg(items: &ItemData, skipped: &[Skipped]) -> Msg {
+        let list: Vec<String> = skipped
+            .iter()
+            .map(|(g, n, _)| {
+                let name = if items.e["pet"]["loot"].as_str() == Some(g) {
+                    "P.E.T.".to_string()
+                } else {
+                    ranks::title(g.rsplit('_').next().unwrap_or(g))
+                };
+                if *n > 1 { format!("{n}x {name}") } else { name }
+            })
+            .collect();
+        Self::screen(&format!("Already owned, not given: {}", list.join(", ")))
+    }
+
+    /// `pass_owned`: a pass or a time-limited pack active on this save leaves the shop until its period ends.
+    fn pass_owned(&self, p: &Profile, cal: &EventCalendar, loot: &str, now: f64) -> bool {
+        let on =
+            |record: &str, key: &str| p.d.get(record).and_then(|r| r.get(key)).is_some_and(truthy);
+        match loot {
+            "resource_monthly-deluxe" => {
+                let day = p.d["monthly_deluxe"]["start"]
+                    .as_str()
+                    .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                    .zip(lo_core::pytime::localtime(now as i64))
+                    .map(|(start, t)| (t.at.date() - start).num_days());
+                day.is_some_and(|d| (0..DELUXE_DAYS).contains(&d))
+            }
+            "resource_recall-pass-vip-badge" => on("return_pass", "vip"),
+            "resource_battle-pass" => {
+                // bought for the pass that runs now
+                let event = p.d["battle_pass"]["period"]
+                    .as_str()
+                    .and_then(|k| k.rsplit_once('-'));
+                on("battle_pass", "purchased") && event.is_some_and(|(k, _)| cal.is_active(k, now))
+            }
+            "resource_gold-pass" => on("season", "gold"),
+            "resource_ext-gold-pass" => on("season", "ext"),
+            _ => PASS_BADGES.contains(&loot) && p.resource(loot) > 0.0,
+        }
+    }
+
+    /// `pass_package_owned`: a package holding passes whose passes are all active.
+    fn pass_package_owned(
+        &self,
+        items: &ItemData,
+        p: &Profile,
+        cal: &EventCalendar,
+        loot: &str,
+        now: f64,
+    ) -> bool {
+        const OTHERS: [&str; 5] = [
+            "resource_battle-pass",
+            "resource_gold-pass",
+            "resource_ext-gold-pass",
+            "resource_monthly-deluxe",
+            "resource_recall-pass-vip-badge",
+        ];
+        if !loot.starts_with("package_") && !loot.starts_with("deal_") {
+            return self.pass_owned(p, cal, loot, now);
+        }
+        let passes: Vec<String> = self
+            .contents(items, p, loot, 1)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(g, _)| g)
+            .filter(|g| OTHERS.contains(&g.as_str()) || PASS_BADGES.contains(&g.as_str()))
+            .collect();
+        !passes.is_empty() && passes.iter().all(|g| self.pass_owned(p, cal, g, now))
     }
 
     /// `lab_cmd`: the lab's loaded ores (`LabUpdateItemCommand`).
@@ -4817,7 +5080,24 @@ impl Shop {
                 amount = amount.min(max);
             }
         }
-        let fuel = items.e["pet"]["fuel_buy"]["loot"].as_str().unwrap_or("");
+        if loot == PET_FUEL {
+            // as much as the tank's free space (the excess is not charged)
+            let room = self.fuel_room(items, p);
+            if room <= 0 {
+                log("   no purchase: P.E.T. fuel tank is full or there is no P.E.T.");
+                return Some(self.refuse(
+                    items,
+                    p,
+                    loot,
+                    category,
+                    buy_category,
+                    "fuel_full",
+                    quick,
+                    now,
+                ));
+            }
+            amount = amount.min(room);
+        }
         let pr = match self.buy_price(items, settings, p, loot, level, now) {
             Some(pr) => pr,
             None => {
@@ -4852,13 +5132,28 @@ impl Shop {
                 ));
             }
         };
+        let pkg = loot.starts_with("package_") || loot.starts_with("deal_");
+        // a package gives what is not owned yet (S-OS-01 = Yamato + Defcom, Stellar)
+        let (grants, mut skipped) = if pkg {
+            self.package_fit(items, p, grants)
+        } else {
+            (grants, Vec::new())
+        };
+        if let (true, Some((_, _, key))) = (grants.is_empty(), skipped.first()) {
+            log(&format!(
+                "   no purchase: {loot} (all of its contents already exist)"
+            ));
+            return Some(self.refuse(items, p, loot, category, buy_category, key, quick, now));
+        }
         // the grant paths ported so far; anything else is left to OpenOrbit (no answer, no charge)
         let simple = |g: &str| {
             ((g.starts_with("ammunition_") || g.starts_with("resource_"))
-                && g != fuel
-                && g != "resource_logfile"
                 && g != "resource_wordpuzzle-letter"
-                && g != "resource_collectable_chromin")
+                && !PASS_ITEMS.contains(&g))
+                || g.starts_with("currency_")
+                || g.starts_with("tech_")
+                || g.starts_with("captain_")
+                || loose_item(items, g)
                 || design_base(g).is_some()
                 || items.e["ships"].get(g).is_some()
                 || items.e["drones"].get(g).is_some()
@@ -4896,7 +5191,7 @@ impl Shop {
             ));
         }
         for (g, _) in &grants {
-            if let Some(base) = design_base(g) {
+            if let Some(base) = design_base(g).filter(|_| !pkg) {
                 if !owned_ships.contains(&base) {
                     log(&format!("   no purchase: {g} ({base} missing)"));
                     return Some(self.refuse(
@@ -4992,6 +5287,9 @@ impl Shop {
         {
             amount = 1;
             grants = self.contents(items, p, loot, 1).unwrap_or_default();
+            if pkg {
+                (grants, skipped) = self.package_fit(items, p, grants);
+            }
         }
         // a second ship brings the changing-ships hint (`tips.py`, after the purchase)
         let (cur, unit) = pr;
@@ -5042,6 +5340,24 @@ impl Shop {
                     }
                     log(&format!("   design stored: {g} ({base} missing)"));
                 }
+            } else if [
+                "resource_",
+                "currency_",
+                "tech_",
+                "pet_designs_",
+                "captain_",
+            ]
+            .iter()
+            .any(|pre| g.starts_with(pre))
+                || (pkg && booster::is_booster(items, g))
+            {
+                // the resource store, money, technology, an hourly booster
+                msgs.extend(
+                    self.reward(
+                        items, modules, skills, settings, cal, p, rng, menu, g, n, 1, now, log,
+                    )
+                    .unwrap_or_default(),
+                );
             } else if items.e["ships"].get(g).is_some() {
                 let sid = p.add_ship(g);
                 let (name, line) = items.legacy(&format!("0|LM|ST|LOT|{g}|1"));
@@ -5157,6 +5473,42 @@ impl Shop {
         log(&format!(
             "   purchased: {loot} x{amount} = {cost} {cur} (remaining {after})"
         ));
+        if !skipped.is_empty() {
+            let list: Vec<String> = skipped
+                .iter()
+                .map(|(g, n, _)| format!("{g} x{n}"))
+                .collect();
+            log(&format!(
+                "   not given from the package (already owned): {}",
+                list.join(", ")
+            ));
+            msgs.push(Self::skipped_msg(items, &skipped));
+        }
+        if pkg
+            && self
+                .contents(items, p, loot, 1)
+                .unwrap_or_default()
+                .iter()
+                .any(|(g, _)| unique_loot(items, g))
+        {
+            // bought once (`package_done`)
+            match p.d.get_mut("unique_packages").and_then(Value::as_array_mut) {
+                Some(a) => a.push(json!(loot)),
+                None => p.d["unique_packages"] = json!([loot]),
+            }
+            p.mark_dirty();
+        }
+        if let Some(cal) = cal {
+            msgs.extend(self.stores.bought(
+                items,
+                p,
+                cal,
+                self.extra_entry.get(loot),
+                loot,
+                now,
+                log,
+            ));
+        }
         for (g, _) in &grants {
             let first_equipment = slot_of(g).is_some() && !g.starts_with("ammunition_");
             if let Some(kind) = crate::tips::for_purchase(p, g, first_equipment) {
@@ -5654,6 +6006,16 @@ const PASS_ITEMS: [&str; 5] = [
     "resource_ext-gold-pass",
     "resource_battle-pass",
     "resource_monthly-deluxe",
+];
+/// What a package could not give: (lootId, count, the client's error key).
+type Skipped = (String, i64, &'static str);
+/// Monthly Deluxe runs this many days.
+const DELUXE_DAYS: i64 = 28;
+/// Event VIP badges: held = active.
+const PASS_BADGES: [&str; 3] = [
+    "resource_voyagers-vip-badge",
+    "resource_trinity-vip-badge",
+    "resource_vog-vanguard",
 ];
 const EVENT_ITEMS: [&str; 5] = [
     "resource_collectable_voyagers-oath-token",

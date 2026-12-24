@@ -125,6 +125,8 @@ pub struct Profile {
     write_lock: Mutex<()>,
     /// The running event's bonuses on the ship (`profile.event_mods`, Fever; never written to the save).
     pub event_mods: std::collections::HashMap<String, f64>,
+    /// Uridium was spent since the session last looked: the "make a payment" quests count it (never written to the save).
+    pub uridium_spent: bool,
 }
 
 impl Profile {
@@ -146,6 +148,7 @@ impl Profile {
                 dirty: false,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                uridium_spent: false,
             });
         }
         let mut p = Profile {
@@ -156,6 +159,7 @@ impl Profile {
             dirty: true,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            uridium_spent: false,
         };
         p.save(false)?;
         Ok(p)
@@ -180,6 +184,7 @@ impl Profile {
                 dirty: true,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                uridium_spent: false,
             }
         } else {
             Profile::open(path, None)?
@@ -201,6 +206,7 @@ impl Profile {
             dirty: false,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            uridium_spent: false,
         }
     }
 
@@ -224,22 +230,13 @@ impl Profile {
     /// `gameplay`: a Settings > Gameplay option (`settings.gameplaySettingsModule`), falling back to the
     /// recording's defaults (`GAMEPLAY_DEFAULTS` in `player_profile.py`).
     pub fn gameplay(&self, key: &str) -> bool {
-        const DEFAULTS: &[(&str, bool)] = &[
-            ("autoBoost", true),
-            ("autoRefinement", true),
-            ("quickslotStopAttack", true),
-            ("doubleclickAttack", true),
-            ("autoChangeAmmo", true),
-            ("autoStart", true),
-            ("autoBuyGreenBootyKeys", false),
-        ];
         if let Some(v) = self.d["settings"]
             .get("gameplaySettingsModule")
             .and_then(|m| m.get(key))
         {
             return truthy(v);
         }
-        DEFAULTS
+        GAMEPLAY_DEFAULTS
             .iter()
             .find(|(k, _)| *k == key)
             .is_some_and(|(_, v)| *v)
@@ -313,6 +310,17 @@ impl Profile {
     }
 }
 
+/// The Settings > Gameplay options of a profile that never saved them.
+const GAMEPLAY_DEFAULTS: &[(&str, bool)] = &[
+    ("autoBoost", true),
+    ("autoRefinement", true),
+    ("quickslotStopAttack", true),
+    ("doubleclickAttack", true),
+    ("autoChangeAmmo", true),
+    ("autoStart", false),
+    ("autoBuyGreenBootyKeys", false),
+];
+
 /// `@ayarlar`: the saved settings. A quality module never saved (`notSet`, a new profile) goes out as the high preset:
 /// the client skips a `notSet` module and keeps its own default 0, which turns the engine trail off on every ship.
 fn settings_command(a: &Value) -> Value {
@@ -334,6 +342,21 @@ fn settings_command(a: &Value) -> Value {
                 q.insert(k, json!(3));
             }
         }
+    }
+    // gameplay never saved: the client would skip the module and show its own defaults (auto-refine off) while the server applies
+    // [`GAMEPLAY_DEFAULTS`]. They go as applied; "Log into client automatically" stays off until the player turns it on.
+    if let Some(Value::Object(g)) = a.get_mut("gameplaySettingsModule")
+        && g.get("notSet").is_some_and(truthy)
+    {
+        let saved = std::mem::take(g);
+        g.extend(
+            GAMEPLAY_DEFAULTS
+                .iter()
+                .map(|(k, v)| (k.to_string(), json!(v))),
+        );
+        g.extend(saved);
+        g.insert("notSet".into(), json!(false));
+        g.insert("autoStart".into(), json!(false));
     }
     a
 }

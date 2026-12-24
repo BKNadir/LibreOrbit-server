@@ -45,15 +45,15 @@
      "hideAllWindows": false
     },
     "gameplaySettingsModule": {
-     "_": "GameplaySettingsModule",
-     "notSet": true,
      "autoBoost": true,
      "autoRefinement": true,
      "quickslotStopAttack": true,
      "doubleclickAttack": true,
      "autoChangeAmmo": true,
-     "autoStart": true,
+     "autoStart": false,
      "autoBuyGreenBootyKeys": false,
+     "_": "GameplaySettingsModule",
+     "notSet": false,
      "showBattlerayNotifications": false,
      "showLowHealthWarning": true
     },
@@ -388,15 +388,15 @@
      "hideAllWindows": false
     },
     "gameplaySettingsModule": {
-     "_": "GameplaySettingsModule",
-     "notSet": true,
      "autoBoost": true,
      "autoRefinement": true,
      "quickslotStopAttack": true,
      "doubleclickAttack": true,
      "autoChangeAmmo": true,
-     "autoStart": true,
+     "autoStart": false,
      "autoBuyGreenBootyKeys": false,
+     "_": "GameplaySettingsModule",
+     "notSet": false,
      "showBattlerayNotifications": false,
      "showLowHealthWarning": true
     },
@@ -731,15 +731,15 @@
      "hideAllWindows": false
     },
     "gameplaySettingsModule": {
-     "_": "GameplaySettingsModule",
-     "notSet": true,
      "autoBoost": true,
      "autoRefinement": true,
      "quickslotStopAttack": true,
      "doubleclickAttack": true,
      "autoChangeAmmo": true,
-     "autoStart": true,
+     "autoStart": false,
      "autoBuyGreenBootyKeys": false,
+     "_": "GameplaySettingsModule",
+     "notSet": false,
      "showBattlerayNotifications": false,
      "showLowHealthWarning": true
     },
@@ -1074,15 +1074,15 @@
      "hideAllWindows": false
     },
     "gameplaySettingsModule": {
-     "_": "GameplaySettingsModule",
-     "notSet": true,
      "autoBoost": true,
      "autoRefinement": true,
      "quickslotStopAttack": true,
      "doubleclickAttack": true,
      "autoChangeAmmo": true,
-     "autoStart": true,
+     "autoStart": false,
      "autoBuyGreenBootyKeys": false,
+     "_": "GameplaySettingsModule",
+     "notSet": false,
      "showBattlerayNotifications": false,
      "showLowHealthWarning": true
     },
@@ -1417,15 +1417,15 @@
      "hideAllWindows": false
     },
     "gameplaySettingsModule": {
-     "_": "GameplaySettingsModule",
-     "notSet": true,
      "autoBoost": true,
      "autoRefinement": true,
      "quickslotStopAttack": true,
      "doubleclickAttack": true,
      "autoChangeAmmo": true,
-     "autoStart": true,
+     "autoStart": false,
      "autoBuyGreenBootyKeys": false,
+     "_": "GameplaySettingsModule",
+     "notSet": false,
      "showBattlerayNotifications": false,
      "showLowHealthWarning": true
     },

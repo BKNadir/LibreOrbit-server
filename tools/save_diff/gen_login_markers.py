@@ -47,10 +47,20 @@ def variants(d):
                                              'genericFeatureMenuPosition': '1,2'}
     v['position'].pop('at_portal')
     yield 'varied2', v
+    v = copy.deepcopy(d)
+    v['cpu_hidden'] = True                                   # hidden by the cloaking CPU
+    yield 'cloak CPU', v
+    v = copy.deepcopy(d)                                     # Ultimate Cloaking still running
+    ship = v['ships'][str(v['active_ship'])]
+    ship['lootId'], ship['design'] = 'ship_spearhead', None
+    v['ship_abilities'] = {'ability_spearhead_ultimate-cloak': {'end_time': 9e9}}
+    yield 'cloak ability', v
 
 
 SETTINGS = [('none', {}), ('gm', {'gm_console': True}), ('admin', {'admin_mode': True, 'admin_ship': 2}),
-            ('admin own ship', {'admin_mode': True}), ('both', {'gm_console': True, 'admin_mode': True, 'admin_ship': 4})]
+            ('admin own ship', {'admin_mode': True}), ('both', {'gm_console': True, 'admin_mode': True, 'admin_ship': 4}),
+            ('hidden', {'hidden_buttons': ['assembly', 'chat', 'plutus']}), ('row hidden', {'hidden_buttons': [k for k in SET.TOP_ROW if k != 'pet']}),
+            ('all hidden', {'hidden_buttons': list(SET.TOP_ROW)})]
 STATIONS = [None, {'posX': 1000, 'posY': 0, 'peaceRadius': 600, 'pvpPeace': True},
             {'posX': 1234, 'posY': 0, 'peaceRadius': 10, 'pvpPeace': False}, {'posX': 99999, 'posY': 0, 'peaceRadius': 10}]
 HOOKS = [{}, {'returnee_login': True, 'battle_pass': False, 'plutus': True}]
@@ -120,11 +130,11 @@ for name in sorted(os.listdir(fixtures)):
                     for a in ({'pos': [10.7, 20.2], 'repairing': True, 'radiation': True},
                               {'station': STATIONS[1], 'pos': [1000, 100], 'void': True},
                               {'station': STATIONS[1], 'pos': [1000, 100], 'gate_peace': True, 'near_gate': True})]
-                if sname == 'none' and (name == 'after_login.json' or vname == 'base'):
+                if (sname == 'none' or 'hidden' in sname and not guest) and (name == 'after_login.json' or vname == 'base'):
                     case['arayuz'] = []
                     for hooks in HOOKS:
                         p.window_hooks = {k: (lambda v=v: v) for k, v in hooks.items()}
-                        for m in moments:
+                        for m in moments if sname == 'none' else moments[:1]:
                             NOW[0] = m
                             r = arayuz(p)
                             if r is not None:
