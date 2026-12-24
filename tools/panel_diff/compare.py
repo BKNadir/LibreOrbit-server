@@ -70,7 +70,8 @@ def save(root):
 
 
 def start(kind, save_dir, port, logs):
-    env = dict(os.environ, OO_SAVE_DIR=save_dir)
+    # OpenOrbit opens its page in the browser when asked to show its window (/api/show, /api/goster): not in the user's
+    env = dict(os.environ, OO_SAVE_DIR=save_dir, BROWSER="true")
     if kind == "python":
         cmd = [sys.executable, "-I", os.path.join(OO, "server", "panel", "panel.py"), "--no-window", "--port=%d" % port]
     else:
@@ -489,6 +490,7 @@ def main():
                     raise SystemExit("%s: no panel token" % kind)
                 out = []
                 ctx = {}
+                beat = 0
                 for method, path, body in STEPS:
                     body = (json.loads(json.dumps(body).replace("__last_code__", ctx.get("code", ""))
                                        .replace("__last_file__", ctx.get("file", ""))
@@ -496,6 +498,9 @@ def main():
                                        .replace("__safety__", ctx.get("safety", ""))
                                        ) if body is not None else None)
                     try:
+                        if time.time() - beat > 5:
+                            beat = time.time()
+                            call(port, tok, "/api/status")      # an open page's heartbeat: without it the panel closes itself
                         r = call(port, tok, path, (body if body is not None else {}) if method == "POST" else None)
                     except OSError as e:
                         raise SystemExit("%s: %s %s: %r" % (kind, method, path, e))

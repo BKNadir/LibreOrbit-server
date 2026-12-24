@@ -31,11 +31,14 @@ const WE_SECTIONS = [
   ['shop', N('Shop'), 'cart', N('Price and currency of products; remove a product from sale.'), true],
   ['auction', N('Auction'), 'gavel', N('Hourly, daily and weekly lots: item, quantity, buy-now price.'), true],
   ['boxes', N('Boxes and Loot'), 'gift', N('Contents of bonus boxes and booty boxes.'), true],
+  ['assembly', N('Assembly'), 'gear', N('Assembly recipes: change ingredients, results and build time, or make your own.'), true],
   ['gates', N('Galaxy Gates'), 'ring', N('Waves, aliens and gate rewards.'), true],
   ['events', N('Events'), 'calendar', N('Which event is on when in this world; the aliens of map events.'), true],
   ['economy', N('Rewards and Economy'), 'star', N('Level thresholds, rank point formula and rank thresholds.'), true],
+  ['cbs', N('Battle Stations'), 'nest', N("A save's Clan Battle Stations: fit modules, build at once, deflector, repair, dismantle."), true],
 ];
-const weIcon = (id, cls = 'we-icon') => art('ed_' + id, cls);         // section icon (images/ed_<section>.webp, OP-009)
+// section icon (images/ed_<section>.webp, OP-009); the Battle Stations section (fork) has no image yet: a line icon
+const weIcon = (id, cls = 'we-icon') => id === 'cbs' ? h('span', { class: cls + ' we-line-icon' }, icon('nest')) : art('ed_' + id, cls);
 const WE_COVER_IMAGES = new Set(['standard', 'nebula', 'crimson', 'ice', 'mining', 'crystal', 'toxic', 'void']);   // images/world_<cover>.webp (OP-010)
 // replaceChildren would add null/false as text ("null"): conditional children are filtered out
 const fill = (el, ...k) => el.replaceChildren(...k.flat(Infinity).filter(x => x != null && x !== false));
@@ -238,7 +241,7 @@ function weRenderSection() {
   const area = $('#we-field'); if (!area) return;
   area.parentNode.classList.toggle('narrow', b[0] === 'maps');          // room for the map canvas: menu icon strip
   fill(area, h('div', { class: 'empty' }, h('div', { class: 'spin', style: { margin: '30px auto' } })));
-  ({ general: weGeneral, maps: weMaps, alien_spawns: weAliens, quests: weQuests, shop: weShop, auction: weAuction, boxes: weBoxes, gates: weGates, events: weEvents, economy: weEconomy }[b[0]])(area, b);
+  ({ general: weGeneral, maps: weMaps, alien_spawns: weAliens, quests: weQuests, shop: weShop, auction: weAuction, boxes: weBoxes, assembly: weAssembly, gates: weGates, events: weEvents, economy: weEconomy, cbs: weCbs }[b[0]])(area, b);
 }
 const weTitle = (b, ...extras) => h('div', { class: 'row between wrap we-section-head' }, h('div', null, h('h2', null, weIcon(b[0], 'we-icon large'), T(b[1])),
   h('div', { class: 'muted small' }, T(b[3]))), h('div', { class: 'row wrap', style: { gap: '8px' } }, ...extras));
@@ -282,14 +285,14 @@ const ITEM_CATEGORY = [['all', N('All')], ['ammunition', N('Ammunition')], ['equ
   ['drone', N('Drones')], ['resource', N('Resources')], ['booster', N('Boosters')], ['currency', N('Currency')], ['other', N('More')]];
 const itemCategory = l => { const p = l.split('_')[0]; return ITEM_CATEGORY.some(k => k[0] === p) ? p : 'other'; };
 
-async function pickItem(title = T('Select item')) {
-  if (!DE.items) { const r = await act(() => api('/api/world/items')); if (!r) return null; DE.items = r.items; }
+async function pickItem(title = T('Select item'), only = null) {     // only: the list to choose from
+  if (!only && !DE.items) { const r = await act(() => api('/api/world/items')); if (!r) return null; DE.items = r.items; }
   return new Promise(res => {
     let multiplier = 'all', q = '', limit = 120, done = false;
     const grid = h('div', { class: 'we-picker-grid' });
     const render = () => {
       const s = q.trim().toLowerCase();
-      const list = DE.items.filter(l => (multiplier === 'all' || itemCategory(l) === multiplier) && (!s || l.includes(s) || itemName(l).toLowerCase().includes(s)));
+      const list = (only || DE.items).filter(l => (multiplier === 'all' || itemCategory(l) === multiplier) && (!s || l.includes(s) || itemName(l).toLowerCase().includes(s)));
       fill(grid, ...list.slice(0, limit).map(l => h('button', { type: 'button', class: 'we-picker-item', title: l,
         onclick: () => { done = true; m.close(); res(l); } }, gameIcon(l, 44, null, 'box'), h('span', null, itemName(l)))),
         list.length > limit ? h('button', { type: 'button', class: 'btn sm we-more', onclick: () => { limit += 240; render(); } }, T('{0} more items', fmtN(list.length - limit))) : null,
@@ -1016,7 +1019,9 @@ async function weBoxes(area, b) {
 function bonusDetail(o, r) {
   const route = jp(o.id === 'bonus' ? 'bonus_boxes' : 'bonus_box_4x'), rows = r[o.id].map(x => x.slice());
   const box = h('div', { class: 'stack', style: { gap: '6px' } });
-  const save = () => { o.changed = true; wePatch('npc.json', route, rows); };
+  // r is the section's data from when it was opened: the new rows go back into it, or opening the box again (another box, then back) shows the standard
+  // rows and the next edit saves them over this one
+  const save = () => { o.changed = true; r[o.id] = rows.map(x => x.slice()); wePatch('npc.json', route, rows); };
   const render = () => fill(box, ...rows.map((x, i) => h('div', { class: 'we-box-row' }, gameIcon(x[0], 32, null, 'gift'),
     h('div', { class: 'we-box-body' }, h('span', { class: 'we-box-name', title: x[0] }, itemName(x[0])),
       h('div', { class: 'we-box-controls' }, h('span', { class: 'small muted' }, T('Quantity')), weNumber(x[1], v => { x[1] = Math.max(1, v); save(); }, { min: 1, max: 1e7, width: 70 }),
@@ -1034,7 +1039,9 @@ function bonusDetail(o, r) {
 
 function boxDetail(o, r) {
   const k = JSON.parse(JSON.stringify(o.box)), route = jp('boxes', k.type);
-  const save = () => { o.changed = true; wePatch('boxes.json', route, { count: k.count, renew_sec: k.renew_sec, maps: k.maps, reward: k.reward }); };
+  // o.box is the section's data from when it was opened: the edit goes back into it (see bonusDetail)
+  const save = () => { o.changed = true; Object.assign(o.box, JSON.parse(JSON.stringify({ count: k.count, renew_sec: k.renew_sec, maps: k.maps, reward: k.reward })));
+    wePatch('boxes.json', route, { count: k.count, renew_sec: k.renew_sec, maps: k.maps, reward: k.reward }); };
   const table = h('div', { class: 'stack', style: { gap: '6px' } });
   const percent = w => { const t = k.reward.reduce((a, x) => a + (+x[2] || 0), 0); return t ? (100 * w / t).toFixed(w * 100 / t < 1 ? 2 : 1) : '0'; };
   const render = () => fill(table, ...k.reward.map((x, i) => {
@@ -1077,6 +1084,173 @@ function boxDetail(o, r) {
 const GATE_REWARD_FIELD = [['ep', N('Experience'), 'source_experience'], ['honor', N('Honor'), 'source_honor'], ['uridium', N('Uridium'), 'source_uridium'],
   ['xenomit', N('Xenomit'), 'resource_ore_xenomit'], ['log_disk', N('Log disk'), 'resource_logfile'], ['voucher', N('Coupon'), '']];
 const ROMAN = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'][n] || String(n + 1);
+
+// ================================================================== ASSEMBLY
+// fmtDur drops the seconds of a duration over a minute; a build time of 90 s must not read as 1 min
+const weBuildTime = s => s > 60 && s < 3600 && s % 60 ? fmtDur(s - s % 60) + ' ' + fmtDur(s % 60) : fmtDur(s);
+
+async function weAssembly(area, b) {
+  const r = await act(() => api('/api/world/section?section=assembly&world=' + encodeURIComponent(DE.did))); if (!r || DE.section !== 'assembly') return;
+  const f = DE.sec.assembly || (DE.sec.assembly = { q: '', filter_by: 'all', limit: 120, view: 'recipes' });
+  const views = h('div', { class: 'seg' }, [['recipes', N('Recipes')], ['upgrades', N('Upgrades')]].map(([k, name]) =>
+    h('button', { class: (f.view || 'recipes') === k ? 'on info' : '', onclick: () => { f.view = k; weRenderSection(); } }, T(name))));
+  if (f.view === 'upgrades') return weUpgrades(area, b, r.upgrades, views);
+  const grid = h('div', { class: 'shop-grid we-shop' });
+  const main = it => Object.keys(it.result)[0] || it.key;
+  const title = it => itemName(main(it)) + ((it.result[main(it)] || 1) > 1 ? ' × ' + fmtN(it.result[main(it)]) : '');
+  const parts = it => h('div', { class: 'row wrap', style: { gap: '4px', justifyContent: 'center' } }, Object.entries(it.parts).slice(0, 5).map(([l, n]) =>
+    h('span', { title: itemName(l) + ' × ' + fmtN(n) }, gameIcon(l, 22, null, 'box'))), Object.keys(it.parts).length > 5 ? h('span', { class: 'small muted' }, '…') : null);
+  const newRecipe = () => {
+    const n = Math.max(0, ...r.recipes.filter(it => it.custom).map(it => +it.key.split('_').pop() || 0)) + 1;
+    editRecipe({ key: 'recipe_custom_' + n, parts: {}, result: {}, duration_sec: 60, disabled: false, custom: true, changed: false, standard: null, fresh: true }, T('New recipe'), r);
+  };
+  const render = () => {
+    const s = f.q.trim().toLowerCase();
+    const has = rows => Object.keys(rows).some(x => x.includes(s) || itemName(x).toLowerCase().includes(s));
+    const l = r.recipes.filter(it => (f.filter_by === 'all' || (f.filter_by === 'changed' ? it.changed : f.filter_by === 'new' ? it.custom : it.disabled))
+      && (!s || it.key.includes(s) || has(it.result) || has(it.parts)));
+    fill(grid, ...l.slice(0, f.limit).map(it => h('button', { type: 'button', class: 'shop-card we-shop-card' + (it.disabled ? ' off' : '') + (it.changed ? ' changed' : ''),
+      onclick: () => editRecipe(it, title(it), r) }, gameIcon(main(it), 64, null, 'box'), h('div', { class: 'shop-name', title: it.key }, title(it)),
+      parts(it), h('div', { class: 'shop-price' }, it.disabled ? T('Switched off') : weBuildTime(it.duration_sec)),
+      it.custom ? h('div', { class: 'small dim' }, T('New recipe')) : null)),
+      l.length > f.limit ? h('button', { type: 'button', class: 'btn sm we-more', onclick: () => { f.limit += 240; render(); } }, T('{0} more recipes', fmtN(l.length - f.limit))) : null,
+      !l.length ? h('div', { class: 'empty small muted' }, T('No recipes.')) : null);
+  };
+  fill(area, h('div', { class: 'stack' }, h('div', { class: 'card' },
+    weTitle(b, views, h('input', { class: 'input', style: { width: '180px' }, placeholder: T('Search…'), value: f.q, oninput: e => { f.q = e.target.value; f.limit = 120; render(); } }),
+      btn(T('New recipe'), newRecipe, 'sm primary', 'plus')),
+    h('div', { class: 'seg', style: { marginTop: '12px' } }, [['all', N('All')], ['changed', N('Modified')], ['new', N('Your own')], ['off', N('Switched off')]].map(([k, name]) =>
+      h('button', { class: f.filter_by === k ? 'on info' : '', onclick: () => { f.filter_by = k; f.limit = 120; weRenderSection(); } }, T(name)))),
+    h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, T('Ingredients, results and times reach the game through the client plugin the panel installs, when you log in. The "Assembly crafting" time multiplier in Game Settings is applied to the countdown.'))),
+    grid));
+  render();
+}
+
+function editRecipe(it, name, r) {
+  let sec = it.duration_sec, on = !it.disabled;
+  const parts = Object.entries(it.parts).map(x => [...x]), result = Object.entries(it.result).map(x => [...x]);
+  const route = jp('recipes', it.key);
+  const rows = (list, allowed, most, pickTitle) => {
+    const box = h('div', { class: 'stack', style: { gap: '8px' } });
+    const draw = () => fill(box, ...list.map((row, i) => h('div', { class: 'row', style: { gap: '10px', alignItems: 'center' } },
+      gameIcon(row[0], 40, null, 'box'), h('span', { style: { flex: '1', minWidth: '0' }, title: row[0] }, itemName(row[0])),
+      weNumber(row[1], v => { row[1] = v; }, { min: 1, max: 1e9, step: 1, width: 110 }),
+      h('button', { type: 'button', class: 'btn sm ghost', title: T('Remove'), onclick: () => { list.splice(i, 1); draw(); } }, icon('minus')))),
+      list.length < most ? btn(T('Add'), async () => {
+        const loot = await pickItem(pickTitle, allowed.filter(l => !list.some(x => x[0] === l)));
+        if (loot) { list.push([loot, 1]); draw(); }
+      }, 'sm', 'plus') : null);
+    draw();
+    return box;
+  };
+  const reload = () => { m.close(); weRenderSection(); };
+  const save = async () => {
+    if (!parts.length || !result.length) return toast(T('Add at least one ingredient and one result.'), 'err');
+    const value = { parts: Object.fromEntries(parts), result: Object.fromEntries(result), duration_sec: sec };
+    if (!on) value.disabled = true;
+    if (await wePatch('recipes.json', route, value, { ms: 0 })) reload();
+  };
+  const label = t => h('div', { class: 'small muted', style: { textTransform: 'uppercase', letterSpacing: '.06em' } }, t);
+  const m = modal({ title: name, sub: it.key, wide: true, body: h('div', { class: 'stack', style: { gap: '14px' } },
+    label(T('Ingredients')), rows(parts, r.ingredients, r.max_parts, T('Add an ingredient')),
+    label(T('Result')), rows(result, r.results, r.max_results, T('Add a result')),
+    h('div', { class: 'we-field-row' }, h('label', null, T('Build time (seconds)')), weNumber(sec, v => { sec = v; }, { min: 1, max: 2592000, step: 60, width: 130 }),
+      it.standard ? h('span', { class: 'small muted' }, T('Standard: {0}', weBuildTime(it.standard.duration_sec))) : null),
+    h('div', { class: 'we-field-row' }, h('label', null, T('Available')), h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: on, onchange: e => { on = e.target.checked; } }), h('span')),
+      h('span', { class: 'small muted' }, T("If off, the recipe doesn't appear in the Assembly.")))),
+    foot: [it.custom && !it.fresh ? btn(T('Delete recipe'), async () => { if (await weRevert('recipes.json', route)) reload(); }, 'ghost', 'trash') : null,
+      !it.custom && it.changed ? btn(T('Reset to standard'), async () => { if (await weRevert('recipes.json', route)) reload(); }, 'ghost', 'undo') : null,
+      h('span', { class: 'spacer' }), btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Save'), save, 'primary', 'check')] });
+}
+
+// ---- item upgrades (worlds.upgrades, upgrades.py): a class's highest level and each item's bonus per level
+const UPGRADE_TYPE = { LASER_DAMAGE_UPGRADE: N('Laser damage'), GENERATOR_SHIELD_UPGRADE: N('Shield'), ROCKETLAUNCHER_DAMAGE_UPGRADE: N('Rocket launcher damage'),
+  DRONE_DAMAGE_UPGRADE: N('Drone damage'), DRONE_SHIELD_UPGRADE: N('Drone shield'), CANNON_DAMAGE_UPGRADE: N('Cannon damage'),
+  CANNON_DEF_UPGRADE: N('Cannon defense'), DRIVE_DAMAGE_UPGRADE: N('Drive damage'), DRIVE_DEF_UPGRADE: N('Drive defense') };
+const upgradeType = t => UPGRADE_TYPE[t] ? T(UPGRADE_TYPE[t]) : t;
+const upgradeClassName = c => itemName(c.items[0].loot) + (c.items.length > 1 ? ' ' + T('+{0} more', c.items.length - 1) : '');
+// a percent field (two decimals; weNumber only takes whole numbers)
+const wePercent = (v, cb, max = 100) => h('span', { class: 'row', style: { gap: '4px', alignItems: 'center' } },
+  h('input', { class: 'input num we-weight', type: 'number', min: 0, max, step: 0.05, value: +(+v).toFixed(3),
+    onchange: e => { const x = Math.max(0, Math.min(max, +e.target.value || 0)); e.target.value = x; cb(x); } }), h('span', { class: 'we-percent' }, '%'));
+
+function weUpgrades(area, b, u, views) {
+  const f = DE.sec.assembly;
+  const grid = h('div', { class: 'shop-grid we-shop' });
+  const render = () => {
+    const s = (f.q || '').trim().toLowerCase();
+    const l = u.classes.filter(c => (f.filter_by !== 'changed' || c.changed) && (!s || c.key.includes(s) || c.items.some(x => x.loot.includes(s) || itemName(x.loot).toLowerCase().includes(s))));
+    fill(grid, ...l.map(c => h('button', { type: 'button', class: 'shop-card we-shop-card' + (c.changed ? ' changed' : ''), onclick: () => editUpgradeClass(c, u) },
+      gameIcon(c.items[0].loot, 64, null, 'box'), h('div', { class: 'shop-name', title: c.key }, upgradeClassName(c)),
+      h('div', { class: 'small muted' }, [...new Set(c.items.flatMap(x => x.bonus.map(y => upgradeType(y.type))))].join(' · ')),
+      h('div', { class: 'shop-price' }, c.max_level > c.standard_max ? T('Max level {0} → {1}', c.standard_max, c.max_level) : T('Max level {0}', c.max_level)))),
+      !l.length ? h('div', { class: 'empty small muted' }, T('No upgrade classes.')) : null);
+  };
+  fill(area, h('div', { class: 'stack' }, h('div', { class: 'card' },
+    weTitle(b, views, h('input', { class: 'input', style: { width: '180px' }, placeholder: T('Search…'), value: f.q, oninput: e => { f.q = e.target.value; render(); } })),
+    h('div', { class: 'seg', style: { marginTop: '12px' } }, [['all', N('All')], ['changed', N('Modified')]].map(([k, name]) =>
+      h('button', { class: (f.filter_by === 'changed' ? 'changed' : 'all') === k ? 'on info' : '', onclick: () => { f.filter_by = k; weRenderSection(); } }, T(name)))),
+    h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, T('Raise the highest upgrade level of a group of items and change what each level gives. Untouched values keep the game\'s standard. Extra levels reach the game through the client plugin when you log in; bonuses are applied by the server.'))),
+    grid));
+  render();
+}
+
+function editUpgradeClass(c, u) {
+  let top = c.max_level, growth = c.growth;
+  const items = c.items.map(x => ({ loot: x.loot, bonus: x.bonus.map(y => Object.assign({}, y)) }));
+  const route = jp('classes', c.key);
+  const lastCost = h('div', { class: 'small muted' });
+  const drawCost = () => {
+    const extra = top - c.standard_max;
+    if (extra <= 0) return fill(lastCost, T('Standard levels only.'));
+    const g = Math.pow(growth, extra);
+    fill(lastCost, T('Level {0} costs:', top) + ' ',
+      Object.entries(c.last.cost).map(([l, n]) => h('span', { class: 'row', style: { display: 'inline-flex', gap: '4px', marginRight: '10px', alignItems: 'center' } },
+        gameIcon(l, 18, null, 'box'), fmtN(Math.ceil(n * g)))), ' · ' + weBuildTime(Math.ceil(c.last.duration_sec * g)));
+  };
+  drawCost();
+  const atTop = (y, el) => { el.textContent = T('+{0}% at level {1}', +((top - 1) * y.percent).toFixed(2), top); };
+  const readouts = [];
+  const redrawTop = () => { readouts.forEach(([y, el]) => atTop(y, el)); drawCost(); };
+  const allOf = type => items.flatMap(x => x.bonus.filter(y => y.type === type));
+  const types = [...new Set(items.flatMap(x => x.bonus.map(y => y.type)))];
+  const itemRows = h('div', { class: 'stack', style: { gap: '6px' } });
+  const drawItems = () => { readouts.length = 0; fill(itemRows, ...items.map(x => h('div', { class: 'we-box-row' }, gameIcon(x.loot, 32, null, 'box'),
+    h('div', { class: 'we-box-body' }, h('span', { class: 'we-box-name' }, itemName(x.loot)),
+      h('div', { class: 'we-box-controls' }, x.bonus.map(y => {
+        const out = h('span', { class: 'small muted' }); readouts.push([y, out]); atTop(y, out);
+        return [h('span', { class: 'small muted' }, upgradeType(y.type)), wePercent(y.percent, v => { y.percent = v; atTop(y, out); }),
+          y.percent !== y.standard ? h('button', { type: 'button', class: 'we-standard', title: T('Reset to the standard value'), onclick: () => { y.percent = y.standard; drawItems(); } },
+            icon('undo'), T('Standard: {0}', y.standard + '%')) : null, out];
+      }))), h('span')))); };
+  drawItems();
+  const save = async () => {
+    if (!c.fixed && !await wePatch('upgrades', route, { max_level: top, growth }, { ms: 0 })) return;
+    for (const x of items) if (!await wePatch('upgrades', jp('bonus', x.loot), Object.fromEntries(x.bonus.map(y => [y.type, y.percent])), { ms: 0 })) return;
+    m.close(); weRenderSection();
+  };
+  const reset = async () => {
+    if (!await weRevert('upgrades', route)) return;
+    for (const x of c.items) if (x.changed && !await weRevert('upgrades', jp('bonus', x.loot))) return;
+    m.close(); weRenderSection();
+  };
+  const label = t => h('div', { class: 'small muted', style: { textTransform: 'uppercase', letterSpacing: '.06em' } }, t);
+  const m = modal({ title: upgradeClassName(c), sub: c.key, wide: true, body: h('div', { class: 'stack', style: { gap: '14px' } },
+    c.fixed ? h('p', { class: 'small muted', style: { margin: 0 } }, T("Clan Battle Station modules take their values from per-level tables: their highest level can't be raised.")) : [
+      h('div', { class: 'we-field-row' }, h('label', null, T('Highest level')), weNumber(top, v => { top = v; redrawTop(); }, { min: c.standard_max, max: u.max_shown, step: 1, width: 70 }),
+        h('span', { class: 'small muted' }, T('Standard: {0}', c.standard_max))),
+      h('div', { class: 'we-field-row' }, h('label', null, T('Cost growth per extra level')),
+        h('input', { class: 'input num we-weight', type: 'number', min: 1, max: u.growth_max, step: 0.05, value: growth,
+          onchange: e => { growth = Math.max(1, Math.min(u.growth_max, +e.target.value || 1)); e.target.value = growth; drawCost(); } }),
+        h('span', { class: 'small muted' }, T('× the last standard level, compounded (1: every extra level costs the same as the last one).'))),
+      lastCost],
+    types.length ? [label(T('Bonus per level')),
+      types.length && items.length > 1 ? h('div', { class: 'row wrap', style: { gap: '10px', alignItems: 'center' } }, h('span', { class: 'small muted' }, T('Set for every item:')),
+        types.map(t => [h('span', { class: 'small' }, upgradeType(t)), wePercent(allOf(t)[0].percent, v => { allOf(t).forEach(y => { y.percent = v; }); drawItems(); })])) : null,
+      itemRows] : null),
+    foot: [c.changed ? btn(T('Reset to standard'), reset, 'ghost', 'undo') : null,
+      h('span', { class: 'spacer' }), btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Save'), save, 'primary', 'check')] });
+}
 
 async function weGates(area, b) {
   const r = await act(() => api('/api/world/section?section=gates&world=' + encodeURIComponent(DE.did))); if (!r || DE.section !== 'gates') return;
@@ -1343,4 +1517,89 @@ function hostWorldChip(v) {
 function hostPickWorld(id) {
   act(() => api('/api/friend/settings', { world: id }), FRD.data?.host?.on ? T('This world opens when the server restarts.') : T('Saved.'))
     .then(r => { if (r) { FRD.data = r; drawFriends(); } });
+}
+
+// ================================================================== BATTLE STATIONS (fork, user request 2026-12-19)
+// The stations live in a save (the active one by default; in multiplayer the server player's save holds everyone's): save_editor.py cbs /
+// cbs_apply through /api/world/cbs. Changes go straight to the save (a backup first); a server holding it with no client is reopened.
+const CBS_STATE = { vacant: [N('Free'), ''], building: [N('Being built'), 'warn'], built: [N('Built'), 'ok'] };
+const CBS_SLOT = s => s === 0 ? T('Hull') : s === 1 ? T('Deflector') : T('Satellite {0}', s - 1);
+
+async function weCbs(area, b) {
+  const f = DE.sec.cbs || (DE.sec.cbs = { slot: null, selected: null, q: '' });
+  const r = await act(() => api('/api/world/cbs' + (f.slot ? '?slot=' + encodeURIComponent(f.slot) : ''))); if (!r || DE.section !== 'cbs') return;
+  f.slot = r.slot;
+  weCbsDraw(area, b, r, f);
+}
+
+function weCbsDraw(area, b, r, f) {
+  const ro = r.in_use;
+  const run = async (...ops) => {
+    const x = await act(() => api('/api/world/cbs', { slot: f.slot, ops }));
+    if (x && DE.section === 'cbs') { Object.assign(r, x); weCbsDraw(area, b, r, f); }
+  };
+  const state = a => a.owner === 'rival' ? [T('Rival: {0}', a.rival || '?'), 'err'] : a.owner === 'other' ? [T('Another clan'), 'info']
+    : [T(CBS_STATE[a.state]?.[0] || a.state), CBS_STATE[a.state]?.[1] || ''];
+  const fitted = a => a.slots.filter(y => y.loot).length;
+  const entries = h('div', { class: 'we-npc-list' }), detail = h('div', { class: 'we-detail' });
+  const fits = slot => r.modules.filter(x => slot === 0 ? x.type === 2 : slot === 1 ? x.type === 3 : !x.center);
+  const slotCard = (a, y) => {
+    const mine = a.owner === 'mine' || (a.state === 'vacant' && a.owner !== 'rival');
+    const menu = ev => {
+      if (ro) return;
+      if (y.loot) {
+        if (a.owner !== 'mine') return;
+        popMenu(ev.currentTarget, [
+          y.hp < y.max_hp ? { label: T('Repair'), ic: 'wrench', fn: () => run({ operation: 'cbs_repair', ids: [y.id] }) } : null,
+          !(a.state === 'built' && y.slot === 0) ? { label: T('Take out (to the inventory)'), ic: 'x', fn: () => run({ operation: 'cbs_unfit', asteroid: a.uid, slot: y.slot }) } : null,
+        ].filter(Boolean));
+        return;
+      }
+      if (!mine) return;
+      const l = fits(y.slot);
+      popMenu(ev.currentTarget, l.length ? l.map(x => ({ label: x.name + ' · ' + T('Lv {0}', x.level + 1) + (x.ids.length > 1 ? ' (×' + x.ids.length + ')' : ''), ic: 'plus',
+        fn: () => run({ operation: 'cbs_fit', asteroid: a.uid, slot: y.slot, id: x.ids[0] }) }))
+        : [{ label: T('No module of this kind in the inventory (Character editor > Station modules)'), ic: 'info', fn: () => {} }]);
+    };
+    const pct = y.max_hp ? Math.round(100 * y.hp / y.max_hp) : 0;
+    return h('button', { type: 'button', class: 'we-cbs-slot' + (y.loot ? ' full' : ''), onclick: menu, disabled: ro && !y.loot },
+      h('div', { class: 'small muted' }, CBS_SLOT(y.slot)),
+      y.loot ? [itemIcon(y.loot, 46), h('b', null, y.name), h('div', { class: 'small' }, T('Lv {0}', y.level + 1) + ' · ' + fmtN(y.hp) + ' / ' + fmtN(y.max_hp) + ' HP'),
+        h('div', { class: 'we-cbs-bar' }, h('i', { style: { width: pct + '%' } })), y.owner ? h('div', { class: 'small muted' }, y.owner) : null,
+        y.installing ? h('div', { class: 'small warn' }, T('Installing: {0}', fmtDur(y.installing))) : null]
+        : h('div', { class: 'we-cbs-empty' }, icon('plus')));
+  };
+  const render = () => {
+    const q = f.q.trim().toLowerCase();
+    const l = r.stations.filter(a => !q || a.name.toLowerCase().includes(q) || a.map.toLowerCase().includes(q));
+    fill(entries, ...l.map(a => { const [txt, cls] = state(a); return h('button', { type: 'button', class: 'de-npc' + (f.selected === a.uid ? ' on' : ''),
+      onclick: () => { f.selected = a.uid; render(); } }, weIcon('cbs', 'we-gate-icon'),
+      h('div', { class: 'we-npc-name' }, h('b', null, a.name), h('div', { class: 'small muted' }, a.map + ' · ' + T('{0}/10 modules', fitted(a)))), badge(txt, cls)); }));
+    const a = r.stations.find(x => x.uid === f.selected) || l[0];
+    if (a && !f.selected) f.selected = a.uid;
+    if (!a) return fill(detail, h('div', { class: 'empty muted' }, T('Pick a station on the left.')));
+    const [txt, cls] = state(a), mine = a.owner === 'mine';
+    const damaged = a.slots.filter(y => y.loot && y.hp < y.max_hp);
+    fill(detail,
+      h('div', { class: 'we-detail-head' }, weIcon('cbs', 'we-icon large'), h('div', { class: 'grow' }, h('h3', null, a.name), h('div', { class: 'small muted' }, a.map)), badge(txt, cls)),
+      a.state === 'building' ? h('p', { class: 'small muted' }, T('Finished in {0}.', fmtDur(a.build_left))) : null,
+      a.state === 'built' && a.owner !== 'rival' ? h('p', { class: 'small muted' }, (a.deflector ? T('Deflector on') : T('Deflector off')) + ' · ' + T('{0} of deflector time', fmtDur(a.deflector_sec))) : null,
+      a.state === 'vacant' && a.rival ? h('p', { class: 'small muted' }, T('Rival {0} building: {1}%', a.rival, Math.round(a.rival_progress * 100))) : null,
+      ro ? null : h('div', { class: 'row wrap', style: { gap: '8px', margin: '10px 0' } },
+        mine && a.state !== 'built' ? btn(T('Build now'), () => run({ operation: 'cbs_build', asteroid: a.uid }), 'primary sm', 'check', { disabled: !(a.slots[0] && a.slots[0].loot) }) : null,
+        mine && a.state === 'built' ? btn(a.deflector ? T('Deflector off') : T('Deflector on (full)'), () => run({ operation: 'cbs_deflector', asteroid: a.uid, on: !a.deflector }), 'sm', 'shield') : null,
+        mine && damaged.length ? btn(T('Repair the station'), () => run({ operation: 'cbs_repair', ids: damaged.map(y => y.id) }), 'sm', 'wrench') : null,
+        a.state !== 'vacant' || fitted(a) ? btn(T('Dismantle'), async () => {
+          if (await confirmBox(T('Dismantle {0}?', a.name), a.owner === 'mine' ? T('The modules go back to the inventory, whole.') : T('The station is removed from the asteroid.'), { ok: T('Dismantle'), danger: true }))
+            run({ operation: 'cbs_dismantle', asteroid: a.uid }); }, 'sm danger', 'trash') : null),
+      h('div', { class: 'we-cbs-grid' }, a.slots.map(y => slotCard(a, y))),
+      mine || a.state === 'vacant' ? h('p', { class: 'small muted' }, T('Click an empty slot to fit a module of the inventory, a fitted one to take it out. Station modules are added in the Character editor (Station modules).')) : null);
+  };
+  const pick = h('select', { class: 'input', onchange: e => { f.slot = e.target.value; f.selected = null; weRenderSection(); } },
+    (r.saves || []).map(k => h('option', { value: k.id, selected: k.id === r.slot }, k.name + (k.pilot ? ' (' + k.pilot + ')' : ''))));
+  fill(area, h('div', { class: 'card' }, weTitle(b, h('input', { class: 'input', style: { width: '160px' }, placeholder: T('Search…'), value: f.q, oninput: e => { f.q = e.target.value; render(); } }), pick),
+    ro ? h('div', { class: 'alert warning', style: { marginTop: '10px' } }, icon('lock'), h('div', null, T('This save is being played: view only. Close the game to change its stations.'))) : null,
+    h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, T('The stations belong to the save, not to the world: in multiplayer the server player\'s save holds everyone\'s. A server running with no client is restarted to load the changes.')),
+    h('div', { class: 'we-two-col narrow-list' }, entries, detail)));
+  render();
 }

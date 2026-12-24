@@ -39,6 +39,31 @@ pub fn slots(layout: &Layout) -> Vec<String> {
     out
 }
 
+/// The profile the game server of this process has loaded (`libreorbit serve`).
+static HELD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// The game server opened this profile: it writes it again every few seconds, so the panel must not change that save.
+pub fn hold(profile: &std::path::Path) {
+    let _ = HELD.set(profile.canonicalize().unwrap_or_else(|_| profile.into()));
+}
+
+/// `SAV.held`: whether the open game server has the save loaded.
+pub(crate) fn held(layout: &Layout, slot: &str) -> bool {
+    let profile = layout.slot_dir(slot).join("profile.json");
+    HELD.get()
+        .is_some_and(|h| profile.canonicalize().is_ok_and(|p| p == *h))
+}
+
+/// `Saves.guard`: a save the server holds is not changed (the change would be overwritten).
+pub(crate) fn guard(layout: &Layout, slot: &str, what: &str) -> Result<(), String> {
+    if held(layout, slot) {
+        return Err(format!(
+            "To {what}, close the game and the server first: the save is in use (the server saves it every 10 seconds)."
+        ));
+    }
+    Ok(())
+}
+
 /// `active`: the configured save if it exists, otherwise the first one.
 pub fn active(layout: &Layout) -> Option<String> {
     let s = layout
@@ -307,7 +332,7 @@ pub(crate) fn summary_of(layout: &Layout, slot: &str) -> Value {
             "active".into(),
             json!(Some(slot.to_string()) == active(layout)),
         );
-        map.insert("in_use".into(), json!(false));
+        map.insert("in_use".into(), json!(held(layout, slot)));
         map.insert(
             "world".into(),
             json!(m.get("world").and_then(Value::as_str).unwrap_or("standard")),
@@ -756,6 +781,7 @@ pub fn delete(layout: &Layout, body: &Value) -> Result<Value, String> {
     )
     .map(|t| t.at.format("%Y%m%d_%H%M%S").to_string())
     .unwrap_or_default();
+    guard(layout, slot, "delete it")?;
     let name = format!("{}_{}", slot, stamp);
     let dst = layout.trash().join(&name);
     if std::fs::rename(layout.slot_dir(slot), &dst).is_err() {
@@ -1070,6 +1096,7 @@ pub fn restore(layout: &Layout, body: &Value) -> Result<Value, String> {
     if !valid_profile(&p) {
         return Err("The profile could not be read; no backup was taken.".into());
     }
+    guard(layout, slot, "restore it")?;
     let safety = backup(layout, slot, "before", &format!("Before restore ({name})"))?;
     let target = layout.slot_dir(slot).join("profile.json");
     let data = std::fs::read(&p).map_err(|e| e.to_string())?;
@@ -1154,5 +1181,32 @@ mod tests {
         let t = vec![(1, 0.0), (2, 1_000.0), (3, 2_000.0)];
         assert_eq!(level_bounds(&t, 2), (1_000.0, Some(2_000.0)));
         assert_eq!(level_bounds(&t, 3), (2_000.0, None));
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    #[test]
+    fn the_server_s_save_is_not_changed() {
+        let dir = std::env::temp_dir().join(format!("lo_panel_held_{}", std::process::id()));
+        let mut layout = Layout::from_env();
+        layout.save = dir.clone();
+        for slot in ["open", "other"] {
+            let d = layout.slot_dir(slot);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("profile.json"), "{}").unwrap();
+        }
+        hold(&layout.slot_dir("open").join("profile.json"));
+        assert!(
+            guard(&layout, "open", "edit it")
+                .unwrap_err()
+                .contains("in use")
+        );
+        assert!(delete(&layout, &json!({"id": "open"})).is_err());
+        assert!(layout.slot_dir("open").join("profile.json").is_file());
+        assert!(guard(&layout, "other", "edit it").is_ok());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

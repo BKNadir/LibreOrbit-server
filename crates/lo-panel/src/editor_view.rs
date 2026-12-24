@@ -600,6 +600,7 @@ pub fn apply(layout: &Layout, slot: &str, ops: &Value) -> Result<Value, String> 
     if ops.is_empty() {
         return Err("No changes.".into());
     }
+    saves_api::guard(layout, slot, "edit it")?;
     if draft_path(layout, slot).is_file() && !draft_valid(layout, slot) {
         discard(layout, slot);
         let mut v = view(layout, slot)?;
@@ -1184,7 +1185,7 @@ pub fn page(layout: &Layout, slot: &str) -> Result<Value, String> {
     }
     if let Some(m) = v.as_object_mut() {
         m.insert("ok".into(), json!(true));
-        m.insert("read_only".into(), json!(false));
+        m.insert("read_only".into(), json!(saves_api::held(layout, slot)));
         m.insert("discarded".into(), json!(false));
     }
     Ok(v)
@@ -1259,6 +1260,7 @@ pub fn ensure_draft(layout: &Layout, slot: &str) -> Result<(), String> {
 
 /// `editor_commit`: a `before` backup, then the draft written over the profile.
 pub fn commit(layout: &Layout, slot: &str) -> Result<Value, String> {
+    saves_api::guard(layout, slot, "edit it")?;
     if !draft_valid(layout, slot) {
         return Err("There are no changes to save.".into());
     }

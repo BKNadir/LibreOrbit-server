@@ -2,7 +2,7 @@
 
 Les interfaces sont **versionnées** dans `frontend/` à la racine du dépôt : chaque modification est commitée et
 poussée comme le reste du code. `frontend/openorbit/` vient de `server/panel/ui` d'OpenOrbit (fork
-`BKNadir/OpenOrbit-patch`, commit `b376ca5`), adaptée pour LibreOrbit. Seul le client du jeu reste hors du dépôt.
+`BKNadir/OpenOrbit-patch`, branche `server-only`, commit `3dfda7f`), adaptée pour LibreOrbit. Seul le client du jeu reste hors du dépôt.
 
 Le panneau d'administration (`lo-panel`, port 8077) sert une interface web choisie parmi les dossiers
 de `frontend/`. Chaque interface est un dossier autonome de fichiers statiques qui parle au panneau par la même
@@ -10,7 +10,7 @@ API HTTP ; on peut donc en ajouter une sans toucher au serveur.
 
 | Dossier | Contenu |
 | --- | --- |
-| `openorbit/` | l'interface d'OpenOrbit, copiée telle quelle (`server/panel/ui`, commit `5511c73`) |
+| `openorbit/` | l'interface d'OpenOrbit, copiée telle quelle (`server/panel/ui`, branche `server-only`, commit `3dfda7f`) |
 
 ## Règles
 
@@ -32,8 +32,8 @@ Seuls deux fichiers diffèrent de `server/panel/ui` :
     panneau Python d'OpenOrbit (en-tête `Server: DarkOrbitPanel/… Python/…`), un autre serveur ou une ouverture
     du fichier en local affichent « Cette interface ne fonctionne qu'avec LibreOrbit ». Les ports ne changent pas ;
     le panneau de LibreOrbit n'envoie pas d'en-tête `Server` ;
-  * couche de compatibilité : les points d'accès pas encore portés répondent une erreur claire et les pages qui
-    en dépendent sont masquées.
+  * couche de compatibilité : toutes les requêtes vont au panneau Rust ; une route pas encore portée (réponse 404 « not ported »)
+    affiche une erreur claire. Pages masquées : Amis, Gérer, Bots, Client, Pilote et les menus du jeu.
 
 Pour suivre une nouvelle version d'OpenOrbit : recopier `server/panel/ui` dans `frontend/openorbit/` **sans écraser**
 ces deux fichiers (ou les restaurer avec `git checkout -- frontend/openorbit/index.html frontend/openorbit/libreorbit.js`).

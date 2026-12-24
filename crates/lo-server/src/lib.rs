@@ -55,6 +55,7 @@ pub fn serve(rest: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    lo_panel::hold(&game.profile.lock().unwrap_or_else(|e| e.into_inner()).path);
     let web_cfg = match lo_web::Config::from_args(&args) {
         Ok(c) => c,
         Err(e) => {

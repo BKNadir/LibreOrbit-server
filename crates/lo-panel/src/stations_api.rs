@@ -639,6 +639,7 @@ struct Save {
     links: MapLinks,
     path: std::path::PathBuf,
     p: Profile,
+    held: bool,
 }
 
 fn open(layout: &Layout, slot: &str) -> Result<Save, String> {
@@ -658,6 +659,7 @@ fn open(layout: &Layout, slot: &str) -> Result<Save, String> {
     Ok(Save {
         stations: Stations::load(&data, &settings)?,
         links: MapLinks::load(&data)?,
+        held: saves_api::held(layout, slot),
         path,
         p,
     })
@@ -670,7 +672,7 @@ impl Save {
         let text = |k: &str| p.d["pilot"][k].as_str().unwrap_or("").to_string();
         let v = json!({
             "stations": s.stations(p, &self.links, lo_core::pytime::now()), "modules": s.modules(p), "types": s.types(),
-            "pilot": text("userName"), "clan": text("clanTag"), "in_use": false, "slot": slot, "ok": true,
+            "pilot": text("userName"), "clan": text("clanTag"), "in_use": self.held, "slot": slot, "ok": true,
         });
         v.as_object().cloned().unwrap_or_default()
     }
@@ -710,6 +712,7 @@ pub fn change(layout: &Layout, body: &Value) -> Result<Value, String> {
         .as_array()
         .filter(|o| !o.is_empty())
         .ok_or("No changes.")?;
+    saves_api::guard(layout, &slot, "edit it")?;
     saves_api::backup_before_stations(layout, &slot)?;
     let mut notes = Vec::new();
     for o in ops {

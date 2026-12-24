@@ -313,6 +313,13 @@ input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 1
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; background: #eafcff;
   border: 2px solid var(--accent); transform: rotate(45deg); box-shadow: 0 0 10px rgba(64, 223, 255, .6); }
 input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(64, 223, 255, .3); }
+/* Firefox (the panel opened in a browser, e.g. a dedicated server's): the same track and thumb; separate rules, a ::-moz selector in a
+   ::-webkit list would drop the whole rule in the other browser */
+input[type=range]::-moz-range-track { height: 4px; border-radius: 1px; border: 0;
+  background: linear-gradient(90deg, var(--accent-deep), var(--accent) var(--p, 50%), rgba(110, 160, 220, .18) var(--p, 50%)); }
+input[type=range]::-moz-range-thumb { width: 10px; height: 10px; background: #eafcff; border: 2px solid var(--accent); border-radius: 0;
+  transform: rotate(45deg); box-shadow: 0 0 10px rgba(64, 223, 255, .6); }
+input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(64, 223, 255, .3); }
 .radio-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .radio-card { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: rgba(4, 9, 18, .7); transition: .15s;
   display: grid; gap: 3px; position: relative; overflow: hidden; }
@@ -512,6 +519,9 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rg
 .set-row .name { font-weight: 650; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .set-row .help { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }   /* long folder paths */
 .set-row .ctl { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.set-row.wide { grid-template-columns: minmax(0, 1fr); }     /* a 'list' setting: its choices under the description, the full width */
+.set-row.wide .ctl { justify-content: flex-start; align-items: flex-start; }
+.seg.pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); flex: 1; }
 .set-row.changed .name::before { content: ""; width: 7px; height: 7px; background: var(--accent-2); transform: rotate(45deg);
   box-shadow: 0 0 8px var(--accent-2); }
 .mult { font: 600 15px var(--display); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; color: var(--accent);
@@ -587,6 +597,9 @@ button.chip:hover { border-color: var(--accent); color: #fff; box-shadow: 0 0 10
 .ev-card .ev-desc { margin: 0; color: var(--muted); font-size: 12.5px; }
 .ev-card .when { display: flex; gap: 6px; align-items: flex-start; color: var(--dim); font-size: 12px; }
 .ev-card .when svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+.ev-card .ev-dur { align-items: center; }
+.ev-card .ev-dur .input.num { width: 64px; padding: 3px 6px; }
+.ev-card .ev-dur.set { color: var(--amber); }
 .ev-card .ev-foot { margin-top: auto; padding-top: 4px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* Season Pass seasons (seasonPicker): one tile per season, its colour from the season's number (--h) */
 .sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 12px; }
@@ -1041,3 +1054,29 @@ button.chip:hover { border-color: var(--accent); color: #fff; box-shadow: 0 0 10
   color: var(--dim); cursor: pointer; }
 .hg-tool svg { width: 13px; height: 13px; }
 .hg-tool:hover { color: var(--accent); border-color: var(--accent); }
+
+/* 3D ship preview (ship3d.js) */
+.s3d-stage { position: relative; height: min(58vh, 520px); border-radius: var(--radius); border: 1px solid var(--line);
+  background: radial-gradient(ellipse at 50% 40%, rgba(40, 70, 120, .35), rgba(3, 7, 15, .9) 70%); overflow: hidden; }
+.s3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.s3d-canvas:active { cursor: grabbing; }
+.s3d-caption { position: absolute; left: 14px; bottom: 10px; font: 600 15px/1.2 var(--display); letter-spacing: .03em; color: var(--text); text-shadow: 0 1px 4px #000; pointer-events: none; }
+.btn.s3d-open { gap: 5px; padding: 5px 9px; font-size: 12px; }
+/* inline stage (Save editor hangar): the 2D picture until the model is drawn, then the canvas fades in over the hangar pad */
+.s3d-inline { position: absolute; inset: 0; display: grid; place-items: center; }
+.s3d-fallback { display: grid; place-items: center; transition: opacity .45s ease, transform .45s ease; }
+.s3d-fallback > .sprite { filter: drop-shadow(0 16px 26px rgba(0, 0, 0, .7)); animation: ke-suzul 7s ease-in-out infinite; }
+.s3d-inline-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .45s ease; cursor: grab; touch-action: pan-y; }
+.s3d-inline-canvas.held { cursor: grabbing; }
+.s3d-shadow { position: absolute; left: 50%; top: 54%; width: 58%; height: 26%; transform: translate(-50%, -50%); border-radius: 50%; opacity: 0;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, .62), rgba(0, 0, 0, .28) 55%, transparent); transition: opacity .6s ease; pointer-events: none; }
+.s3d-inline.ready .s3d-fallback { opacity: 0; transform: scale(.94); }
+.s3d-inline.ready .s3d-inline-canvas, .s3d-inline.ready .s3d-shadow { opacity: 1; }
+.s3d-switch { position: absolute; left: 10px; bottom: 10px; z-index: 1; opacity: .55; transition: opacity .2s; }
+.s3d-switch button { padding: 4px 9px; font-size: 11.5px; }
+.se-ship-scene:hover .s3d-switch, .s3d-switch:focus-within { opacity: 1; }
+
+/* fork 2026-12-20: the OpenOrbit client's in-game menus (panel.js REMOTE): no panel status, no support link */
+.remote-menus #side-status, .remote-menus #coffee { display: none; }
+.remote-menus.embedded .sidebar { display: none; }
+.remote-menus.embedded .app { grid-template-columns: 1fr; }

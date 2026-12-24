@@ -11,6 +11,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+pub use saves_api::hold;
+
 mod assembly_api;
 mod calendar_api;
 mod client_api;

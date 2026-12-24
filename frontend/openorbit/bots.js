@@ -25,7 +25,7 @@ const BT_MODES = {
 const BT_ARCHETYPE = { grinder: N('PvE grinder'), hunter: N('PvP hunter'), social: N('Social'), trader: N('Trader'), quester: N('Quester'), casual: N('Relaxed'), leader: N('Leader') };
 const BT_TARGET = { grinding: N('Farming aliens'), quest: N('Doing quests'), pvp: N('Hunting PvP'), shopping: N('Shopping'), resting: N('Resting'),
   exploring: N('Exploring'), group: N('In a group'), assist: N('Going to help'), simple: N('Farming aliens'), selling: N('Selling cargo'),
-  mod: N('In a mode'), gate: N('In a galaxy gate'), duel: N('Dueling') };
+  mod: N('In a mode'), gate: N('In a galaxy gate'), duel: N('Dueling'), station: N('At a battle station') };
 const BT_PERMS = {
   shop: [N('Shop'), N('They buy ships, lasers, generators and drones with credits and uridium.')],
   quest: [N('Quests'), N('They complete the quest chain.')],
@@ -425,7 +425,7 @@ function btRoster(d) {
       control),
     h('div', { class: 'card' }, h('h2', null, icon('list'), T('Bots')),
       h('p', { class: 'desc' }, d.has_state ? T("Level, ship, map and activity come from the server's last save (once a minute while the game is open). Click a row to open the bot's editor.") : T("The bots haven't played yet: they start when you enter the game in this world.")),
-      btRosterTable(d.roster)));
+      btRosterTable(d.roster, d)));
 }
 
 // Roster table: search by name, company and personality filter, sorting (player request 2026-10-30). The sorted value is always visible in the table:
@@ -441,16 +441,45 @@ const BT_SORT_NUMBER = new Set(['level', 'rank', 'npc', 'player', 'death', 'ep',
 const BT_CURRENCY = { ep: 'experience', honor: 'honor', credits: 'credits', uridium: 'uridium' };
 const btShipName = l => String(l || '').replace('ship_', '').replace(/^\w/, c => c.toUpperCase());
 const btRank = (r, size) => GI.index?.sprite['rank' + r] ? h('span', { class: 'bt-rank', title: T('Rank {0}', r) }, sprite('rank' + r, size)) : h('span', null, r);
-function btRosterTable(roster) {
+// Large rosters (up to 3000 bots): rows are built in chunks as the table scrolls (BT_ROW_CHUNK at a time), one listener on the table body
+// handles every row, and the sort and search keys are computed once per table rather than on every comparison or keystroke.
+const BT_ROW_CHUNK = 120;
+function btRosterTable(roster, d) {
   const s = BT.rosterFilter = BT.rosterFilter || { search: '', company: 0, archetype: '', special: false, order: 'no', reverse: false };
   const table = h('table', { class: 'table bt-roster' }), counter = h('span', { class: 'bt-counter' });
+  const scroller = h('div', { class: 'bt-table' }, table);
+  // selection for bulk actions (btBulkBar): kept across redraws of the same pack, emptied of bots that no longer exist
+  if (BT.selPid !== d.id) { BT.sel = new Set(); BT.selPid = d.id; }
+  const sel = BT.sel, byNo = new Map(roster.map(b => [b.no, b]));
+  [...sel].forEach(no => { if (!byNo.has(no)) sel.delete(no); });
+  // keys computed once: lower-case name for search, display text for text sorts
+  const loc = LOC(), collator = new Intl.Collator(loc, { numeric: true });
+  const lname = new Map(roster.map(b => [b.no, b.name.toLocaleLowerCase(loc)]));
+  const textKey = { name: b => b.name, ship: b => btShipName(b.ship), map: b => b.map_name || '', target: b => b.target || '', archetype: b => b.archetype || '',
+    company: b => String(b.company) };
+  const keyCache = {};
+  const keysFor = k => keyCache[k] || (keyCache[k] = new Map(roster.map(b => [b.no, textKey[k] ? textKey[k](b) : k === 'no' ? b.no : Number(BT_SORT_VALUE[k] ? BT_SORT_VALUE[k](b) : b[k]) || 0])));
+  let shown = [], drawn = 0, tbody = null, column = [], classes = {};
+  const allBox = h('input', { type: 'checkbox', class: 'bt-check', title: T('Select all shown'), onclick: e => e.stopPropagation(),
+    onchange: e => {
+      const on = e.target.checked;
+      shown.forEach(b => on ? sel.add(b.no) : sel.delete(b.no));
+      tbody.querySelectorAll('.bt-check').forEach(c => { c.checked = on; c.closest('tr').classList.toggle('sel', on); });
+      selChanged();
+    } });
+  const bar = h('div', { class: 'bt-bulk' });
+  const selChanged = () => {
+    let n = 0; for (const b of shown) if (sel.has(b.no)) n++;
+    allBox.checked = !!shown.length && n === shown.length; allBox.indeterminate = n > 0 && n < shown.length;
+    btBulkBar(bar, d, roster, shown, render);
+  };
   const value = (b, k) => BT_SORT_VALUE[k] ? BT_SORT_VALUE[k](b) : k === 'no' ? b.no : b[k] ?? '';
   const highlight = () => BT_SORT_EXTRA.find(([k]) => k === s.order && BT_SORT_NUMBER.has(k));       // the sorted value has no column of its own
   const sortBy = k => { if (s.order === k) s.reverse = !s.reverse; else { s.order = k; s.reverse = !BT_SORT_TEXT.includes(k); } render(); };
   const cell = (b, k) => {
     const f = btCompany[b.company - 1], n = value(b, k);
     if (k === 'name') return h('div', { class: 'bt-pilot' },
-      h('div', { class: 'bt-pilot-name' }, h('a', { href: '#', class: 'bt-name', onclick: e => e.preventDefault() }, b.name),
+      h('div', { class: 'bt-pilot-name' }, h('a', { href: '#', class: 'bt-name' }, b.name),
         b.special ? h('span', { class: 'badge info bt-custom-badge', title: T('A bot you added') }, T('Custom')) : null),
       h('div', { class: 'bt-pilot-sub' }, h('span', { class: 'bt-company-label' }, f), T(BT_ARCHETYPE[b.archetype] || b.archetype),
         h('span', { class: 'dim' }, btTraitSummary(b.traits))));
@@ -462,22 +491,49 @@ function btRosterTable(roster) {
     if (BT_CURRENCY[k]) return h('span', { class: 'bt-resource' }, art('source_' + BT_CURRENCY[k], 'bt-resource-icon'), fmtN(n));
     return n ? fmtN(n) : h('span', { class: 'dim' }, '0');
   };
+  const row = (b, i) => h('tr', { class: 'f-' + btCompany[b.company - 1].toLowerCase() + (sel.has(b.no) ? ' sel' : ''), 'data-no': b.no },
+    h('td', { class: 'bt-select' }, h('input', { type: 'checkbox', class: 'bt-check', checked: sel.has(b.no) })),
+    h('td', { class: 'num bt-row-no' }, i + 1), column.map(([k]) => h('td', { class: classes[k] }, cell(b, k))));
+  // the next chunk of rows, while the end of the drawn rows is near the bottom of the scroll box
+  const more = () => {
+    if (!tbody || drawn >= shown.length) return;
+    const end = Math.min(shown.length, drawn + BT_ROW_CHUNK), frag = document.createDocumentFragment();
+    for (let i = drawn; i < end; i++) frag.append(row(shown[i], i));
+    tbody.append(frag); drawn = end;
+  };
+  scroller.addEventListener('scroll', () => { if (scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 800) more(); }, { passive: true });
+  const rowOf = e => { const tr = e.target.closest('tr[data-no]'); return tr && byNo.get(Number(tr.dataset.no)); };
   const render = () => {
-    const search = s.search.trim().toLocaleLowerCase(LOC());
-    const entries = roster.filter(b => (!search || b.name.toLocaleLowerCase(LOC()).includes(search)) && (!s.company || b.company === s.company)
+    const search = s.search.trim().toLocaleLowerCase(loc);
+    const entries = roster.filter(b => (!search || lname.get(b.no).includes(search)) && (!s.company || b.company === s.company)
       && (!s.archetype || b.archetype === s.archetype) && (!s.special || b.special));
-    const direction = s.reverse ? -1 : 1, text = BT_SORT_TEXT.includes(s.order);
-    entries.sort((a, b) => { const x = value(a, s.order), y = value(b, s.order);
-      return direction * (text ? String(x).localeCompare(String(y), LOC(), { numeric: true }) : (Number(x) || 0) - (Number(y) || 0)) || a.no - b.no; });
-    const column = BT_SORT.slice();
-    if (highlight()) column.splice(2, 0, highlight());
-    const klass = k => [BT_SORT_NUMBER.has(k) ? 'num' : '', k === s.order ? 'on' : '', highlight()?.[0] === k ? 'highlight' : '', 'k-' + k].join(' ');
+    const direction = s.reverse ? -1 : 1, keys = keysFor(s.order);
+    const cmp = BT_SORT_TEXT.includes(s.order) ? (x, y) => collator.compare(x, y) : (x, y) => x - y;
+    entries.sort((a, b) => direction * cmp(keys.get(a.no), keys.get(b.no)) || a.no - b.no);
+    column = BT_SORT.slice();
+    const hl = highlight();
+    if (hl) column.splice(2, 0, hl);
+    classes = {};
+    column.forEach(([k]) => { classes[k] = [BT_SORT_NUMBER.has(k) ? 'num' : '', k === s.order ? 'on' : '', hl?.[0] === k ? 'highlight' : '', 'k-' + k].join(' '); });
+    tbody = h('tbody', {
+      onclick: e => {
+        if (e.target.closest('.bt-select')) return;             // the checkbox cell: its change event below
+        const b = rowOf(e); if (!b) return;
+        e.preventDefault(); btBotDetail(b.no);
+      },
+      onchange: e => {
+        if (!e.target.classList.contains('bt-check')) return;
+        const b = rowOf(e); if (!b) return;
+        e.target.checked ? sel.add(b.no) : sel.delete(b.no); e.target.closest('tr').classList.toggle('sel', e.target.checked); selChanged();
+      } });
     table.replaceChildren(
-      h('thead', null, h('tr', null, h('th', { class: 'num bt-row-no' }, '#'), column.map(([k, name]) => h('th', { class: 'bt-sorted ' + klass(k), title: T('Click to sort'),
+      h('thead', null, h('tr', null, h('th', { class: 'bt-select' }, allBox), h('th', { class: 'num bt-row-no' }, '#'), column.map(([k, name]) => h('th', { class: 'bt-sorted ' + classes[k], title: T('Click to sort'),
         onclick: () => sortBy(k) }, T(name), icon(k === s.order && s.reverse ? 'down' : 'up'))))),
-      h('tbody', null, entries.length ? entries.map((b, i) => h('tr', { class: 'f-' + btCompany[b.company - 1].toLowerCase(), onclick: () => btBotDetail(b.no) },
-        h('td', { class: 'num bt-row-no' }, i + 1), column.map(([k]) => h('td', { class: klass(k) }, cell(b, k)))))
-        : h('tr', null, h('td', { colspan: column.length + 1, class: 'bt-empty' }, T('No bots match the filter.')))));
+      tbody);
+    shown = entries; drawn = 0; scroller.scrollTop = 0;
+    if (entries.length) more();
+    else tbody.append(h('tr', null, h('td', { colspan: column.length + 2, class: 'bt-empty' }, T('No bots match the filter.'))));
+    selChanged();
     counter.textContent = T('{0} / {1} bots', entries.length, roster.length);
     firmaSec.querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === s.company));
     sortSelect.value = s.order;
@@ -493,7 +549,7 @@ function btRosterTable(roster) {
   const directionBtn = btn('', () => { s.reverse = !s.reverse; render(); }, 'ghost icon');
   const tool = h('div', { class: 'bt-filter' },
     h('label', { class: 'bt-search' }, icon('search'), h('input', { class: 'input', type: 'search', placeholder: T('Search by name'), value: s.search,
-      // a 3000-bot roster rebuilds ~25 elements per row: once the typing pauses, not on every key
+      // once the typing pauses, not on every key
       oninput: e => { s.search = e.target.value; clearTimeout(BT.searchTimer); BT.searchTimer = setTimeout(render, 180); } })),
     firmaSec,
     choice(s.archetype, [['', T('All personalities')]].concat(Object.entries(BT_ARCHETYPE).map(([k, name]) => [k, T(name)])), v => { s.archetype = v; }),
@@ -501,7 +557,86 @@ function btRosterTable(roster) {
     h('label', { class: 'row small bt-custom-toggle' }, btKey(s.special, v => { s.special = v; render(); }), T('Only your own bots')),
     h('span', { class: 'spacer' }), counter);
   render();
-  return h('div', null, tool, h('div', { class: 'bt-table' }, table));
+  return h('div', null, tool, bar, scroller);
+}
+
+// ------------------------------------------------------------------ bulk actions on the selected bots (panel/bots.bulk_*, /api/bot/bulk)
+function btBulkBar(bar, d, roster, shown, redraw) {
+  const sel = BT.sel, n = sel.size;
+  const visible = new Set(shown.map(b => b.no)), hiddenN = [...sel].filter(no => !visible.has(no)).length;
+  const nos = () => [...sel];
+  const closed = !d.server_in_pack, closedNote = closed ? null : T('This pack is open in the game: close the game first.');
+  if (!n) return btFill(bar, h('span', { class: 'small muted' }, T('Tick bots to edit, reset or delete several at once.')),
+    shown.length ? btn(T('Select all {0} shown', shown.length), () => { shown.forEach(b => sel.add(b.no)); redraw(); }, 'ghost sm', 'check') : null);
+  const BT_BULK_DONE = {
+    edit: r => r.skipped ? T('{0} bots edited; {1} skipped (not in the game yet).', r.done, r.skipped) : T('{0} bots edited.', r.done),
+    reset: r => r.skipped ? T('{0} bots reset; {1} had no progress yet.', r.done, r.skipped) : T('{0} bots reset.', r.done),
+    delete: r => T('{0} bots deleted.', r.done) };
+  const run = async (action, changes) => {
+    const x = await act(() => api('/api/bot/bulk', { id: d.id, nos: nos(), action, changes }), r => BT_BULK_DONE[action](r.bulk));
+    if (!x) return false;
+    if (action === 'delete') sel.clear();
+    BT.d = x; btEditor(); return true;
+  };
+  const names = () => { const k = roster.filter(b => sel.has(b.no)).map(b => b.name); return k.slice(0, 12).join(', ') + (k.length > 12 ? ' … +' + (k.length - 12) : ''); };
+  btFill(bar, h('b', { class: 'bt-bulk-count' }, T('{0} selected', n)), hiddenN ? h('span', { class: 'small muted' }, T('({0} hidden by the filter)', hiddenN)) : null,
+    btn(T('Clear'), () => { sel.clear(); redraw(); }, 'ghost sm', 'x'),
+    h('span', { class: 'spacer' }),
+    btn(T('Edit…'), () => btBulkEdit(d, nos(), run), 'sm primary', 'edit'),
+    btn(T('Reset progress'), async () => {
+      if (!await confirmBox(T('Reset the progress of {0} bots?', n), T('They start from scratch: level, money, equipment, clan and relationships are deleted; names and personalities stay.'),
+        { ok: T('Reset'), danger: true, detail: h('div', { class: 'small muted', style: { marginTop: '8px' } }, names()) })) return;
+      run('reset', {});
+    }, 'sm', 'refresh', { disabled: !closed, title: closedNote }),
+    d.mode !== 'simple' ? btn(T('Delete'), async () => {
+      if (!await confirmBox(T('Delete {0} bots?', n), T('They leave the roster for good with their progress, and are removed from clans and friend lists.'),
+        { ok: T('Delete'), danger: true, detail: h('div', { class: 'small muted', style: { marginTop: '8px' } }, names()) })) return;
+      run('delete', {});
+    }, 'sm danger', 'trash', { disabled: !closed || n >= roster.length, title: closedNote || (n >= roster.length ? T('At least one bot must stay in the pack.') : null) }) : null);
+}
+
+// the bulk edit window: each field has a switch; only the switched-on fields are written, the same value for every selected bot
+async function btBulkEdit(d, nos, run) {
+  let c; try { c = await api('/api/bot/catalog'); } catch (e) { return toast(e.message, 'err'); }
+  const on = {}, val = { habit: 'evening', daily_h: 4, spend: 'balanced', ep: 0, credits: 0, uridium: 0, honor: 0, map: (c.maps[0] || {}).id, ship: (c.ships[0] || {}).loot,
+    empty_cargo: true, cancel_quest: true, clear_agent: true, clear_reminder: true };
+  const count = h('span', { class: 'small muted' });
+  const apply = btn(T('Apply to {0} bots', nos.length), async () => {
+    const changes = {}; Object.keys(on).filter(k => on[k]).forEach(k => { changes[k] = val[k]; });
+    if (await run('edit', changes)) m.close();
+  }, 'primary', 'check', { disabled: true });
+  const sync = () => { const k = Object.values(on).filter(Boolean).length; apply.disabled = !k; count.textContent = k ? T('{0} fields will change', k) : T('Switch on the fields to change.'); };
+  const ctl = el => { el.disabled = true; return el; };
+  const row = (k, name, help, el) => {
+    if (el) ctl(el);
+    const sw = btKey(false, x => { on[k] = x; if (el) el.disabled = !x; r.classList.toggle('on', x); sync(); });
+    const r = h('div', { class: 'set-row bt-bulk-row' }, h('div', { class: 'row', style: { gap: '10px' } }, sw, h('div', null, h('div', { class: 'name' }, name), help ? h('div', { class: 'help' }, help) : null)),
+      h('div', { class: 'ctl' }, el));
+    return r;
+  };
+  const select = (k, options) => h('select', { class: 'input', onchange: e => { val[k] = typeof val[k] === 'number' ? Number(e.target.value) : e.target.value; } }, options.map(([v, name]) => h('option', { value: v, selected: v === val[k] }, name)));
+  const number = (k, o) => btNumber(val[k], v => { val[k] = v; }, o);
+  const section = (title, iconEl, ...rows) => h('div', { class: 'bt-bulk-section' }, h('h3', { class: 'bt-sub' }, icon(iconEl), title), ...rows);
+  const body = h('div', { class: 'stack', style: { gap: '12px' } },
+    h('div', { class: 'small muted' }, d.server_in_pack ? T('The game is running: changes take effect in game at once. Online bots keep their map.') : T("Bots that haven't appeared in the game yet only get the play time and spending fields.")),
+    section(T('Play time'), 'clock',
+      row('habit', T('Play hours'), T('When in the day the bot logs in, and how long its sessions are.'), select('habit', Object.entries(BT_HABIT).map(([k, n]) => [k, T(n)]))),
+      row('daily_h', T('Daily play time (hours)'), T('The most it plays in 24 hours; once reached it rarely logs in again that day.'), number('daily_h', { min: 0.5, max: 24, step: 0.5 }))),
+    section(T('Play style'), 'gauge',
+      row('spend', T('Spending'), null, select('spend', Object.entries(BT_SPEND).map(([k, n]) => [k, T(n)])))),
+    section(T('Level and wallet'), 'star',
+      row('ep', T('Experience (EP)'), T('Sets the level to match.'), number('ep', { min: 0, max: 1e12, cls: 'num wide' })),
+      row('credits', T('Credits'), null, number('credits', { min: 0, max: 2e12, cls: 'num wide' })),
+      row('uridium', T('Uridium'), null, number('uridium', { min: 0, max: 2e12, cls: 'num wide' })),
+      row('honor', T('Honor'), null, number('honor', { min: -2e12, max: 2e12, cls: 'num wide' }))),
+    section(T('Ship and location'), 'ship',
+      row('ship', T('Ship'), T('Equipment that does not fit stays in storage.'), select('ship', c.ships.map(x => [x.loot, x.name]))),
+      row('map', T('Map'), T('Where it starts the next time it logs in.'), select('map', c.maps.map(x => [x.id, x.name])))),
+    section(T('Clean up'), 'trash',
+      row('empty_cargo', T('Empty the cargo')), row('cancel_quest', T('Drop the quest')), row('clear_reminder', T('Delete reminders')), row('clear_agent', T('Clear thoughts'))));
+  const m = modal({ title: T('Edit {0} bots', nos.length), sub: d.name, wide: true, body, foot: [count, h('span', { class: 'spacer' }), btn(T('Cancel'), () => m.close(), 'ghost'), apply] });
+  m.box.classList.add('bt-bulk-modal');
+  sync();
 }
 
 const BT_TRAIT = { aggression: N('aggressive'), rivalry: N('competitive'), sociability: N('social'), patience: N('patient'), risk: N('risk-taking'), loyalty: N('loyal'),
@@ -521,6 +656,10 @@ function btBehavior(d) {
       btNumber(a.max_concrete, v => btSetting('max_concrete', v), { min: 1, max: 150 })),
     btRow(T('One bot clan for every how many bots'), T('Number of clans the bots can found, relative to the roster.'), btNumber(a.bots_per_clan, v => btSetting('bots_per_clan', v), { min: 3, max: 100 })),
     btRow(T('Most to answer a call for help'), T('Maximum number of bots that answer a call for help in chat.'), btNumber(a.help_max, v => btSetting('help_max', v), { min: 0, max: 20 })),
+    btRow(T('Come when you name a map'), T('Write a map in global or company chat (for example "5-3 ..."): bots on good terms with you come to you there, bots of other companies on bad terms come to hunt you. Only those whose level lets them in.'),
+      btKey(a.map_call !== false, v => btSetting('map_call', v))),
+    btRow(T('Most friends that come'), T('Bots on good terms with you that answer one map call.'), btNumber(a.map_call_friends ?? 4, v => btSetting('map_call_friends', v), { min: 0, max: 20 })),
+    btRow(T('Most hunters that come'), T('Bots on bad terms with you that come to hunt you after one map call.'), btNumber(a.map_call_hunters ?? 3, v => btSetting('map_call_hunters', v), { min: 0, max: 20 })),
     h('h3', null, T('Prime time')),
     btRow(T('Start and end hour'), T("The busy evening hours (your computer's clock): more bots are online and PvP heats up. If start equals end there is no prime time."),
       h('div', { class: 'row', style: { gap: '6px' } }, btNumber(a.prime_start, v => btSetting('prime_start', v), { min: 0, max: 23 }), h('span', null, '–'),
@@ -830,7 +969,10 @@ async function btBotDetail(no, tab = 'profile') {
       btRow(T('Wallet'), null, h('span', null, T(BT_WALLET[pl.wallet] || pl.wallet))),
       btRow(T('Motivation'), brk ? T('Taking a break until {0}.', new Date(pl.break_until * 1000).toLocaleString(LOC())) : null,
         h('span', null, Math.round((value.motivation ?? pl.motivation) * 100))),
-      pl.daily_h ? btRow(T('Daily play time'), null, h('span', null, T('{0} hours at most', Math.round(pl.daily_h * 10) / 10))) : null);
+      btRow(T('Play hours'), T('When in the day the bot logs in, and how long its sessions are.'), h('select', { class: 'input', disabled: lock, onchange: e => change('habit', e.target.value) },
+        Object.entries(BT_HABIT).map(([k, n]) => h('option', { value: k, selected: k === (value.habit || v.habit) }, T(n))))),
+      btRow(T('Daily play time (hours)'), T('The most it plays in 24 hours; once reached it rarely logs in again that day.'),
+        count(Math.round((value.daily_h ?? pl.daily_h ?? 4) * 10) / 10, x => change('daily_h', x), { min: 0.5, max: 24, step: 0.5 })));
   }
 
   // ---- Hangar: ship, equipment boxes, ammo, cargo
@@ -1015,6 +1157,8 @@ function btLlmCard(d) {
       btRow(T('Bots thinking at the same time'), T("The model's parallel slots: requests are processed in batches. Higher means more bots talk at once, but the computer is strained more."),
         btNumber(a.llm_batch, v => btSetting('llm_batch', v), { min: 1, max: 16 })),
       btRow(T('Chat with model'), T('If off, bots talk as in Normal mode; the model is only used for decisions.'), btKey(a.llm_chat, v => btSetting('llm_chat', v))),
+      btRow(T('Group orders'), T('Bots in your group stay with you and do the job you give them in group chat ("follow me", "we\'re farming boss kristallon on 1-7", "stop") until you say something else. The model reads the order; without it simple rules do.'),
+        btKey(a.group_orders ?? true, v => btSetting('group_orders', v))),
       btRow(T('Review decisions (minutes)'), T('Each bot consults the model about its situation this often, in minutes (0: never). Shorter is livelier but heavier.'),
         btNumber(a.llm_decision_min, v => btSetting('llm_decision_min', v), { min: 0, max: 120 })),
       // the tool loop only for providers other than the built-in model (bot/agent.py)
@@ -1023,7 +1167,9 @@ function btLlmCard(d) {
       btRow(T('Max steps per thought'), T('How many times at most the model is asked in one thought (several tools each time). Most thoughts finish in 1-2 requests; a higher value means more requests.'),
         btNumber(a.llm_agent_steps, v => btSetting('llm_agent_steps', v), { min: 1, max: 10 })),
       btRow(T('Hourly request limit'), T('At most this many requests per hour go to a provider other than the built-in model (chat, memories and decisions included; 0: no limit). At the limit bots chat as in Normal mode and play by rules; this caps spending.'),
-        btNumber(a.llm_hourly, v => btSetting('llm_hourly', v), { min: 0, max: 20000 }))));
+        btNumber(a.llm_hourly, v => btSetting('llm_hourly', v), { min: 0, max: 20000 })),
+      btRow(T('Kept for real players (%)'), T('This share of the hourly limit is only for answering you and other real players (whispers, chat replies, group orders). Bot-to-bot chat, decisions and memories stop at the rest, so they can never use up the requests a reply to you needs.'),
+        btNumber(a.llm_reserve ?? 25, v => btSetting('llm_reserve', v), { min: 0, max: 90 }))));
 }
 
 function btLlmWatch(box, right) {
@@ -1047,7 +1193,7 @@ function btLlmWatch(box, right) {
 const BT_PROVIDER_NAME = { local: N('Built-in local model (Qwen3 4B)'), special: N('Custom (OpenAI-compatible)') };
 function btLlmProvider(provider, new_) {
   const p = provider.entries.find(x => x.uid === provider.selected);
-  const f = { address: p.address, model: p.model, key: '' };
+  const f = { address: p.address, model: p.model, key: '', player_model: p.player_model || '' };
   const send = (body, msg) => act(() => api('/api/bot/llm/provider', body), msg).then(x => { if (x) new_(x); });
   const sec = h('select', { class: 'input', onchange: e => send({ uid: e.target.value }, T('Saved.')) },
     provider.entries.map(x => h('option', { value: x.uid, selected: x.uid === provider.selected }, BT_PROVIDER_NAME[x.uid] ? T(BT_PROVIDER_NAME[x.uid]) : x.name)));
@@ -1070,9 +1216,11 @@ function btLlmProvider(provider, new_) {
         placeholder: p.has_key ? T('Saved ({0}); type to change', p.key) : p.key_required ? T('Paste your API key') : T('Leave empty if not needed') })),
     btRow(T('Model'), T('A fast, cheap chat model is enough; reasoning models answer slowly.'),
       h('div', { class: 'row', style: { gap: '6px' } }, modelBox, btn(T('Fetch models'), load, 'ghost sm', 'download'))),
+    btRow(T('Model for talking with players (optional)'), T('Used only when bots answer you or other real players (whispers, chat replies, group orders); everything else uses the model above. Same address and key. Leave empty to use one model.'),
+      h('input', { class: 'input', value: f.player_model, placeholder: T('e.g. anthropic/claude-haiku-5.5'), oninput: e => { f.player_model = e.target.value.trim(); } })),
     h('div', { class: 'row', style: { gap: '8px', justifyContent: 'flex-end' } },
       p.has_key ? btn(T('Remove key'), () => send({ uid: provider.selected, key: '-' }, T('Deleted.')), 'ghost sm', 'trash') : null,
-      btn(T('Save'), () => send({ uid: provider.selected, address: f.address, model: f.model, key: f.key }, T('Saved.')), 'primary sm', 'check')),
+      btn(T('Save'), () => send({ uid: provider.selected, address: f.address, model: f.model, key: f.key, player_model: f.player_model }, T('Saved.')), 'primary sm', 'check')),
     h('div', { class: 'alert info' }, icon('info'), h('div', null, T('With this provider bots speak their own chat language (chosen on the Roster tab). With paid providers the requests are billed to your account: the "Bots thinking at the same time" and "Review decisions" settings set how many requests are made.'))));
   return h('div', { class: 'stack', style: { gap: '4px' } }, rows);
 }

@@ -97,6 +97,7 @@ pub fn seasons(layout: &Layout, switch: Option<&str>) -> Result<Value, String> {
         }
         _ => {}
     }
+    crate::saves_api::guard(layout, &slot, "edit it")?;
     crate::saves_api::backup_before_switch(layout, &slot)?;
     let how = season.switch_state(&mut st, target, t)?;
     // `profile_tool.py season`: json.dump(indent=1, ensure_ascii=False), atomic replace.

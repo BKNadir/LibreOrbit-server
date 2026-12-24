@@ -11,6 +11,21 @@ const $ = (s, r = document) => r.querySelector(s);
 // ------------------------------------------------------------------ dil
 // languages: /api/languages (lang.py LANGUAGES); text not in the dictionary stays in English (the source)
 const I18N = { lang: 'tr', dict: {}, list: [{ code: 'tr', name: 'Türkçe', local: 'tr-TR', coverage: 100 }, { code: 'en', name: 'English', local: 'en-US', coverage: 100 }] };
+// fork (user request 2026-12-20): the remote mode, the OpenOrbit client's in-game menus: this page served by the server's remote gateway
+// (remote_gateway.py /menus/), through the client (its requests carry the joined save); only Shop, Hangar, Skylab, Auction
+const REMOTE = !!document.querySelector('meta[name="remote-menus"]');
+// fork (user request 2026-12-20, branch server-only): a dedicated server (panel.py --server-only): no game client on this computer
+let SERVER = false;
+function serverMode() {
+  SERVER = true;
+  for (let i = PAGES.length - 1; i >= 0; i--)                 // the pages about this computer's game and player
+    if (PAGES[i].game || ['friend', 'pilot'].includes(PAGES[i].id)) PAGES.splice(i, 1);
+  Object.assign(PAGES.find(p => p.id === 'play'), { name: N('Dedicated server'), ic: 'server', sub: N('Start and stop the server; the save shown gives it its world and game settings.') });
+  const c = PAGES.find(p => p.id === 'client');
+  Object.assign(c, { name: N('Remote access'), ic: 'globe', sub: N('Players join this server with the OpenOrbit client: address, Discord sign-in, password.') });
+}
+let REMOTE_PILOT = false;                 // REMOTE: the admin allows Auto Mode for the joined save (remote_gateway /menus/api/remote)
+const remotePage = p => p.game || (p.id === 'pilot' && REMOTE_PILOT);
 function T(s, ...a) {
   let r = I18N.dict[s] ?? s;
   if (a.length) r = r.replace(/\{(\d+)\}/g, (m, i) => a[+i] == null ? '' : String(a[+i]));
@@ -27,7 +42,7 @@ async function setLang(lang) {
 // the first of the browser's languages that the panel has (pt-BR -> pt); otherwise English
 const guessLang = () => (navigator.languages || [navigator.language || '']).map(x => x.toLowerCase().split('-')[0]).find(langOf) || 'en';
 function applyStatic() {
-  const sub = $('#brand-sub'); if (sub) sub.textContent = T('Local Server Panel');
+  const sub = $('#brand-sub'); if (sub) sub.textContent = SERVER ? T('Dedicated server') : T('Local Server Panel');
   const side = $('#side-status'); if (side) side.dataset.label = T('Status');        // the box's heading (panel.css .side-status::before)
   // support link at the very bottom of the sidebar (Buy Me a Coffee; opens in the default browser: /api/donate)
   const coffee = $('#coffee');
@@ -155,7 +170,7 @@ const lvl = v => T('Lv') + ' ' + (v ?? '?');
 
 // ------------------------------------------------------------------ API
 async function api(path, body) {
-  const opt = { headers: { 'X-Panel-Token': TOKEN } };
+  const opt = { headers: REMOTE ? { 'X-Lang': I18N.lang } : { 'X-Panel-Token': TOKEN } };   // REMOTE: errors in the client's language
   if (body !== undefined) {
     opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body);
   }
@@ -163,6 +178,7 @@ async function api(path, body) {
   try { r = await fetch(path, opt); } catch (e) { throw Object.assign(new Error(T("Can't reach the panel: it may have closed.")), { offline: true }); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 403 && d.error && d.error !== 'host' && !api.reloading) { api.reloading = true; location.reload(); }   // the panel restarted
+  if (r.status === 401 && d.error === 'login' && !REMOTE) location.href = '/login';         // the panel's password: signed out (restart)
   if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
 }
@@ -239,6 +255,7 @@ const PAGES = [
   { id: 'play', name: N('Play'), ic: 'play', sub: N('See your save, check your settings and start the game.') },
   { id: 'friend', name: N('Play with Friends'), ic: 'users', sub: N("Host a server or join your friend's server. Everyone plays with their own save.") },
   { id: 'saves', name: N('Saves'), ic: 'save', sub: N('Save slots, backups, copying, import and export.') },
+  { id: 'manage', name: N('Manage'), ic: 'users', sub: N("Which player's Discord account each save belongs to, for the OpenOrbit client (Remote access).") },
   { id: 'settings', name: N('Game Settings'), ic: 'sliders', sub: N('Multipliers and rules. Saved automatically; most apply instantly while the game is running.') },
   { id: 'world', name: N('World Editor'), ic: 'globe', sub: N('Change the maps, aliens, quests, shop and auction; create your own worlds.') },
   { id: 'bots', name: N('Bots'), ic: 'bot', beta: true, sub: N('Bots that develop, talk and found clans like real players: create a pack and assign it to a world.') },
@@ -258,6 +275,12 @@ const S = { state: null, page: null, sig: {}, timers: [] };
 
 function buildNav() {
   const nav = $('#nav');
+  if (REMOTE) {
+    nav.replaceChildren(h('div', { class: 'nav-game', id: 'nav-game' }, h('div', { class: 'nav-title' }, T('In-game')),
+      PAGES.filter(remotePage).map(p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
+        GI.index?.sprite[p.sprite] ? sprite(p.sprite, 18) : icon(p.ic), h('span', null, T(p.name))))));
+    return;
+  }
   const navBtn = p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
     p.game && GI.index?.sprite[p.sprite] ? sprite(p.sprite, 18) : icon(p.ic),
     h('span', null, T(p.name)), p.beta ? h('span', { class: 'beta-label' }, 'Beta') : null,
@@ -267,10 +290,11 @@ function buildNav() {
       PAGES.filter(p => p.game).map(navBtn)));
 }
 function go(id, push = true) {
-  if (!PAGES.find(p => p.id === id)) id = 'play';
+  if (!PAGES.find(p => p.id === id && (!REMOTE || remotePage(p)))) id = REMOTE ? 'shop' : 'play';
   S.timers.forEach(clearInterval); S.timers = [];
   S.page = id; S.sig = {}; document.body.dataset.page = id;      // the page title's scene (panel.css .topbar)
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+  if (REMOTE && window.parent !== window) window.parent.postMessage({ page: id }, '*');   // the OpenOrbit client's sidebar follows
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === id));
   const p = PAGES.find(x => x.id === id);
   $('#page-title').replaceChildren(T(p.name), ...(p.beta ? [h('span', { class: 'beta-label' }, 'Beta')] : [])); $('#page-sub').textContent = T(p.sub);
@@ -287,10 +311,11 @@ const stCls = v => v === 'on' ? 'ok' : v === 'crashed' ? 'err' : '';
 const stText = v => ({ on: T('On'), off: T('Off'), crashed: T('Crashed') }[v] || v);
 
 function renderChrome() {
+  if (REMOTE) return;                                     // the client's menus: no panel status
   const d = S.state, st = srvState(d);
   const side = $('#side-status');
   side.replaceChildren(
-    ...[[T('Web server'), st.web], [T('Game server'), st.game], [T('Client'), st.client]].map(([n, v]) =>
+    ...[[T('Web server'), st.web], [T('Game server'), st.game], SERVER ? null : [T('Client'), st.client]].filter(Boolean).map(([n, v]) =>
       h('div', { class: 'row' }, h('span', null, n), h('span', { class: 'row', style: { gap: '6px' } }, dot(stCls(v)), stText(v)))),
     h('div', { class: 'give' }, S.offline ? T('No connection to the panel') : 'Panel ' + (d?.panel?.version || '')));
   const tr = $('#top-right');
@@ -370,7 +395,7 @@ function renderPlayBody() {
   } else {
     left = h('div', null,
       h('div', { class: 'row', style: { gap: '8px' } }, h('span', { class: 'slot-name' }, a.name),
-        btn(T('Switch'), ev => switchSaveMenu(ev.currentTarget), 'ghost sm', 'refresh')),
+        SERVER ? null : btn(T('Switch'), ev => switchSaveMenu(ev.currentTarget), 'ghost sm', 'refresh')),
       h('div', { class: 'pilot' }, firmaCls(a.company) ? art('company_' + firmaCls(a.company), 'crest-sm') : null, a.pilot, badge(a.company, firmaCls(a.company)), a.clan ? badge('[' + a.clan + ']', 'info') : null),
       h('div', { class: 'meta' },
         [[T('Level'), a.level], [T('Ship'), a.ship], [T('Map'), a.map], [T('Play time'), fmtDur(a.play_sec)],
@@ -385,6 +410,14 @@ function renderPlayBody() {
     const prep = o.steps.length && o.steps[o.steps.length - 1].progress;      // BepInEx's first-start preparation (client_patch.warm_up)
     main = h('button', { class: 'play-btn busy' + (prep ? ' prep' : ''), disabled: true, style: prep ? { '--p': prep.percent + '%' } : null },
       prep ? null : h('span', { class: 'spin', style: { borderTopColor: '#021120' } }), prep || o.images ? T('PREPARING') : T('STARTING'));
+  } else if (SERVER) {                                    // a dedicated server: PLAY starts and stops the servers (players come from the client)
+    const launch = ev => { const b = ev.currentTarget; b.disabled = true; act(() => api('/api/play', { server_only: true })).then(() => { b.disabled = false; }); };
+    main = srv ? h('button', { class: 'play-btn running', disabled: true }, icon('check'), T('SERVER ONLINE'))
+      : h('button', { class: 'play-btn', disabled: !a, onclick: launch }, icon('play'), T('START THE SERVER'));
+    if (srv) sub.push(btn(T('Stop the server'), async () => {
+      if (await confirmBox(T('Stop the server?'), T('The players in game are disconnected; their progress is saved.'), { ok: T('Stop'), danger: true }))
+        act(() => api('/api/server/stop', {}), T('Servers stopped.'));
+    }, 'ghost sm', 'stop'));
   } else if (running) {
     main = h('button', { class: 'play-btn running', disabled: true }, icon('check'), T('GAME RUNNING'));
     sub.push(btn(T('Close the game'), async () => {
@@ -398,7 +431,8 @@ function renderPlayBody() {
     else sub.push(btn(T('Start the server only'), ev => launch(ev, { server_only: true }), 'ghost sm', 'server', { disabled: !a }));
   }
   const playCol = h('div', { class: 'play-col' }, main, h('div', { class: 'play-sub' }, sub),
-    a ? h('div', { class: 'small muted' }, running ? (S.panelCfg?.when_client_closes === 'on' || d.multi?.clients?.length ? T('Have a good flight! The servers stay on when you close the game.')
+    a && SERVER ? h('div', { class: 'small muted' }, T('This save gives the server its world and game settings; it is not played remotely. The players join with the OpenOrbit client.'))
+    : a ? h('div', { class: 'small muted' }, running ? (S.panelCfg?.when_client_closes === 'on' || d.multi?.clients?.length ? T('Have a good flight! The servers stay on when you close the game.')
       : T('Have a good flight! The servers stop when you close the game.')) : srv ? T('Server running: PLAY opens the client.') : T('The servers and the client start together.')) : null);
   const hero = h('div', { class: 'hero' }, left, playCol);
 
@@ -436,12 +470,12 @@ function renderPlayBody() {
       btn(T('Calendar'), () => go('calendar'), 'ghost sm', 'agenda')));
   const srvCard = h('div', { class: 'card' }, h('h2', null, icon('server'), T('Server')),
     h('div', { class: 'check-list' }, [[T('Web login (8090, 80)'), st.web, d.processes.servers.web.duration_sec],
-      [T('Game server (8081)'), st.game, d.processes.servers.game.duration_sec], [T('Client'), st.client, d.processes.client.duration_sec]].map(([n, v, t]) =>
+      [T('Game server (8081)'), st.game, d.processes.servers.game.duration_sec], SERVER ? null : [T('Client'), st.client, d.processes.client.duration_sec]].filter(Boolean).map(([n, v, t]) =>
       h('div', null, dot(stCls(v)), h('span', null, n), h('span', { class: 'muted small', style: { marginLeft: 'auto' } },
         stText(v) + (v === 'on' && t != null ? ' · ' + fmtDur(t) : ''))))),
     h('div', { class: 'row' }, btn(T('Server and logs'), () => go('server'), 'sm', 'server')));
 
-  root.replaceChildren(...[...warns, hero, steps, readyCard(d), early, multiCard(d), srv || S.live?.exists ? liveCard() : null,
+  root.replaceChildren(...[...warns, hero, steps, readyCard(d), early, SERVER ? null : multiCard(d), !SERVER && (srv || S.live?.exists) ? liveCard() : null,
     h('div', { class: 'grid g3' }, setCard, evCard, srvCard)].filter(Boolean));
 }
 
@@ -511,15 +545,15 @@ function multiCard(d) {
       : !c.setting ? null : h('div', { class: 'small muted' }, T('No other save to open.')));
 }
 
-// ---- readiness (panel.readiness): client, BepInEx plugin, the game images; only while something is missing. The images (the plugin's dump) feed the
+// ---- readiness (panel.readiness): client, BepInEx plugin, the game images and 3D models; only while something is missing. The images (the plugin's dump) feed the
 // character editor, the in-game pages and the World Editor; "Prepare the game images" makes them without playing (panel.prepare_images)
 function readyCard(d) {
   const r = d.readiness;
-  if (!r || (r.client && r.plugin && r.images)) return null;
+  if (SERVER || !r || (r.client && r.plugin && r.images && r.models)) return null;
   const game = srvState(d).client === 'on', busy = d.play.running;
   const item = (ok, label) => h('span', { class: 'ready-item ' + (ok ? 'ok' : 'miss') }, icon(ok ? 'check' : 'x'), label);
   return h('div', { class: 'card ready-card' }, h('div', { class: 'row between wrap' },
-    h('div', { class: 'row wrap', style: { gap: '14px' } }, item(r.client, T('Game client')), item(r.plugin, T('BepInEx plugin')), item(r.images, T('Game images'))),
+    h('div', { class: 'row wrap', style: { gap: '14px' } }, item(r.client, T('Game client')), item(r.plugin, T('BepInEx plugin')), item(r.images, T('Game images')), item(r.models, T('3D ship models'))),
     btn(T('Prepare the game images'), () => prepareImages(), 'primary sm', 'zap', { disabled: !r.client || game || busy })),
     h('div', { class: 'small muted' }, !r.client ? T('Choose or download the game on the Client page first.') : game ? T('Close the game first: the images are made in a separate start of the client.')
       : T("The character editor, the in-game pages and the World Editor show the game's own icons. Preparing installs BepInEx if needed and starts the client once without a window; it closes by itself (about a minute).")));
@@ -530,7 +564,23 @@ async function prepareImages(stay) {
   if (S.page !== 'play' && !stay) go('play');
   else S.sig.play = null;                         // the next status poll draws the steps
 }
-const imagesButton = (cls = 'sm') => btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
+const imagesButton = (cls = 'sm') => REMOTE || SERVER ? null : btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
+// fork (user request 2026-12-20): without a game client here (a dedicated server), the images come as a zip of a client's
+// BepInEx/openorbit/images folder (game_images.py; a player's OpenOrbit client also sends it by itself)
+const importImagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Import the game images (zip)…'), () => {
+  const f = h('input', { type: 'file', accept: '.zip', style: { display: 'none' }, onchange: async () => {
+    const file = f.files[0]; f.remove(); if (!file) return;
+    toast(T('Importing the game images…'), 'info', 8000);
+    try {
+      const r = await fetch('/api/images/import', { method: 'POST', headers: { 'X-Panel-Token': TOKEN }, body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      toast(T('Game images imported.'), 'ok');
+      GI.index = null; GI.lang = null; await loadGameImages(); go(S.page);
+    } catch (e) { toast(e.message, 'err'); }
+  } });
+  document.body.append(f); f.click();
+}, cls, 'upload');
 
 // ---- live status (the game server's live_status.json; live_status.py, /api/live)
 async function liveTick() {
@@ -663,7 +713,7 @@ const stepList = list => h('div', { class: 'steps' }, list.map(s => [h('div', { 
 
 // BepInEx's first-start preparation (client_patch.warm_up/progress): the game window is not visible yet, so the player does not think the game failed to open
 const PREP_STAGE = [N('Starting the client'), N('Generating bridge assemblies'), N('Writing files')];
-const IMAGE_STAGE = [N('Starting the client'), N('Writing the game images')];       // client_patch.image_progress
+const IMAGE_STAGE = [N('Starting the client'), N('Writing the game images'), N('Reading the 3D ship models')];       // client_patch.image_progress
 function prepBox(p) {
   const images = p.kind === 'images', alone = S.state?.play?.images;       // alone: "Prepare the game images", no game opens afterwards
   return h('div', { class: 'prep' },
@@ -949,11 +999,13 @@ function flashSaved() {
   el.textContent = T('Saved ✓'); el.style.color = 'var(--ok)';
   clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = T('Changes are saved automatically.'); el.style.color = ''; }, 1600);
 }
+// a setting's two values are the same (a 'list' setting is an array: compared by its items, settings.clean keeps them in the schema's order)
+const sameSetting = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.join('\n') === b.join('\n'));
 function markChanged() {
   const r = S.setting; if (!r) return;
   document.querySelectorAll('.set-row[data-key]').forEach(row => {
     const k = row.dataset.key, v = r.values[k] ?? r.default[k];
-    row.classList.toggle('changed', v !== r.default[k]);
+    row.classList.toggle('changed', !sameSetting(v, r.default[k]));
   });
   document.querySelectorAll('.set-group').forEach(card => {         // number of settings changed in the group heading
     const n = card.querySelectorAll('.set-row.changed').length;
@@ -1142,6 +1194,19 @@ function settingRow(s, v, def) {
     } }, name)));
     ctl = h('div', { class: 'ctl', style: { flexDirection: 'column', alignItems: 'flex-end' } }, seg);
     head.append(desc);
+  } else if (s.type === 'list') {
+    // several choices (settings.py type 'list': ids and their names in options); a lit button is in the list (hidden_buttons: a hidden menu button)
+    let cur = [...v];
+    const paint = () => grid.querySelectorAll('button').forEach((b, i) => { const on = cur.includes(s.ids[i]); b.classList.toggle('on', on); b.classList.toggle('err', on); b.setAttribute('aria-pressed', String(on)); });
+    const grid = h('div', { class: 'seg pick-list' }, s.options.map((name, i) => h('button', { type: 'button', onclick: () => {
+      const id = s.ids[i];
+      cur = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+      paint(); queueSave(s.key, s.ids.filter(x => cur.includes(x)));
+    } }, name)));
+    const reset = btn('', () => { cur = [...def]; paint(); queueSave(s.key, cur); }, 'ghost sm icon', 'undo', { title: T('Default') });
+    paint();
+    ctl = h('div', { class: 'ctl' }, grid, reset);
+    row.classList.add('wide');
   }
   row.append(head, ctl);
   return row;
@@ -1215,7 +1280,7 @@ async function renderEvents(data) {
           h('div', { class: 'seg' }, EV_SHOW.map(([k, t]) => h('button', { class: EVF.show === k ? 'on info' : '', onclick: () => { EVF.show = k; renderEvents(EVF.data); } }, T(t)))),
           h('input', { class: 'input', style: { width: '190px' }, placeholder: T('Search events…'), value: EVF.q,
             oninput: e => { EVF.q = e.target.value; drawEventList(); } }),
-          btn(T('All by calendar'), () => setEvents({ all: 'calendar' }, true), 'sm', 'undo'),
+          btn(T('All by calendar'), () => setEvents({ all: 'calendar', reset_durations: true }, true), 'sm', 'undo'),
           btn(T('Turn all events off'), () => setEvents({ all: 'off' }, true), 'sm', 'power'))),
       h('div', { id: 'ev-list' }))));
   drawEventList();
@@ -1285,6 +1350,20 @@ async function seasonPicker() {
 }
 const setEvents = (body, note) => act(() => api('/api/events', body), note ? T('Updated.') : null).then(x => x && renderEvents(x));
 
+// Days each run of a yearly event lasts (panel.py set_events 'durations'; event_calendar._event_spans): a run still starts on its calendar
+// day; empty = the calendar's own length (stock_days is the current or next run's). A longer run does not stretch the map content that has
+// its own dates (own_dates)
+function eventDuration(e) {
+  const set = v => setEvents({ durations: { [e.key]: v } });
+  const num = h('input', { class: 'input num', type: 'number', min: 1, max: 365, step: 1, value: e.duration_days ?? '',
+    placeholder: e.stock_days ?? '', title: T('Empty: as long as the calendar says'),
+    onchange: ev => { const v = Math.round(+ev.target.value); set(ev.target.value.trim() === '' || !(v >= 1) ? null : Math.min(365, v)); } });
+  const row = h('div', { class: 'when ev-dur' + (e.duration_days != null ? ' set' : '') }, icon('clock'), h('span', null, T('Each run lasts')), num, h('span', null, T('days')),
+    e.duration_days != null ? btn('', () => set(null), 'sm ghost icon', 'undo', { title: e.stock_days != null ? T('Back to the calendar ({0} days)', e.stock_days) : T('Back to the calendar') }) : null);
+  return [row, e.own_dates && e.duration_days > e.stock_days ? h('div', { class: 'when' }, icon('alert'), h('span', null,
+    T('Some of its aliens and boxes have their own dates: they may not appear on the added days.'))) : null];
+}
+
 function drawEventList() {
   const box = $('#ev-list'); if (!box || !EVF.data) return;
   const q = EVF.q.trim().toLocaleLowerCase(LOC());
@@ -1306,6 +1385,7 @@ function drawEventList() {
       e.description ? h('p', { class: 'ev-desc' }, e.description) : null,
       h('div', { class: 'when' }, icon('calendar'), h('span', null, e.time)),
       clash.length ? h('div', { class: 'when' }, icon('alert'), h('span', null, T('Cannot run together with: {0}', clash.join(', ')))) : null,
+      e.type === 'yearly' ? eventDuration(e) : null,
       h('div', { class: 'ev-foot' }, h('span', { class: 'muted small' }, cal),
         h('div', { class: 'seg' }, [['calendar', T('By calendar'), 'info'], ['on', T('On'), 'ok'], ['off', T('Off'), 'err']].map(([k, t, c]) =>
           h('button', { class: ((e.state || 'calendar') === k ? 'on ' : '') + c, onclick: () => setEvents({ changes: { [e.key]: k === 'calendar' ? null : k } }) }, t)))));
@@ -1313,7 +1393,7 @@ function drawEventList() {
   const groups = EV_CATS.filter(([k]) => EVF.cat === 'all' || EVF.cat === k).map(([k, t, ic, d]) => {
     const list = shown.filter(e => e.category === k); if (!list.length) return null;
     const all = EVF.data.events.filter(e => e.category === k);
-    const bulk = v => setEvents({ changes: Object.fromEntries(all.map(e => [e.key, v])) }, true);
+    const bulk = v => { const to = Object.fromEntries(all.map(e => [e.key, v])); return setEvents({ changes: to, durations: v ? {} : to }, true); };
     return h('section', { class: 'ev-sec' },
       h('div', { class: 'row between wrap' }, h('h2', null, icon(ic), T(t), h('span', { class: 'cnt' }, list.length)),
         h('div', { class: 'row wrap' }, btn(T('All by calendar'), () => bulk(null), 'sm'), btn(T('Turn all off'), () => bulk('off'), 'sm'))),
@@ -1752,8 +1832,32 @@ async function renderClient(data) {
       h('div', { class: 'help' }, T('Each client uses about 600 MB of memory and some graphics card.'))),
       h('div', { class: 'ctl' }, h('select', { class: 'input', style: { width: '90px' }, onchange: e => saveCfg({ multi_client_max: +e.target.value }) },
         [1, 2, 3, 4, 5, 6, 7, 8].map(n => h('option', { value: n, selected: cfg.multi_client_max === n }, String(n)))))));
+  const remoteCfg = h('div', { class: 'card compact' }, h('h2', null, icon('globe'), T('Remote access')),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Play this server from another computer')),
+      h('div', { class: 'help' }, T("The OpenOrbit client plays this server's saves from another computer through a single port: put an HTTPS reverse proxy (SWAG, Caddy, nginx) in front of it. The server then starts in multi-session mode; changes apply at the next PLAY."))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.remote_access, onchange: e => saveCfg({ remote_access: e.target.checked }) }), h('span')))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Server name')), h('div', { class: 'help' }, T('Shown in the OpenOrbit client.'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input', style: { width: '180px' }, value: cfg.remote_name, onchange: e => saveCfg({ remote_name: e.target.value }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Port'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input mono', type: 'number', min: 1024, max: 65535, style: { width: '110px' }, value: cfg.remote_port, onchange: e => saveCfg({ remote_port: +e.target.value }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Password')), h('div', { class: 'help' }, T('Leave empty if there is no password'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input', type: 'password', style: { width: '180px' }, value: cfg.remote_password, onchange: e => saveCfg({ remote_password: e.target.value }) }))),
+    // fork (user request 2026-12-20): Discord sign-in (remote_accounts.py); the Manage page links the saves to the accounts
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Public address')), h('div', { class: 'help' }, T('The address players type in the OpenOrbit client, with https:// (for example https://example.duckdns.org). Discord sends them back there after they sign in.'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input mono', style: { width: '260px' }, placeholder: 'https://', value: cfg.remote_url, onchange: e => saveCfg({ remote_url: e.target.value.trim() }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Saves a player may create')),
+      h('div', { class: 'help' }, T('With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input num', type: 'number', min: 0, max: 20, style: { width: '90px' }, value: cfg.remote_save_limit,
+        onchange: e => saveCfg({ remote_save_limit: Math.max(0, Math.min(20, +e.target.value || 0)) }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Discord sign-in')),
+      h('div', { class: 'help' }, T('Players sign in with Discord and only see the saves linked to them (Manage page). Create an application at discord.com/developers (OAuth2), add this redirect: {0}, and paste its client ID and secret here. Nothing about the players is stored but the Discord ID linked to a save.',
+        cfg.remote_url ? cfg.remote_url.replace(/\/+$/, '') + '/auth/discord/callback' : T('(fill in the public address first)')))),
+      h('div', { class: 'ctl stack', style: { gap: '6px' } },
+        h('input', { class: 'input mono', style: { width: '260px' }, placeholder: T('Client ID'), value: cfg.remote_discord_id, onchange: e => saveCfg({ remote_discord_id: e.target.value.trim() }) }),
+        h('input', { class: 'input mono', type: 'password', style: { width: '260px' }, placeholder: T('Client secret'), value: cfg.remote_discord_secret, onchange: e => saveCfg({ remote_discord_secret: e.target.value.trim() }) }))));
+  if (SERVER) return $('#content').replaceChildren(h('div', { class: 'stack' }, remoteCfg));     // a dedicated server: no game client here
   $('#content').replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid g2' }, folderCard, dispCard),
-    r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, warn));
+    r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, remoteCfg, warn));
   S.sig = S.sig || {}; S.proto = null; S.protoClient = c;
   if (dlWrap) S.timers.push(dlWatch(dlWrap, r.download, () => { toast(T('The game was downloaded and installed.'), 'ok'); renderClient(); }, { haveClient: c.valid }));
   if (yWrap) S.timers.push(patchWatch(yWrap, r.patch));
@@ -1799,12 +1903,16 @@ async function renderServer() {
   const saveCfg = vals => act(() => api('/api/panel_settings', { values: vals }), T('Saved.')).then(() => renderServer());
   const seg = (key, opts) => h('div', { class: 'seg' }, opts.map(([k, t]) => h('button', { class: cfg[key] === k ? 'on info' : '', onclick: () => saveCfg({ [key]: k }) }, t)));
   const behav = h('div', { class: 'card compact' }, h('h2', null, icon('sliders'), T('Behavior')),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the client closes')), h('div', { class: 'help' }, T('What should happen to the servers the panel started when you quit the game?'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the client closes')), h('div', { class: 'help' }, T('What should happen to the servers the panel started when you quit the game?'))),
       h('div', { class: 'ctl' }, seg('when_client_closes', [['close', T('Stop the servers')], ['on', T('Keep running')]]))),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the panel window closes')), h('div', { class: 'help' }, T('If a game is running it waits, then the panel and servers close; or everything closes right away.'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the panel window closes')), h('div', { class: 'help' }, T('If a game is running it waits, then the panel and servers close; or everything closes right away.'))),
       h('div', { class: 'ctl' }, seg('when_window_closes', [['wait', T('Close when the game ends')], ['close', T('Close right away')]]))),
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Rotate logs')), h('div', { class: 'help' }, T("Logs over 5 MB are kept as .1, .2, .3 at startup."))),
-      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.rotate_logs, onchange: e => saveCfg({ rotate_logs: e.target.checked }) }), h('span')))));
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.rotate_logs, onchange: e => saveCfg({ rotate_logs: e.target.checked }) }), h('span')))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Log in automatically')), h('div', { class: 'help' }, T('The client presses START by itself when it opens, for every save.'))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!cfg.auto_login, onchange: e => saveCfg({ auto_login: e.target.checked }) }), h('span')))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Open the client again after a crash')), h('div', { class: 'help' }, T('The 32-bit client can run out of memory after long sessions; it opens again by itself and the servers keep running.'))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.relaunch_after_crash !== false, onchange: e => saveCfg({ relaunch_after_crash: e.target.checked }) }), h('span')))));
   const ports = h('div', { class: 'card' }, h('h2', null, icon('link'), T('Ports')),
     h('p', { class: 'desc' }, T("If the server won't start, another process (a server left over from a previous session or another program) may be holding the ports.")),
     h('div', { id: 'port-list' }), h('div', { class: 'row' }, btn(T('Check ports'), () => checkPorts(), 'sm', 'search')));
@@ -1816,7 +1924,7 @@ async function renderServer() {
           [200, 400, 1000, 3000].map(n => h('option', { value: n, selected: logState.row === n }, T('{0} lines', n)))),
         h('label', { class: 'row small muted' }, h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: logState.auto, onchange: e => { logState.auto = e.target.checked; } }), h('span')), T('Live')),
         btn('', () => loadLog(), 'ghost sm icon', 'refresh', { title: T('Refresh') }),
-        btn(T('Folder'), () => act(() => api('/api/open_folder', { what: 'logs' })), 'ghost sm', 'folder'),
+        btn(T('Folder'), () => act(() => api('/api/open_folder', { what: 'logs', name: logState.name })), 'ghost sm', 'folder'),
         btn(T('Clear'), async () => { if (await confirmBox(T('Clear the log?'), T('{0} will be emptied.', logState.name), { ok: T('Clear'), danger: true })) act(() => api('/api/log/clear', { name: logState.name }), T('Cleared.')).then(loadLog); }, 'ghost sm', 'trash'))),
     h('div', { class: 'log-tabs', id: 'log-tabs', style: { margin: '10px 0' } }), h('div', { class: 'log-view', id: 'log-view' }));
   $('#content').replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid g3', id: 'srv-cards' }), h('div', { class: 'grid g2' }, behav, ports), logs));
@@ -1839,7 +1947,7 @@ function renderServerCards() {
     ports ? h('div', { class: 'ports' }, Object.entries(ports).map(([p, on]) => badge(on ? T('{0} listening', p) : T('{0} closed', p), on ? 'ok' : ''))) : h('div', { style: { height: '12px' } }),
     extra, h('div', { class: 'actions' }, actions));
   const w = s.servers.web, o = s.servers.game, srvOn = w.state === 'on' || o.state === 'on';
-  box.replaceChildren(
+  box.replaceChildren(...[
     card(T('Web server'), 'link', w, w.ports, h('div', { class: 'small muted' }, T("The client's web login, map list and language selection.")), [btn(T('Log'), () => showLog('http.log'), 'sm'), btn(T('Console'), () => showLog('web_console.log'), 'ghost sm')]),
     card(T('Game server'), 'server', o, o.ports, h('div', { class: 'small muted' }, s.record ? T('Save: {0}', s.record) + (s.control_channel ? ' · ' + T('control channel open (8099)') : '') : T('Game world, saving, chat (7771).')),
       [srvOn ? btn(T('Stop'), () => act(() => api('/api/server/stop', {}), T('Stopped.')), 'danger sm', 'stop', { disabled: cl || busy, title: cl ? T('Close the game first') : '' })
@@ -1847,10 +1955,10 @@ function renderServerCards() {
       // icon only: so the four buttons fit the card width and "Console" does not drop to the bottom on its own
       btn(null, () => act(() => api('/api/server/restart', {}), T('Restarted.')), 'sm icon', 'refresh', { disabled: busy || !srvOn, title: T('Restart') + ' — ' + T('If the game is running, the client must reconnect') }),
       btn(T('Log'), () => showLog('gs.log'), 'ghost sm'), btn(T('Console'), () => showLog('game_console.log'), 'ghost sm')]),
-    card(T('Client'), 'monitor', s.client, null, h('div', { class: 'small muted' }, s.client.last ? T('Last closed {0} · ran for {1}', s.client.last.time, fmtDur(s.client.last.duration_sec)) : T('The original Unity client.')),
+    SERVER ? null : card(T('Client'), 'monitor', s.client, null, h('div', { class: 'small muted' }, s.client.last ? T('Last closed {0} · ran for {1}', s.client.last.time, fmtDur(s.client.last.duration_sec)) : T('The original Unity client.')),
       [cl ? btn(T('Close'), async () => { if (await confirmBox(T('Close the client?'), T('The game window will be closed.'), { ok: T('Close'), danger: true })) act(() => api('/api/client/close', {})); }, 'danger sm', 'power')
         : btn(T('Play'), () => { go('play'); act(() => api('/api/play', {})); }, 'orange sm', 'play', { disabled: busy }),
-      btn(T('Log'), () => showLog('client.log'), 'ghost sm')]));
+      btn(T('Log'), () => showLog('client.log'), 'ghost sm')])].filter(Boolean));
 }
 
 async function checkPorts() {
@@ -1888,7 +1996,7 @@ async function loadLog(quiet) {
 
 // ================================================================== PANEL
 // ---- updates (updater.py, /api/update): the latest version on GitHub, automatic installation
-const UPD_TEXT = { up_to_date: N('The panel is up to date.'), var: N('A new version is available.'), downloading: N('Downloading the new version…'), installing: N('Installing the new version…'),
+const UPD_TEXT = { up_to_date: N('The panel is up to date.'), exists: N('A new version is available.'), downloading: N('Downloading the new version…'), installing: N('Installing the new version…'),
   installed: N('New version installed: if the game and servers are closed, the panel restarts now.'), unknown: N('Not checked yet.'),
   local_changes: N("There is a new version on GitHub, but this copy has local changes: get the update with git."),
   local_ahead: N("This copy has commits that are not on GitHub yet: nothing to install.") };
@@ -2107,7 +2215,7 @@ async function chooseLang(code) {
 }
 function currentPreset(r) {
   const v = (vals, k) => vals[k] ?? r.default[k];
-  return Object.keys(r.ready).find(key => r.schema.every(s => v(r.values, s.key) === v(r.ready[key].values, s.key))) || null;
+  return Object.keys(r.ready).find(key => r.schema.every(s => sameSetting(v(r.values, s.key), v(r.ready[key].values, s.key)))) || null;
 }
 const pick = (el, cls = 'on') => { el.parentNode.querySelectorAll(':scope > *').forEach(x => x.classList.remove(cls)); el.classList.add(cls); };
 
@@ -2415,7 +2523,7 @@ const GAME_PAGES = [['shop', N('Shop'), 'shop_normal', 'cart'], ['hangar', N('Ha
 function gameHeader(v, page, ...extras) {
   const currency = (name, n) => h('span', { class: 'pill shop-currency' }, art('source_' + name, 'shop-resource'), h('b', null, fmtN(n)));
   return h('div', { class: 'card game-top' },
-    h('div', { class: 'game-tabs' }, GAME_PAGES.map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
+    h('div', { class: 'game-tabs' }, GAME_PAGES.filter(([id]) => !REMOTE || PAGES.some(p => p.id === id && remotePage(p))).map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
       onclick: () => id !== page && go(id) }, GI.index?.sprite[sp] ? sprite(sp, 22) : icon(iconEl), h('span', null, T(name))))),
     h('div', { class: 'row wrap', style: { gap: '8px', justifyContent: 'flex-end' } }, currency('credits', v.credits), currency('uridium', v.uridium),
       h('span', { class: 'pill ' + (v.in_station ? 'game-safe' : 'game-space'), title: v.in_station ? T('Equipment can be changed.') : T('Equipment can only be changed in a safe zone.') },
@@ -2575,7 +2683,7 @@ async function renderHangar() {
         : T('Equipment can only be changed at a station (a little after combat).')) : null,
       h('div', { class: 'row between wrap', style: { gap: '10px' } },
         h('div', { class: 'row', style: { gap: '12px' } }, iconName(ship.design || ship.lootId, 64), h('div', null, h('h2', { style: { margin: 0 } }, itemName(ship.lootId)),
-          ship.active ? h('span', { class: 'lbl' }, T('Active ship')) : null)),
+          ship.active ? h('span', { class: 'lbl' }, T('Active ship')) : null), REMOTE ? null : ship3dButton(ship.design || ship.lootId, itemName(ship.lootId))),
         h('div', { class: 'seg' }, Object.keys(v.configs).map(c => h('button', { class: c === HG.config ? 'on info' : '', onclick: () => { HG.config = c; renderHangar(); } },
           T('Config {0}', c), ship.active && c === v.active_config ? ' •' : '')))),
       tools, appearance,
@@ -2979,14 +3087,31 @@ async function auctionEventTick() {
   } catch (e) { /* not in the game */ } finally { auctionEventTick.busy = false; }
 }
 
-const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSaves(), settings: renderSettings, events: () => renderEvents(), client: () => renderClient(),
+const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSaves(), manage: () => renderManage(), settings: renderSettings, events: () => renderEvents(), client: () => renderClient(),
   calendar: enterCalendar, server: renderServer, panel: renderPanel, world: () => renderWorld(), bots: () => renderBots(), shop: renderShop, hangar: renderHangar, skylab: renderSkylab, auction: renderAuction };
 
 // ------------------------------------------------------------------ startup
 async function boot() {
+  if (REMOTE) {                                           // the OpenOrbit client's in-game menus (buildNav): its language, no panel polling
+    try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* the built-in list */ }
+    try { REMOTE_PILOT = !!(await api('/api/remote')).pilot; } catch (e) { /* the four menus only */ }
+    await setLang(new URLSearchParams(location.search).get('lang') || guessLang());
+    document.body.classList.add('remote-menus');
+    if (new URLSearchParams(location.search).get('embed')) {     // inside the OpenOrbit client's page: its own sidebar, its page changes
+      document.body.classList.add('embedded');
+      window.addEventListener('message', e => { if (e.data && e.data.go && e.source === window.parent) go(e.data.go); });
+    }
+    applyStatic();
+    $('#brand-sub').textContent = T('In-game');
+    buildNav();
+    loadGameImages();
+    go(location.hash.slice(1) || 'shop', false);
+    return;
+  }
   let cfg = null;
   try { cfg = await api('/api/panel_settings'); } catch (e) { /* panel closed: poll reports */ }
   S.panelCfg = cfg;
+  if (cfg && cfg.server_only) serverMode();
   try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* old list: Turkish, English */ }
   await setLang((cfg && cfg.lang) || guessLang());
   applyStatic();
@@ -2994,6 +3119,6 @@ async function boot() {
   loadGameImages();                                       // the game's images: icons of the in-game menus
   go(location.hash.slice(1) || 'play', false);
   poll();
-  if (cfg && (!cfg.lang || !cfg.setup_done)) openWizard(cfg.lang ? 1 : 0);
+  if (cfg && !SERVER && (!cfg.lang || !cfg.setup_done)) openWizard(cfg.lang ? 1 : 0);
 }
 document.addEventListener('DOMContentLoaded', boot);      // after the later scripts (world_editor.js) have loaded

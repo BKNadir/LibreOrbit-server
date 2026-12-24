@@ -163,6 +163,8 @@ body.se-busy .se-main { opacity: .75; transition: opacity .2s .15s; pointer-even
 .se-range { width: 100%; accent-color: var(--accent); cursor: pointer; }
 .se-range.fuel::-webkit-slider-runnable-track { background: linear-gradient(90deg, #ea7418, var(--amber) var(--p, 50%), rgba(110, 160, 220, .18) var(--p, 50%)); }
 .se-range.fuel::-webkit-slider-thumb { border-color: var(--amber); box-shadow: 0 0 10px rgba(255, 185, 77, .6); }
+.se-range.fuel::-moz-range-track { background: linear-gradient(90deg, #ea7418, var(--amber) var(--p, 50%), rgba(110, 160, 220, .18) var(--p, 50%)); }
+.se-range.fuel::-moz-range-thumb { border-color: var(--amber); box-shadow: 0 0 10px rgba(255, 185, 77, .6); }
 .se-lv-edit { display: flex; align-items: center; gap: 18px; }
 .se-lv-large { display: flex; align-items: center; gap: 8px; }
 .se-lv-large > div { display: grid; justify-items: center; min-width: 58px; }
