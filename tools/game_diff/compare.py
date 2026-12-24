@@ -22,6 +22,9 @@ MONEY = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--m
 LOOT = [(l, int(n)) for a in sys.argv[6:] if a.startswith('--loot=') for l, n in [a.split('=', 1)[1].rsplit(':', 1)]]
 # `--bank=N`: accumulated uridium in the test profile (so the Uridium Bank claim can be compared)
 HULL = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--hull=')), None)      # `--hull=N`: a damaged ship, N HP and N shield
+# `--fit=slot:loot` (repeatable): fitted on the ship (extra, rocket, laser …); `--ammo=loot:n`: ammunition in the save
+FIT = [a.split('=', 1)[1].split(':', 1) for a in sys.argv[6:] if a.startswith('--fit=')]
+AMMO = [a.split('=', 1)[1].rsplit(':', 1) for a in sys.argv[6:] if a.startswith('--ammo=')]
 BANK = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--bank=')), None)
 # `--item=<lootId>` (repeatable): an item put in the test profile with the next id (`@item0`, `@item1` ... in the steps)
 ITEMS = [a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--item=')]
@@ -230,13 +233,23 @@ def main():
     if '@ship' in STEPS:
         STEPS = STEPS.replace('@ship', next(iter(profile['ships'])))
     if ORES is not None:
-        profile['ores'] = [{'oreType': {'typeValue': t}, 'count': ORES} for t in range(6)]
+        profile['ores'] = [{'oreType': {'typeValue': t}, 'count': ORES} for t in (0, 1, 2, 3, 4, 5, 8)]
     if MONEY is not None:
         profile['pilot']['credits'] = profile['pilot']['uridium'] = MONEY
     for loot, n in LOOT:
         profile.setdefault('other_items', {})[loot] = n
     if HULL is not None:
         profile['ship']['hitPoints'] = profile['ship']['shield'] = HULL
+    for slot, loot in FIT:
+        next_id = profile['next_id']
+        profile['items'][str(next_id)] = loot
+        ship = profile['ships'][str(profile['active_ship'])]
+        ship['configs'][str(ship.get('active_config') or '1')].setdefault(slot, []).append(next_id)
+        profile['next_id'] = next_id + 1
+    for loot, n in AMMO:
+        profile.setdefault('ammunition', {})[loot] = int(n)
+        if loot.startswith('ammunition_rocketlauncher_'):
+            profile['selected']['launcher'] = loot
     if BANK is not None:
         profile['bank'] = BANK
     if AJP:
@@ -312,9 +325,9 @@ def main():
             m['upgrade'] = time.time() + float(sec)
     if MAP is not None:
         npc = json.load(open(os.path.join(LO_ROOT, 'data', 'npc.json'), encoding='utf8'))
-        size = npc['maps'].get(str(MAP), {}).get('size') or npc['map_size'].get(str(MAP)) or [21000, 13100]
+        size = npc['maps'].get(str(MAP), {}).get('size') or npc['map_size']
         profile['position'] = {'mapId': MAP, 'x': size[0] // 2, 'y': size[1] // 2}
-    if MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
+    if FIT or AMMO or HULL is not None or MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
         with open(profile_path, 'w', encoding='utf8') as fh:
             json.dump(profile, fh)
     (py, pyl), (rs, rsl) = both(base)

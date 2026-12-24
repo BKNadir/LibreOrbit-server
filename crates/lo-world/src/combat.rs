@@ -28,6 +28,12 @@ pub struct Blow {
     /// The share the shield absorbs falls by this much (`shield_penetration`).
     pub pierce: f64,
     pub ammo: String,
+    /// The shield does not count (SP-100X).
+    pub hull_only: bool,
+    /// An explosion's exact shares of the shield and the hull.
+    pub split: Option<(i64, i64)>,
+    /// The share of the drained shield that does not go to the shooter.
+    pub lost: f64,
 }
 
 /// A target as the shooter's rules need it.
@@ -148,6 +154,65 @@ impl MapState {
         (drained + dealt, drained)
     }
 
+    /// One living alien of the map.
+    pub fn alien(&self, id: EntityId) -> Option<&crate::alien::AlienEntity> {
+        self.aliens.get(&id)
+    }
+
+    /// `mine_npc` for each alien within the radius.
+    pub fn bomb(&mut self, player: PlayerId, radius: f64, shield: f64, hp: f64, now: f64) {
+        const MINE: i32 = 2;
+        let Some(at) = self.pos_of(player, now) else {
+            return;
+        };
+        let near: Vec<(EntityId, i64, i64)> = self
+            .aliens
+            .values()
+            .filter(|a| a.hp > 0 && a.pos(now).distance(at) <= radius)
+            .map(|a| {
+                let max = |k: &str| a.kind.data.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let sh = (max("shield") * shield).min(a.shield as f64);
+                (a.id, sh as i64, (max("hp") * hp) as i64)
+            })
+            .collect();
+        for (id, sh, hull) in near {
+            let blow = Blow {
+                damage: sh + hull,
+                attack_type: MINE,
+                split: Some((sh, hull)),
+                ..Default::default()
+            };
+            self.strike(player, id, &blow, now);
+        }
+    }
+
+    pub fn emp(&mut self, player: PlayerId, sec: f64, now: f64) -> usize {
+        let mut n = 0;
+        for a in self.aliens.values_mut() {
+            if a.engaged == Some(player) {
+                a.engaged = None;
+                a.next_shot = a.next_shot.max(now + sec);
+                a.blocked = a.blocked.max(now + sec);
+                n += 1;
+            }
+        }
+        if let Some(id) = self.ship_id_of(player)
+            && let Some(s) = self.ships.get_mut(&id)
+        {
+            s.effects.remove(Some("slow"), None);
+            s.effects.remove(Some("speed_limit"), None);
+        }
+        n
+    }
+
+    pub fn provoke(&mut self, player: PlayerId, alien: EntityId) {
+        if let Some(a) = self.aliens.get_mut(&alien)
+            && a.engaged.is_none()
+        {
+            a.engaged = Some(player);
+        }
+    }
+
     /// The shield-only part of a shot (SAB-50, CBO-100): it never touches the hull.
     fn drain_shield(&mut self, player: PlayerId, target: EntityId, blow: &Blow, now: f64) -> i64 {
         if blow.shield <= 0 {
@@ -265,6 +330,8 @@ impl MapState {
                 .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0));
         let damage = if guarded {
             0
+        } else if let Some((shield, hull)) = blow.split {
+            shield + hull
         } else {
             ((weapon.damage.max(0) as f64) * (1.0 - weak).max(0.0)) as i64
         };
@@ -276,8 +343,10 @@ impl MapState {
                 (a.kind.shield_absorb - blow.pierce).clamp(0.0, 1.0),
             )
         };
-        let to_shield = if self.aliens[&target].kind.managed {
+        let to_shield = if self.aliens[&target].kind.managed || blow.hull_only || damage == 0 {
             0
+        } else if let Some((shield, _)) = blow.split {
+            shield.min(target_shield)
         } else {
             (((damage as f64) * absorb).round() as i64).min(target_shield)
         };

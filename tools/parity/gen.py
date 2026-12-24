@@ -404,7 +404,7 @@ PARTIAL_MODULES = {
     'booster.py': 'partie profil',
     'technology.py': 'partie profil',
     'ship_ability.py': 'partie profil',
-    'combat_items.py': 'partie profil',
+    'combat_items.py': "partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; restent mines, feux d'artifice, sprays, CPU de saut et d'aliens",
     'game_data.py': 'chargement des JSON et des patches du monde par `lo_core::GameData`',
     'refraction_zone.py': "requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire",
     'auction.py': "listes, offres, achat immédiat, drapeau de courrier, rivaux virtuels, règlement de fin de période (gagné, perdu, déjà possédé, lot retiré), remboursement d'offre dépassée, courrier de confirmation, auto-enchères et alarmes (fixture `auction_settle`) ; reste `refresh` (rechargement par l'éditeur de monde) et les offres des autres joueurs (serveur mono-joueur)",

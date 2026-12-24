@@ -303,6 +303,13 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     }
                 }
                 Some(MapCmd::Pvp { target }) => state.shot_at(target),
+                Some(MapCmd::Bomb { player, radius, shield, hp }) => {
+                    state.bomb(player, radius, shield, hp, clock.now());
+                }
+                Some(MapCmd::Emp { player, sec, reply }) => {
+                    let _ = reply.send(state.emp(player, sec, clock.now()));
+                }
+                Some(MapCmd::Provoke { player, alien }) => state.provoke(player, alien),
                 Some(MapCmd::Aim { player, target, reply }) => {
                     let _ = reply.send(state.aim(player, target, clock.now()));
                 }

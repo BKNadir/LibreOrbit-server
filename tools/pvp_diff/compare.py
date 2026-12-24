@@ -14,9 +14,11 @@ spec.loader.exec_module(F)
 
 # name: (map, x, y, attacker's company, victim's company, victim's hull, what the attacker does)
 LASER = 'attack_laser:{id},wait:9'
+# own company: 1100 hull, so that a rocket (850-1000) always leaves more than one laser hit
 CASES = {
     'enemy destroyed': (16, 10000, 9000, 1, 2, 300, LASER),
-    'own company': (16, 10000, 9000, 1, 1, 1000, 'attack_rocket_req:{id},' + LASER),
+    'own company': (16, 10000, 9000, 1, 1, 1100, 'attack_rocket_req:{id},' + LASER),
+    'laser rate': (16, 10000, 9000, 1, 2, 9000, LASER),
     'own start map': (1, 10000, 9000, 1, 1, 300, 'attack_laser:{id},wait:3'),
     'safe zone': (5, None, None, 1, 2, 300, 'attack_laser:{id},wait:2,attack_rocket_req:{id},wait:2'),
     'rocket': (16, 10000, 9000, 1, 2, 4000, 'attack_rocket_req:{id},wait:1,attack_rocket_req:{id},wait:1,attack_rocket_req:{id},wait:1'),
@@ -77,6 +79,9 @@ def play(kind, name, base, guest):
                     or m['name'] == 'KillScreenPostCommand')]
             out[who] = [shape(m, ids) for m in seen]
             out[who + ' damage'] = [m['fields']['damage'] for m in seen if m['name'] == 'AttackHitCommand' and m['fields'].get('victimId') == uid]
+        me = main['pilot']['userId']
+        runs = [m for m in read(b) if m['name'] == 'AttackLaserRunCommand' and m['fields'].get('attackerId') == me]
+        out['salvos'] = len(runs)
         log = open(os.path.join(r.logs, 'gs.log'), encoding='utf8').read()
         out['log'] = [l[9:] for l in log.splitlines() if re.search(r'panic|Traceback|error', l)]
         return out
@@ -131,6 +136,7 @@ def main():
             if '--verbose' in sys.argv:
                 print('\n'.join('   %s: %s' % (who, t[:200]) for t in cb if t in ca))
             print('   %s hits: python %s, rust %s' % (who, a[who + ' damage'], b[who + ' damage']))
+        print('   salvos: python %d, rust %d' % (a['salvos'], b['salvos']))
         for k, x in (('python', a), ('rust', b)):
             if x['log']:
                 print('   %s log: %s' % (k, x['log'][:3]))

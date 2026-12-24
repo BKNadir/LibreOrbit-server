@@ -345,6 +345,9 @@ fn main() {
                 }
             }
             "hunt" => {
+                // hunt:<seconds>[:<item>+<item>]: the shortcut items are pressed in turn, one a second, near the alien.
+                let items: Vec<&str> = parts.get(2).map_or(vec![], |s| s.split('+').collect());
+                let (mut pressed, mut next_item) = (0usize, Instant::now());
                 // hunt:<seconds>: keep an alien in view, step towards it and fire every tick. The server is
                 // realigned on the estimated position (MoveRequest.positionX), so the estimate cannot drift.
                 let secs: f64 = parts.get(1).and_then(|v| v.parse().ok()).unwrap_or(30.0);
@@ -420,6 +423,16 @@ fn main() {
                                 .with("targetX", x)
                                 .with("targetY", y),
                         );
+                        if d < 400.0 && !items.is_empty() && Instant::now() >= next_item {
+                            next_item = Instant::now() + Duration::from_secs(1);
+                            p.send(
+                                Struct::new("MenuActionRequest")
+                                    .with("menuItemId", items[pressed % items.len()])
+                                    .with("actionType", 1)
+                                    .with("sourceType", 0),
+                            );
+                            pressed += 1;
+                        }
                     } else {
                         // No alien in view: move to the next grid point (standard maps are 21000 x 13100).
                         let (tx, ty) = (1500 + (sweep % 9) * 2200, 1500 + ((sweep / 9) % 6) * 2200);

@@ -53,7 +53,7 @@ impl Session {
         msgs
     }
 
-    fn ore_pack(&mut self, p: &mut Profile, types: &[i64]) -> Msg {
+    pub(crate) fn ore_pack(&mut self, p: &mut Profile, types: &[i64]) -> Msg {
         let game = self.game.clone();
         game.shop
             .ore_pack(&game.items, &game.ship_modules, p, &mut self.rng, types)

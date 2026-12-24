@@ -261,6 +261,10 @@ impl Session {
         self.tell_map(0.0, gain);
     }
 
+    pub(crate) fn in_peace(&self) -> bool {
+        self.hull.stance.as_ref().is_some_and(|s| s.peace.is_some())
+    }
+
     /// `near_zone`, on this pilot's map.
     pub(crate) fn in_zone(&self, x: f64, y: f64, margin: f64) -> bool {
         let zones = self.hull.stance.as_ref().map(|s| &s.zones);

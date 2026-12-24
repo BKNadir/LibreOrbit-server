@@ -507,6 +507,24 @@ pub enum MapCmd {
         id: EntityId,
     },
     /// A timed status effect on a player's ship or an alien (`status_effects.Effects.add`).
+    /// Smart Bomb: a share of the shield and of the hull of every alien around the ship (`combat_items.blast`).
+    Bomb {
+        player: PlayerId,
+        radius: f64,
+        shield: f64,
+        hp: f64,
+    },
+    /// The aliens after this ship lose it for `sec` -> how many (`combat_items.emp`).
+    Emp {
+        player: PlayerId,
+        sec: f64,
+        reply: tokio::sync::oneshot::Sender<usize>,
+    },
+    /// An alien hit by an effect turns on the pilot.
+    Provoke {
+        player: PlayerId,
+        alien: EntityId,
+    },
     /// A pilot is shot at: his session hears of it.
     Pvp {
         target: EntityId,

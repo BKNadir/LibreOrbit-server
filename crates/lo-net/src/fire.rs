@@ -12,6 +12,10 @@ pub(crate) enum Later {
     Volley { target: i64, ammo: String },
     /// An ore's beam ends (its hash).
     Harvest(String),
+    /// A special rocket reaches its target.
+    Special { target: i64, rocket: String },
+    /// Messages for later (the end of a look).
+    Say(Vec<Msg>),
     /// A rocket reaches its target.
     Impact {
         target: i64,
@@ -54,7 +58,7 @@ impl Session {
         self.jump.is_none() && hp.unwrap_or(1.0) > 0.0
     }
 
-    async fn aim_at(&self, target: i64) -> Option<lo_world::Aim> {
+    pub(crate) async fn aim_at(&self, target: i64) -> Option<lo_world::Aim> {
         let player = self.map.as_ref()?.player;
         let target = lo_core::EntityId(target.max(0) as u64);
         self.map_ask(|reply| lo_world::MapCmd::Aim {
@@ -66,7 +70,7 @@ impl Session {
         .flatten()
     }
 
-    fn reply(&self, msgs: Vec<Msg>) {
+    pub(crate) fn reply(&self, msgs: Vec<Msg>) {
         if !msgs.is_empty() {
             let _ = self.write(self.game.encode_msgs(msgs));
         }
@@ -92,7 +96,7 @@ impl Session {
     }
 
     /// `ammo_msgs`: the ammo's counters in the shortcut bar and the inventory.
-    fn ammo_msgs(&self, p: &mut Profile, ammo: &str, now: f64) -> Vec<Msg> {
+    pub(crate) fn ammo_msgs(&self, p: &mut Profile, ammo: &str, now: f64) -> Vec<Msg> {
         let mut msgs = self.menu_items(p, &[ammo], now);
         msgs.push(shot::count_msg(p, ammo));
         msgs
@@ -193,6 +197,8 @@ impl Session {
                     }
                 }
                 Later::Harvest(hash) => self.harvest_end(&hash).await,
+                Later::Special { target, rocket } => self.special_hit(target, &rocket, now).await,
+                Later::Say(msgs) => self.reply(msgs),
                 Later::Volley { target, ammo } => {
                     if self.attacking() == Some(target) && self.can_fire() {
                         let uid = self.uid();
@@ -231,7 +237,7 @@ impl Session {
     }
 
     /// Runs `f` with the game data and the ship's current bonuses.
-    fn with_ctx<T>(
+    pub(crate) fn with_ctx<T>(
         &mut self,
         now: f64,
         f: impl FnOnce(&mut Session, &shot::Ctx, &mut Profile) -> T,
@@ -363,6 +369,7 @@ impl Session {
                     strike: d.crit,
                     pierce: pierce.unwrap_or(0.0),
                     ammo: ammo.clone(),
+                    ..Default::default()
                 });
             } else {
                 msgs.push(shot::missed_msg(target, 1));
@@ -413,6 +420,9 @@ impl Session {
         if auto && now >= self.fire.gun.rocket_ready {
             let _ = self.rocket(target).await;
         }
+        if !pilot {
+            self.auto_launcher(target, now).await;
+        }
     }
 
     /// Starts a cooldown group's countdown; its end is sent when no newer shot restarted it.
@@ -423,7 +433,7 @@ impl Session {
     }
 
     /// The pilot is fighting (`attacked`, `last_combat`): `reload` is when the weapon could fire again.
-    fn fighting(&mut self, now: f64, reload: f64) {
+    pub(crate) fn fighting(&mut self, now: f64, reload: f64) {
         *self.combat_at.lock().unwrap_or_else(|e| e.into_inner()) = now;
         let window = self.game.items.e["out_of_combat_sec"]
             .as_f64()
@@ -466,11 +476,18 @@ impl Session {
     }
 
     /// The map applies a hit; the damage counts for the quests and the leeches give their share back.
-    async fn strike(&mut self, target: i64, blow: lo_world::Blow, npc: Option<&Value>, now: f64) {
+    pub(crate) async fn strike(
+        &mut self,
+        target: i64,
+        blow: lo_world::Blow,
+        npc: Option<&Value>,
+        now: f64,
+    ) {
         let Some(player) = self.map.as_ref().map(|l| l.player) else {
             return;
         };
         let (laser, ammo, normal) = (blow.attack_type == 1, blow.ammo.clone(), blow.damage);
+        let kept = 1.0 - blow.lost;
         let answer = self
             .map_ask(|reply| lo_world::MapCmd::Strike {
                 player,
@@ -504,7 +521,7 @@ impl Session {
             };
             if drained > 0 {
                 let (sh, max) = (ship(&p, "shield"), ship(&p, "shieldMax"));
-                let new = (sh + drained).min(max.max(sh));
+                let new = (sh + (drained as f64 * kept) as i64).min(max.max(sh));
                 p.d["ship"]["shield"] = json!(new);
                 p.mark_dirty();
                 msgs.push((
@@ -582,7 +599,16 @@ impl Session {
             self.reply(vec![lo_game::shop::Shop::screen(text)]);
             return Ok(());
         }
-        if !row.is_object() || (special && row["damage"].as_f64().is_none()) {
+        if !row.is_object() {
+            return Ok(());
+        }
+        if special {
+            let range = shot::rocket_range(&game.settings, &game.world_data.cfg, &selected);
+            if aim.distance > range {
+                self.reply(vec![shot::range_msg(target, range, shot::RANGE_ROCKET)]);
+            } else {
+                self.special_rocket(&selected, target, now).await;
+            }
             return Ok(());
         }
         if now < self.fire.gun.rocket_ready - shot::ROCKET_ALLOWANCE {

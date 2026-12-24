@@ -4,6 +4,7 @@
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
 mod fire;
+mod gear;
 mod hits;
 mod hull;
 mod multiplayer;
@@ -1125,6 +1126,9 @@ struct Session {
     travel: Travel,
     /// The pilot's guns.
     fire: fire::Fire,
+    gear: gear::Gear,
+    /// The last state sent of the items whose counter depends on mines and Xenomit.
+    gear_shown: std::collections::HashMap<String, Value>,
     /// The clicked box the ship is flying to, and until when (`collect_wish`).
     wish: Option<(String, f64)>,
     /// The repair robot, the shield refill and the combat music.
@@ -1341,6 +1345,8 @@ impl Session {
             held: Vec::new(),
             travel: Travel::default(),
             fire: Default::default(),
+            gear: Default::default(),
+            gear_shown: Default::default(),
             wish: None,
             hull: Default::default(),
             hurt_at: Default::default(),
@@ -2037,6 +2043,7 @@ impl Session {
                     self.fire_tick(now).await;
                     self.hull_tick(now).await;
                     self.wish_tick(now).await;
+                    self.gear_tick(now);
                     let sums = self
                         .hits
                         .lock()
@@ -4025,7 +4032,7 @@ impl Session {
                         Some(_) | None => Ok(()),
                     };
                 }
-                if self.select_ammo(&mid, action_type).await? {
+                if self.select_ammo(&mid, action_type).await? || self.use_item(&mid).await {
                     return Ok(());
                 }
                 // SELECT (a single click in the item bar) has no answer; clicking again does not stop the repair
