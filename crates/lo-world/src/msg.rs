@@ -60,6 +60,15 @@ pub enum SessionMsg {
     AlienKilled {
         id: EntityId,
     },
+    /// The ship's status effects changed or one ended.
+    Effects(lo_core::status_effects::Effects),
+    /// An infection mine: the session's Serum CPU may cure it at once, else it sends the effect back.
+    Infected {
+        sec: f64,
+        source: String,
+    },
+    /// An EMP mine ends the cloaking.
+    Uncloak,
     /// Another pilot shot at this one, hit or not (`last_pvp`).
     Pvp,
     /// A player destroyed another player (`player_combat.on_kill`): the session pays the PvP reward or the
@@ -176,6 +185,10 @@ pub struct Defense {
     pub npc_hit: f64,
     /// Anti-AI Emergency Reserves: aliens cannot bring the hull below this.
     pub hp_floor: i64,
+    /// The hull a direct-damage mine counts from: the ship's own and Pilot Bio.
+    pub base_hp: i64,
+    /// Anti-Mine Transmitter.
+    pub mine_proof: bool,
 }
 
 impl Default for Defense {
@@ -196,6 +209,8 @@ impl Default for Defense {
             npc_damage: 1.0,
             npc_hit: 1.0,
             hp_floor: 0,
+            base_hp: 0,
+            mine_proof: false,
         }
     }
 }
@@ -519,6 +534,16 @@ pub enum MapCmd {
         player: PlayerId,
         sec: f64,
         reply: tokio::sync::oneshot::Sender<usize>,
+    },
+    /// The ship's speed after an effect: the ongoing flight goes on at the new one (`respeed_flight`).
+    Speed {
+        player: PlayerId,
+        speed: f64,
+    },
+    /// Lays a mine at the ship's place -> where, or the client's text key when it cannot be.
+    LayMine {
+        order: Box<crate::mines::MineOrder>,
+        reply: tokio::sync::oneshot::Sender<Result<Pos, &'static str>>,
     },
     /// An alien hit by an effect turns on the pilot.
     Provoke {

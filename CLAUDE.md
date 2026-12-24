@@ -31,7 +31,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * friend server and shared maps: `tools/friends_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (joining, polling, extra
     players, kick, then two players on one map; about 40 s, both servers side by side in private networks);
   * shots between pilots: `tools/pvp_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (enemy and own company destroyed, start map,
-    safe zone, rockets; what each client receives, about 75 s, `--only=<name>` for one; damage is random, so the number of hits varies);
+    safe zone, rockets, mines, fireworks, sprays; what each client receives, about 3 minutes, `--only=<name>[,<name>]` for some; run it
+    without other load, or the logins are late and the steps are lost; damage is random, so the number of hits varies);
   * the pilot's shots: `tools/shot_diff/compare.py <OpenOrbit>` (same seeded salvos: hull and shield damage, critical hits, beam color,
     range, the ammo taken when one runs out);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and

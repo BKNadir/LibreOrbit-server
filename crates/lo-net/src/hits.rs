@@ -1,4 +1,5 @@
-//! The damage numbers a client is shown: only its own ship's and its target's, one number a second (`world.hit_shown`, `merge_hits`).
+//! The damage numbers a client is shown: only its own ship's and its target's, one number a second (`world.hit_shown`, `merge_hits`), and the
+//! looks switched off before a ship goes (`drop_looks`).
 use crate::Msg;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -11,13 +12,63 @@ const OWN_MISS: i64 = 1;
 pub(crate) struct Hits {
     until: HashMap<i64, f64>,
     waiting: HashMap<i64, Value>,
+    /// The looks each ship has on in the client.
+    looks: HashMap<i64, Vec<Value>>,
 }
 
 fn int(f: &Value, k: &str) -> i64 {
     f[k].as_i64().unwrap_or(0)
 }
 
+const LOOK: &str = "VisualModifierCommand";
+
+fn same_look(a: &Value, b: &Value) -> bool {
+    let keys = ["userId", "modifier", "attribute", "additionalAttribute"];
+    keys.iter().all(|k| a[*k] == b[*k])
+}
+
 impl Hits {
+    /// Another map: the client has dropped every ship.
+    pub fn new_map(&mut self) {
+        self.looks.clear();
+    }
+
+    /// `drop_looks`: the client keeps a look still on when its ship is removed, and shows it on another ship later.
+    fn drop_looks(&mut self, msgs: Vec<Msg>) -> Vec<Msg> {
+        let mut out = Vec::new();
+        for (name, f) in msgs {
+            let id = int(&f, "userId");
+            let gone = match name.as_str() {
+                LOOK => {
+                    let on = self.looks.entry(id).or_default();
+                    on.retain(|v| !same_look(v, &f));
+                    if f["activated"] == true {
+                        on.push(f.clone());
+                    }
+                    Vec::new()
+                }
+                "ShipCreateCommand" => {
+                    let new = f["modifier"].as_array().into_iter().flatten();
+                    let new: Vec<Value> = new.filter(|v| v["activated"] == true).cloned().collect();
+                    let mut old = self.looks.insert(id, new.clone()).unwrap_or_default();
+                    old.retain(|v| !new.iter().any(|n| same_look(n, v)));
+                    old
+                }
+                "ShipRemoveCommand" => self.looks.remove(&id).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            for mut v in gone {
+                if let Some(v) = v.as_object_mut() {
+                    v.shift_remove("_");
+                }
+                v["activated"] = json!(false);
+                out.push((LOOK.to_string(), v));
+            }
+            out.push((name, f));
+        }
+        out
+    }
+
     /// The messages that go now; the hits within the window wait for `flush`.
     pub fn pass(
         &mut self,
@@ -29,7 +80,7 @@ impl Hits {
     ) -> Vec<Msg> {
         let shown = |id: i64| id == 0 || id == me || id == pet || target == Some(id);
         let mut out = Vec::new();
-        for (name, mut f) in msgs {
+        for (name, mut f) in self.drop_looks(msgs) {
             if name == "AttackMissedCommand" {
                 let id = int(&f, "targetUserId");
                 if !shown(id) {
@@ -110,6 +161,22 @@ mod tests {
         let last = h.pass(vec![hit(5, 35, 0)], 1, 0, Some(5), 1.6);
         assert_eq!(last, vec![hit(5, 40, 0)]);
         assert!(h.flush(9.0).is_empty());
+    }
+
+    #[test]
+    fn a_ship_goes_with_its_looks_off() {
+        let mut h = Hits::default();
+        let look = |on: bool| {
+            let f = json!({"userId": 5, "modifier": 57, "attribute": 0, "additionalAttribute": "900", "activated": on});
+            (LOOK.to_string(), f)
+        };
+        let gone = || ("ShipRemoveCommand".to_string(), json!({"userId": 5}));
+        h.pass(vec![look(true)], 1, 0, None, 0.0);
+        let out = h.pass(vec![gone()], 1, 0, None, 1.0);
+        assert_eq!(out, vec![look(false), gone()]);
+        assert_eq!(h.pass(vec![gone()], 1, 0, None, 2.0), vec![gone()]);
+        h.pass(vec![look(true), look(false)], 1, 0, None, 3.0);
+        assert_eq!(h.pass(vec![gone()], 1, 0, None, 4.0), vec![gone()]);
     }
 
     #[test]

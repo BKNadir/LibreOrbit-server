@@ -485,7 +485,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `chat.py` | 652 | lo-chat (`crates/lo-chat/tests/against_openorbit.rs`, fixture de `tools/chat_diff/gen_fixture.py` : poignée de main, InitConnector, enregistrements, authentification, message de salon, chuchotement ; salons privés, annonces et rapports couverts par les tests de socket) — le serveur est lancé par le serveur de jeu |
 | [~] | `chromin.py` | 123 | compteur de connexion, gain avec plafond (excédent -> crédits pendant l'événement), fin d'événement -> honneur, tick d'une seconde (`tools/game_diff` `--chromin-old`) ; boîtes lâchées par les aliens des portes à faire avec le monde |
 | [ ] | `clan.py` | 1599 | à porter |
-| [~] | `combat_items.py` | 1455 | partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; restent mines, feux d'artifice, sprays, CPU de saut et d'aliens |
+| [~] | `combat_items.py` | 1455 | partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; lo-net::mines + lo-world::mines : mines, appât, infection et Serum CPU, feux d'artifice, sprays ; restent CPU de saut et d'aliens |
 | [ ] | `community.py` | 111 | à porter |
 | [x] | `contacts.py` | 270 | lo-game::contacts (`tools/game_diff` contact_list/contact_request) — en solo ; le serveur d'amis reste à faire |
 | [ ] | `control.py` | 310 | à porter |

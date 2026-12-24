@@ -27,6 +27,10 @@ pub struct ShipEntity {
     pub loot: String,
     /// The player's timed effects (`world.hero_effects`).
     pub effects: lo_core::status_effects::Effects,
+    /// What the session knows of them.
+    pub(crate) effects_told: lo_core::status_effects::Effects,
+    /// Where the ship was going when an effect stopped it (`_effect_destination`).
+    pub(crate) resume: Option<Pos>,
     /// The on-the-spot repair's attack protection is on (`world.invuln_until`): its visual closes when it ends.
     pub protection_on: bool,
     pub defense: crate::msg::Defense,
@@ -197,6 +201,9 @@ pub struct MapState {
     next_entity: u64,
     /// The aliens' dropped mines (`combat_items.alien_mine`): hash, position, owner and arming/expiry times.
     dropped_mines: Vec<DroppedMine>,
+    /// The pilots' mines (`combat_items.mines`).
+    pub(crate) laid: Vec<crate::mines::LaidMine>,
+    pub(crate) next_lure: f64,
     mine_seq: u64,
     /// The singularity's golden vortex visual is on (`alien.singularity_visual`), and for whom.
     sing_visual: bool,
@@ -253,6 +260,8 @@ impl MapState {
             respawns: Vec::new(),
             next_entity: 1,
             dropped_mines: Vec::new(),
+            laid: Vec::new(),
+            next_lure: 0.0,
             mine_seq: 0,
             sing_visual: false,
             sing_player: None,
@@ -447,6 +456,8 @@ impl MapState {
                 mover,
                 loot: String::new(),
                 effects: lo_core::status_effects::Effects::new(),
+                effects_told: Default::default(),
+                resume: None,
                 protection_on: false,
                 out,
             },
@@ -467,6 +478,7 @@ impl MapState {
                 .collect();
             let _ = s.out.send(SessionMsg::Packets(packets));
         }
+        self.show_mines(id);
         self.refresh_visibility(0.0);
         id
     }
@@ -490,6 +502,7 @@ impl MapState {
         let Some(id) = self.by_player.remove(&player) else {
             return;
         };
+        self.drop_mines_of(player);
         self.ships.remove(&id);
         self.pets.remove(&id);
         self.visible.retain(|(a, b)| *a != id && *b != id);
@@ -521,11 +534,15 @@ impl MapState {
                 .collect::<Vec<_>>();
             (ship.speed, seen)
         };
-        let ms =
+        let (to, stopped) = self.hold_flight(id, to, speed, now);
+        let ms = if stopped {
+            0
+        } else {
             self.ships
                 .get_mut(&id)?
                 .mover
-                .go(to.x, to.y, speed, now, from.map(|p| (p.x, p.y)));
+                .go(to.x, to.y, speed, now, from.map(|p| (p.x, p.y)))
+        };
         let packet = OutPacket {
             class: "MoveCommand",
             data: json!({
@@ -759,7 +776,7 @@ impl MapState {
 
     /// `world.radiation_tick`: hull damage straight to the hull (no shield), with the client's radiation hit; at
     /// zero HP the ship dies with radiation as the cause.
-    pub fn radiation_hit(&mut self, player: PlayerId, amount: i64, _now: f64) -> (bool, i64, i64) {
+    pub fn radiation_hit(&mut self, player: PlayerId, amount: i64, now: f64) -> (bool, i64, i64) {
         let Some(id) = self.by_player.get(&player).copied() else {
             return (false, 0, 0);
         };
@@ -790,18 +807,7 @@ impl MapState {
         if hp > 0 {
             return (false, hp, shield);
         }
-        ship.alive = false;
-        let _ = ship.out.send(SessionMsg::Died {
-            killer: None,
-            killer_name: String::new(),
-            cause: 2,
-            pos: ship.pos(_now),
-            portals: self.portals.iter().map(|p| p.at).collect(),
-        });
-        self.events.push(GameEvent::Died {
-            player,
-            by: Some(lo_core::KillerKind::Radiation),
-        });
+        self.ship_dies(player, id, now, None, 2);
         (true, hp, shield)
     }
 
@@ -881,6 +887,10 @@ impl MapState {
             && let Some(id) = self.by_player.get(&p).copied()
             && let Some(s) = self.ships.get_mut(&id)
         {
+            if kind == "infection" {
+                // it does not stack: only the duration is renewed
+                s.effects.remove(Some(kind), None);
+            }
             s.effects
                 .add(kind, sec, value, source, now, Default::default());
         }
@@ -958,7 +968,26 @@ impl MapState {
             let _ = ship.out.send(SessionMsg::Damaged { hp, shield });
             return (false, hp, shield);
         }
+        self.ship_dies(player, id, now, killer, cause);
+        (true, hp, shield)
+    }
+
+    /// The ship is destroyed: its session shows the death screen, the ranks learn the reason.
+    pub(crate) fn ship_dies(
+        &mut self,
+        player: PlayerId,
+        id: EntityId,
+        now: f64,
+        killer: Option<(EntityId, String)>,
+        cause: i32,
+    ) {
+        let Some(ship) = self.ships.get_mut(&id) else {
+            return;
+        };
+        let (hp, shield) = (ship.hp, ship.shield);
         ship.alive = false;
+        ship.resume = None;
+        ship.effects.remove(Some("infection"), None);
         // the P.E.T. stops with its owner (`pet.hero_died`)
         self.pets.remove(&id);
         let _ = ship.out.send(SessionMsg::Damaged { hp, shield });
@@ -986,7 +1015,6 @@ impl MapState {
             _ => None,
         };
         self.events.push(GameEvent::Died { player, by });
-        (true, hp, shield)
     }
 
     /// A P.E.T. launches `follow` away from its ship, at a random angle (`pet.launch`); it replaces this
@@ -2053,6 +2081,9 @@ impl MapState {
         // The P.E.T.s follow their ships (`pet.follow`) and their mines pulse (`pet.mine_step`).
         self.pet_step(now);
         self.pet_mines_step(now);
+        self.mines_step(now);
+        self.lure_step(now);
+        self.effects_step(now);
         // The on-the-spot repair's protection ends when its time runs out (`world.end_invuln`).
         let expired_protection: Vec<PlayerId> = self
             .ships

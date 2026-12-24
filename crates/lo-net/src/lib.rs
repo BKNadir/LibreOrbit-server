@@ -7,6 +7,7 @@ mod fire;
 mod gear;
 mod hits;
 mod hull;
+mod mines;
 mod multiplayer;
 mod pickup;
 mod player;
@@ -884,6 +885,17 @@ impl Player {
             sent.clone_from(&hidden);
             c
         };
+        self.windows(p, changed.iter().map(String::as_str), false, now)
+    }
+
+    /// These menu buttons' `WindowItemCommand`, their window open or not.
+    fn windows<'a>(
+        &self,
+        p: &Profile,
+        ids: impl Iterator<Item = &'a str>,
+        open: bool,
+        now: f64,
+    ) -> Vec<Msg> {
         let returnee = self.shop.stores.returnee_active(p, now);
         let pass = self.battle_pass.running(&self.cal, &self.settings, p, now);
         let hook = |id: &str| match id {
@@ -902,11 +914,9 @@ impl Player {
             hook: &hook,
             daily: None,
         };
-        changed
-            .iter()
-            .filter_map(|id| templates::window_item(&ctx, p, &json!(id)))
+        ids.filter_map(|id| templates::window_item(&ctx, p, &json!(id)))
             .map(|mut it| {
-                it.insert("maximized".into(), json!(false));
+                it.insert("maximized".into(), json!(open));
                 ("WindowItemCommand".to_string(), Value::Object(it))
             })
             .collect()
@@ -1127,6 +1137,7 @@ struct Session {
     /// The pilot's guns.
     fire: fire::Fire,
     gear: gear::Gear,
+    hero_effects: mines::HeroEffects,
     /// The last state sent of the items whose counter depends on mines and Xenomit.
     gear_shown: std::collections::HashMap<String, Value>,
     /// The clicked box the ship is flying to, and until when (`collect_wish`).
@@ -1280,6 +1291,10 @@ enum FromMap {
     Reward(lo_world::RewardDelta),
     PetItem(String),
     Pvp,
+    Effects(lo_core::status_effects::Effects),
+    /// An infection mine: how long, which mine.
+    Infected(f64, String),
+    Uncloak,
     Killed(pvp::Victim),
 }
 
@@ -1346,6 +1361,7 @@ impl Session {
             travel: Travel::default(),
             fire: Default::default(),
             gear: Default::default(),
+            hero_effects: Default::default(),
             gear_shown: Default::default(),
             wish: None,
             hull: Default::default(),
@@ -2066,6 +2082,9 @@ impl Session {
                         FromMap::Events(events) => self.on_events(events),
                         FromMap::Reward(d) => self.alien_reward(d).await,
                         FromMap::Pvp => self.last_pvp = lo_core::pytime::now(),
+                        FromMap::Effects(e) => self.effects_changed(e),
+                        FromMap::Infected(sec, source) => self.infected(sec, &source),
+                        FromMap::Uncloak => self.uncloak("msg_uncloaked", lo_core::pytime::now()),
                         FromMap::Killed(v) => self.player_kill(v).await,
                         FromMap::PetItem(hash) => {
                             self.pickup(&hash, true).await;
@@ -9323,6 +9342,7 @@ impl Session {
             let attack2 = self.attack.clone();
             let selected2 = self.selected.clone();
             let shown2 = self.hits.clone();
+            shown2.lock().unwrap_or_else(|e| e.into_inner()).new_map();
             let gates = self.gate_ctx.as_ref().map_or(&[][..], |g| &g.gates);
             let at = |g: &Value| Some((g["x"].as_f64()?, g["y"].as_f64()?));
             let gates: Vec<_> = gates
@@ -9711,6 +9731,15 @@ impl Session {
                                 break;
                             }
                         }
+                        lo_world::SessionMsg::Effects(e) => {
+                            let _ = events2.send(FromMap::Effects(e));
+                        }
+                        lo_world::SessionMsg::Infected { sec, source } => {
+                            let _ = events2.send(FromMap::Infected(sec, source));
+                        }
+                        lo_world::SessionMsg::Uncloak => {
+                            let _ = events2.send(FromMap::Uncloak);
+                        }
                         lo_world::SessionMsg::Pvp => {
                             let _ = events2.send(FromMap::Pvp);
                         }
@@ -9981,6 +10010,7 @@ impl Session {
             *game.map.lock().unwrap_or_else(|e| e.into_inner()) = Some(link.clone());
             self.map = Some(link);
             self.forget_stance();
+            self.carry_infection();
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);

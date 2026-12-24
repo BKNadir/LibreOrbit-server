@@ -1,7 +1,7 @@
 //! The combat items of the shortcut bar (`combat_items.Items`): rocket launcher, special rockets, Smart Bomb, Insta-Shield, EMP,
 //! Ghostifier, cloak CPU and the on/off CPUs.
 //!
-//! Not ported yet: mines, fireworks, sprays, jump CPUs and the alien-calling CPUs; the EMP does not stop other pilots' P.E.T.s.
+//! Mines, fireworks and sprays are in `mines`. Not ported yet: jump CPUs and the alien-calling CPUs; the EMP does not stop other pilots' P.E.T.s.
 
 use super::*;
 use crate::fire::Later;
@@ -26,6 +26,10 @@ pub(crate) struct Gear {
     waiting: Option<Vec<(i64, f64)>>,
     ghost_end: f64,
     next_dependent: f64,
+    /// The number in the hashes of what the pilot lays, his firework boxes, the end of a Serum CPU's cooldown.
+    pub(crate) seq: u64,
+    pub(crate) fireworks: Vec<String>,
+    pub(crate) serum_next: f64,
 }
 
 fn num(v: &Value) -> f64 {
@@ -109,7 +113,7 @@ fn refill_sec(c: &shot::Ctx) -> f64 {
 }
 
 impl Session {
-    fn cooldown(&mut self, c: &shot::Ctx, p: &mut Profile, loot: &str) -> Option<Msg> {
+    pub(crate) fn cooldown(&mut self, c: &shot::Ctx, p: &mut Profile, loot: &str) -> Option<Msg> {
         let (group, end, msg) = start_cooldown(c, p, loot)?;
         let waiting = self.gear.waiting.get_or_insert_default();
         waiting.retain(|(g, _)| *g != group);
@@ -117,11 +121,11 @@ impl Session {
         Some(msg)
     }
 
-    fn ready(&self, p: &Profile, group: &Value, now: f64) -> bool {
+    pub(crate) fn ready(&self, p: &Profile, group: &Value, now: f64) -> bool {
         now >= items::ready_at(p, &group.to_string())
     }
 
-    fn legacy(&self, s: &str) -> Msg {
+    pub(crate) fn legacy(&self, s: &str) -> Msg {
         let (n, m) = self.game.items.legacy(s);
         (n.to_string(), m)
     }
@@ -164,8 +168,12 @@ impl Session {
             self.ghostify(now);
         } else if is("cloak_cpu") {
             self.cloak(now);
+        } else if is("advanced_jump") {
+            // the target is chosen on the space map's jump panel
+            let msgs = game.windows(&game.lock(), ["spacemap"].into_iter(), true, now);
+            self.reply(msgs);
         } else {
-            return false;
+            return self.lay(item, now).await;
         }
         true
     }

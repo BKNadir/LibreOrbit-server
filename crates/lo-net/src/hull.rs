@@ -356,6 +356,8 @@ impl Session {
         let game = &self.game;
         let m = |k: &str| num(mods.get(k));
         let skill = game.skill_tree.mods(p);
+        let flat = skill.iter().find(|(k, _)| k.as_str() == "hp_flat");
+        let flat = flat.map_or(0.0, |(_, v)| *v);
         let skill = skill
             .iter()
             .find(|(k, _)| k.as_str() == "evasion")
@@ -389,6 +391,11 @@ impl Session {
             npc_damage: game.settings.multiplier("npc_damage", Some("map")),
             npc_hit: game.settings.multiplier("npc_hit_chance", None),
             hp_floor: floor as i64,
+            base_hp: (stats::ship_row(&game.items, p, None)["hp"]
+                .as_f64()
+                .unwrap_or_else(|| num(p.d["ship"].get("hitMax")))
+                + flat) as i64,
+            mine_proof: lo_game::technology::is_active(p, "tech_anti-mine-transmitter", now),
         }
     }
 }

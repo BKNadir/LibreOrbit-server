@@ -17,7 +17,7 @@ fn int(v: &Value) -> i64 {
 }
 
 impl Session {
-    fn stm(&self, key: &str) -> Msg {
+    pub(crate) fn stm(&self, key: &str) -> Msg {
         let (n, m) = self.game.items.legacy(&format!("0|A|STM|{key}"));
         (n.to_string(), m)
     }
@@ -84,6 +84,11 @@ impl Session {
 
     /// `items.reveal`: attacking ends the cloak CPU's cloaking.
     pub(crate) fn reveal(&mut self, now: f64) {
+        self.uncloak("lost_invisible_attack", now);
+    }
+
+    /// The cloak CPU's cloaking ends, with this text.
+    pub(crate) fn uncloak(&mut self, key: &str, now: f64) {
         let game = self.game.clone();
         let msgs = {
             let mut p = game.lock();
@@ -94,7 +99,7 @@ impl Session {
             p.mark_dirty();
             let uid = p.user_id().unwrap_or(0);
             let (n, m) = game.items.legacy(&format!("0|n|INV|{uid}|0"));
-            let mut msgs = vec![(n.to_string(), m), self.stm("lost_invisible_attack")];
+            let mut msgs = vec![(n.to_string(), m), self.stm(key)];
             let menu = &game.items.e["combat_items"]["cloak_cpu"]["menu"];
             msgs.extend(self.menu_items(&mut p, &[menu.as_str().unwrap_or("")], now));
             msgs

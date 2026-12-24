@@ -309,6 +309,10 @@ pub fn mods(
     for (k, v) in event_mods {
         add(&mut out, &k, v);
     }
+    // the ship's status effects (`world.all_mods`)
+    for (k, v) in p.world_mods.clone() {
+        add(&mut out, &k, num(&v).unwrap_or(0.0));
+    }
     // the equipped N.O.V.A.'s perks (`nova.mods`)
     let nova = crate::nova::Nova {
         d: items.nova.clone(),

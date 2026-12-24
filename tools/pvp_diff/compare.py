@@ -1,7 +1,7 @@
 """Compares shots between two pilots (player_combat.py) on both servers: who may be attacked, the hits, the reward or the penalty, and the
-war maps' closed portals. Every scenario and side runs at once, each in its own network namespace (Linux); about a minute.
+war maps' closed portals. Every scenario and side runs at once, each in its own network namespace (Linux); about three minutes, or half that in two runs with `--only`.
 
-Usage: python3 -I compare.py <OpenOrbit checkout> <libreorbit executable> <lo-probe executable> <LibreOrbit root> [--only=<name>] [--verbose]
+Usage: python3 -I compare.py <OpenOrbit checkout> <libreorbit executable> <lo-probe executable> <LibreOrbit root> [--only=<name>[,<name>]] [--verbose]
 Damage is drawn at random: only its range is printed; the messages and their other fields must be the same.
 """
 import collections, copy, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -14,6 +14,7 @@ spec.loader.exec_module(F)
 
 # name: (map, x, y, attacker's company, victim's company, victim's hull, what the attacker does)
 LASER = 'attack_laser:{id},wait:9'
+MINE = 'menu:ammunition_mine_%s,wait:%d'
 # own company: 1100 hull, so that a rocket (850-1000) always leaves more than one laser hit
 CASES = {
     'enemy destroyed': (16, 10000, 9000, 1, 2, 300, LASER),
@@ -22,15 +23,27 @@ CASES = {
     'own start map': (1, 10000, 9000, 1, 1, 300, 'attack_laser:{id},wait:3'),
     'safe zone': (5, None, None, 1, 2, 300, 'attack_laser:{id},wait:2,attack_rocket_req:{id},wait:2'),
     'rocket': (16, 10000, 9000, 1, 2, 4000, 'attack_rocket_req:{id},wait:1,attack_rocket_req:{id},wait:1,attack_rocket_req:{id},wait:1'),
+    'ordinary mine': (16, 10000, 9000, 1, 2, 4000, MINE % ('acm-01', 9)),
+    'direct mine kills': (16, 10000, 9000, 1, 2, 300, MINE % ('ddm-01', 9)),
+    'slowing mine': (16, 10000, 9000, 1, 2, 4000, MINE % ('slm-01', 9)),
+    'infection mine': (16, 10000, 9000, 1, 2, 4000, MINE % ('im-01', 9)),
+    'emp mine': (16, 10000, 9000, 1, 2, 4000, MINE % ('empm-01', 9)),
+    'two mines': (16, 10000, 9000, 1, 2, 4000, MINE % ('acm-01', 1) + ',' + MINE % ('acm-01', 9)),
+    'mine in the safe zone': (5, None, None, 1, 2, 300, MINE % ('acm-01', 3)),
+    'firework': (16, 10000, 9000, 1, 2, 4000, 'menu:ammunition_firework_fwx-s,wait:1,menu:ammunition_firework_ignite,wait:2'),
+    'spray': (16, 10000, 9000, 1, 2, 4000, 'menu:ammunition_specialammo_spray_hearts,wait:1,menu:ammunition_specialammo_spray_ko,wait:2'),
     'special rocket': (16, 10000, 9000, 1, 2, 4000, 'attack_rocket_req:{id},wait:3'),
 }
 NAMES = ('LegacyModule', 'AttackHitCommand', 'AttackLaserRunCommand', 'AttackAbortLaserCommand', 'MessageCommand',
+         'AddMineCommand', 'RemoveMineCommand', 'AddFireworkBoxCommand', 'AssetCreateCommand', 'VisualModifierCommand',
          'ShipDestroyedCommand', 'KillScreenPostCommand', 'AttackRangeExceededCommand', 'LevelUpCommand', 'InventoryItemUpdatedCommand')
 STATION = {5: (18900, 2000)}
 
 
 def shape(m, ids):
     f = copy.deepcopy(m['fields'])
+    if m['name'] == 'AddFireworkBoxCommand':
+        f['colourCode'] = 'n'
     if m['name'] == 'InventoryItemUpdatedCommand' and 'ammunition' in f['item']['lootId']:
         f['item']['amount'] = 'n'
     for k in ('damage', 'victimHitpoints', 'victimShield', 'victimNanoHull'):
@@ -49,13 +62,15 @@ def play(kind, name, base, guest):
     r = F.Run(kind, base, guest)
     main = json.load(open(r.slot('main'), encoding='utf8'))
     guest = copy.deepcopy(guest)
-    for p, faction, dx in ((main, mine, 0), (guest, his, 200)):
+    for p, faction, dx in ((main, mine, 0), (guest, his, 100 if 'menu:' in steps else 200)):
         p['pilot'].update(factionId=faction, level=12)
         p['position'].update(mapId=mid, x=x + dx, y=y)
+    for loot in re.findall(r'menu:(ammunition_[^,:]+)', steps):
+        main.setdefault('ammunition', {})[loot] = 10
     guest['ship'].update(hitPoints=hull, shield=0)
     if name == 'special rocket':
         main['selected']['rocket'] = 'ammunition_specialammo_dcr-250'
-        main.setdefault('ammo', {})['ammunition_specialammo_dcr-250'] = 10
+        main.setdefault('ammunition', {})['ammunition_specialammo_dcr-250'] = 10
     json.dump(main, open(r.slot('main'), 'w', encoding='utf8'))
     r.guest = guest
     r.start()
@@ -72,11 +87,11 @@ def play(kind, name, base, guest):
         ids = {uid: '<victim>', main['pilot']['userId']: '<attacker>'}
         out = {}
         sent = read(a)
-        start = next((i for i, m in enumerate(sent) if m['dir'] == '->' and m['name'].startswith('Attack')), len(sent))
+        start = next((i for i, m in enumerate(sent) if m['dir'] == '->' and m['name'].startswith(('Attack', 'MenuAction'))), len(sent))
         for who, msgs in (('attacker', sent[start:]), ('victim', read(b))):
             # an alien passing by may join in: its shots are left out
             seen = [m for m in msgs if m['dir'] == '<-' and m['name'] in NAMES and '15030' not in json.dumps(m['fields']) and (who == 'attacker' or str(main['pilot']['userId']) in json.dumps(m['fields'])
-                    or m['name'] == 'KillScreenPostCommand')]
+                    or m['name'] in ('KillScreenPostCommand', 'AssetCreateCommand', 'VisualModifierCommand') or 'SABOTEUR' in json.dumps(m['fields']))]
             out[who] = [shape(m, ids) for m in seen]
             out[who + ' damage'] = [m['fields']['damage'] for m in seen if m['name'] == 'AttackHitCommand' and m['fields'].get('victimId') == uid]
         me = main['pilot']['userId']
@@ -102,7 +117,7 @@ def main():
     only = next((a[7:] for a in sys.argv if a.startswith('--only=')), '')
     tmp = tempfile.mkdtemp(prefix='lo_pvp_')
     base, guest = F.make_save(tmp)
-    todo = [n for n in CASES if only in n]
+    todo = [n for n in CASES if any(o in n for o in only.split(','))]
     runs = {}
     for i, name in enumerate(todo):
         if i and i % 2 == 0:

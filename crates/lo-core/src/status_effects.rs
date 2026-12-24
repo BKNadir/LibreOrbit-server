@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Effects {
     /// type -> the effects (`[{end_time, value, source, …}]`).
     d: Map<String, Value>,

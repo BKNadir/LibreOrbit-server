@@ -126,6 +126,8 @@ pub struct Profile {
     write_lock: Mutex<()>,
     /// The running event's bonuses on the ship (`profile.event_mods`, Fever; never written to the save).
     pub event_mods: std::collections::HashMap<String, f64>,
+    /// The bonuses of the ship's status effects (`profile.world_mods`; never written to the save).
+    pub world_mods: Map<String, Value>,
     /// The player's id on this server and the save's own one, when another player already has it (`LocalProfile`, a guest): the file
     /// keeps the real one.
     pub temporary_id: Option<(i64, i64)>,
@@ -154,6 +156,7 @@ impl Profile {
                 dirty: false,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                world_mods: Map::new(),
                 uridium_spent: false,
                 pending: Vec::new(),
                 temporary_id: None,
@@ -167,6 +170,7 @@ impl Profile {
             dirty: true,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            world_mods: Map::new(),
             uridium_spent: false,
             pending: Vec::new(),
             temporary_id: None,
@@ -194,6 +198,7 @@ impl Profile {
                 dirty: true,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                world_mods: Map::new(),
                 uridium_spent: false,
                 pending: Vec::new(),
                 temporary_id: None,
@@ -218,6 +223,7 @@ impl Profile {
             dirty: false,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            world_mods: Map::new(),
             uridium_spent: false,
             pending: Vec::new(),
             temporary_id: None,
