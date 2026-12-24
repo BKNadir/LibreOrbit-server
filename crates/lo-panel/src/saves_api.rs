@@ -1002,6 +1002,16 @@ pub(crate) fn backup_before_editor(layout: &Layout, slot: &str) -> Result<String
     backup(layout, slot, "before", "Before character editor")
 }
 
+/// The `before` backup the Battle Stations section takes (`cbs_apply`).
+pub(crate) fn backup_before_stations(layout: &Layout, slot: &str) -> Result<String, String> {
+    backup(
+        layout,
+        slot,
+        "before",
+        "Before changing the battle stations",
+    )
+}
+
 /// `/api/backups/buy`: a manual backup.
 pub fn buy(layout: &Layout, body: &Value) -> Result<Value, String> {
     let slot = body.get("id").and_then(Value::as_str).unwrap_or("");

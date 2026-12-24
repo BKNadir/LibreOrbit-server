@@ -78,6 +78,87 @@ def start(kind, save_dir, port, logs):
     return subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+def assembly_steps():
+    """World Editor > Assembly: recipes and upgrade levels, accepted and refused."""
+    with open(os.path.join(OO, "server", "data", "recipes.json"), encoding="utf8") as fh:
+        recipes = json.load(fh)["recipes"]
+    with open(os.path.join(OO, "server", "data", "client_items.json"), encoding="utf8") as fh:
+        client = json.load(fh)
+    key = next(k for k in recipes if not k.startswith("recipe_recipe-test"))
+    part, result = next(iter(recipes[key]["parts"])), next(iter(recipes[key]["result"]))
+    free = next(k for k in client["upgrades"] if not k.endswith("-cbs"))
+    cbs = next(k for k in client["upgrades"] if k.endswith("-cbs"))
+    item = next(l for l in client["upgrades"][free]["items"] if client["items"].get(l, {}).get("upgrade"))
+    kind = client["items"][item]["upgrade"][0]["type"]
+    r, u = "recipes.json", "upgrades"
+    return [
+        (r, "/recipes/" + key, {"duration_sec": 5.5, "parts": {part: "3"}}),
+        (r, "/recipes/" + key, {"disabled": True}),
+        (r, "/recipes/recipe_custom_1", {"duration_sec": 10 ** 9, "parts": {part: 0}, "result": {"ammunition_laser_ucb-100": 50}}),
+        (r, "/recipes/recipe_custom_2", {"parts": {part: 1}, "result": {result: 1}}),
+        (r, "/recipes/recipe_custom_3", {"parts": {part: 1}}),
+        (r, "/recipes/recipe_custom_3", {"parts": {part: 1, "unknown": 2}, "result": {result: 1}}),
+        (r, "/recipes/recipe_custom_3", {"parts": {part: "x"}, "result": {result: 1}}),
+        (r, "/recipes/recipe_other", {"parts": {part: 1}, "result": {result: 1}}),
+        (r, "/recipes/recipe_custom_1", {"$delete": True}),
+        (u, "/classes/" + free, {"max_level": 25, "growth": 1.23456}),
+        (u, "/classes/" + free, {"max_level": 1}),
+        (u, "/classes/" + free, {"max_level": 500, "growth": 9}),
+        (u, "/classes/" + free, {"growth": 2}),
+        (u, "/classes/" + cbs, {"max_level": 30}),
+        (u, "/classes/upgrade_none", {"max_level": 30}),
+        (u, "/bonus/" + item, {kind: 2.5, "OTHER": 1}),
+        (u, "/bonus/" + item, {kind: "abc"}),
+        (u, "/bonus/unknown", {kind: 1}),
+        (u, "/other/x", {}),
+    ]
+
+
+ASSEMBLY = assembly_steps()
+
+
+def station_steps():
+    """Battle Stations of a save: every operation, accepted and refused (one list of operations per request)."""
+    with open(os.path.join(OO, "server", "data", "cbs.json"), encoding="utf8") as fh:
+        mods = json.load(fh)["modules"]
+    hull = next(l for l, m in mods.items() if m["type"] == 2)
+    shield = next(l for l, m in mods.items() if m["type"] == 3)
+    out = [l for l, m in mods.items() if m["type"] not in (2, 3)]
+    first = 157500001
+
+    def op(operation, **f):
+        return dict(f, operation=operation)
+
+    return [
+        [op("cbs_add", lootId=hull, level=2, count=2), op("cbs_add", lootId=shield), op("cbs_add", lootId=out[0], level=99),
+         op("cbs_add", lootId=out[1], level="4", count=4)],                                      # ids: 1-2 hull, 3 shield, 4, 5-8
+        [op("cbs_add", lootId="unknown")],
+        [op("cbs_add", lootId=hull, level="x")],
+        [op("cbs_build", asteroid=1)],
+        [op("cbs_fit", asteroid=1, slot=0, id=first)],
+        [op("cbs_fit", asteroid=1, slot=1, id=first)],
+        [op("cbs_fit", asteroid=1, slot=2, id=first + 1)],
+        [op("cbs_fit", asteroid=1, slot=1, id=first + 2), op("cbs_fit", asteroid=1, slot=2, id=first + 3)],
+        *[[op("cbs_fit", asteroid=1, slot=3 + i, id=first + 4 + i)] for i in range(4)],
+        [op("cbs_fit", asteroid=1, slot=3, id=999)],
+        [op("cbs_fit", asteroid=999, slot=3, id=first)],
+        [op("cbs_deflector", asteroid=1, on=True)],
+        [op("cbs_build", asteroid=1)],
+        [op("cbs_unfit", asteroid=1, slot=0)],
+        [op("cbs_unfit", asteroid=1, slot=3)],
+        [op("cbs_deflector", asteroid=1, on=False)],
+        [op("cbs_level", ids=[first, first + 4], level=15)],
+        [op("cbs_repair", all=True), op("cbs_repair", ids=[first])],
+        [op("remove_cbs", ids=[first, first + 4, 5])],
+        [op("cbs_dismantle", asteroid=1)],
+        [op("pilot", name="Nope")],
+        [],
+    ]
+
+
+STATIONS = station_steps()
+
+
 STEPS = [
     ("GET", "/api/client", None),
     ("GET", "/api/status", None),
@@ -241,6 +322,18 @@ STEPS = [
     ("GET", "/api/calendar?start=%d&bit=%d" % (int(time.time()), int(time.time()) + 7 * 86400), None),
     ("POST", "/api/events", {"changes": {}, "reset_durations": True}),
     ("GET", "/api/saves/admin?id=main", None),
+    ("GET", "/api/world/section?world=standard&section=assembly", None),
+    *[("POST", "/api/world/patch", {"file": f, "route": r, "value": v}) for f, r, v in ASSEMBLY],
+    ("GET", "/api/world/section?world=standard&section=assembly", None),
+    ("GET", "/api/world/cbs?slot=main", None),
+    ("GET", "/api/world/cbs?slot=none", None),
+    *[("POST", "/api/world/cbs", {"slot": "main", "ops": ops}) for ops in STATIONS],
+    ("POST", "/api/world/cbs", {"slot": "none", "ops": STATIONS[0]}),
+    ("GET", "/api/world/cbs?slot=main", None),
+    ("POST", "/api/editor/apply", {"id": "main", "ops": [
+        {"operation": "cbs_add", "lootId": "module_ltm-lr", "level": 3, "count": 2},
+        {"operation": "cbs_fit", "asteroid": 3, "slot": 0, "id": 157500002}]}),
+    ("POST", "/api/editor/discard", {"id": "main"}),
     # Last: both panels stop when they answer it.
     ("POST", "/api/world/patch", {"file": "npc.json", "route": "/maps/1/bonus_boxes", "value": 5}),
     ("POST", "/api/world/patch", {"file": "npc.json", "route": "/maps/1/npc",

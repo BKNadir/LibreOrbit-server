@@ -11,6 +11,7 @@ use hyper::{Method, Request, Response, StatusCode};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+mod assembly_api;
 mod calendar_api;
 mod client_api;
 mod editor_api;
@@ -24,6 +25,7 @@ mod saves_api;
 mod seasons_api;
 mod settings_api;
 mod shop_api;
+mod stations_api;
 mod status_api;
 mod supporters_api;
 mod world_patch;
@@ -403,6 +405,7 @@ impl Panel {
                     "/api/ports/close" => ports_api::close(&b),
                     "/api/open_folder" => self.open_folder(&layout, &self.logs, &b),
                     "/api/donate" | "/api/discord" => Ok(serde_json::json!({})),
+                    "/api/world/cbs" => stations_api::change(&layout, &b),
                     "/api/world/patch" => world_patch::patch(
                         &layout,
                         b.get("world")
@@ -553,6 +556,21 @@ impl Panel {
             if path == "/api/world/map" {
                 let layout = self.layout();
                 return match worlds_api::game_map(&layout, req.uri().query().unwrap_or("")) {
+                    Ok(v) => reply(
+                        StatusCode::OK,
+                        "application/json; charset=utf-8",
+                        serde_json::to_vec(&v).unwrap_or_default(),
+                    ),
+                    Err(e) => reply(
+                        StatusCode::BAD_REQUEST,
+                        "application/json; charset=utf-8",
+                        serde_json::json!({"error": e}).to_string().into_bytes(),
+                    ),
+                };
+            }
+            if path == "/api/world/cbs" {
+                let slot = query(req.uri().query().unwrap_or(""), "slot").unwrap_or_default();
+                return match stations_api::page(&self.layout(), &slot) {
                     Ok(v) => reply(
                         StatusCode::OK,
                         "application/json; charset=utf-8",
@@ -997,6 +1015,7 @@ fn defaults() -> serde_json::Map<String, serde_json::Value> {
         "window_mode": "windowed", "width": 1440, "height": 900, "monitor": 0,
         "extra_args": "", "backup_on_launch": true, "backup_count": 10,
         "backup_interval_min": 30, "when_client_closes": "close", "rotate_logs": true,
+        "auto_login": false, "relaunch_after_crash": true,
         "when_window_closes": "wait", "update": "auto", "fast_download": false,
         "friend_password": "", "friend_max": 4, "friend_world": "",
         "friend_last_address": "", "multi_client": true, "multi_client_max": 3,
@@ -1005,7 +1024,17 @@ fn defaults() -> serde_json::Map<String, serde_json::Value> {
         "rp_map": true, "rp_state": true, "rp_company": true, "rp_duration": true,
         "rp_group": true, "rp_buttons": true, "rp_in_panel": true
     });
-    v.as_object().cloned().unwrap_or_default()
+    let remote = serde_json::json!({
+        "remote_access": false, "remote_port": 8443, "remote_password": "", "remote_name": "OpenOrbit",
+        "remote_cert": "", "remote_keyfile": "", "remote_url": "", "remote_discord_id": "",
+        "remote_discord_secret": "", "remote_save_limit": 1, "remote_secret": ""
+    });
+    [v, remote]
+        .iter()
+        .filter_map(serde_json::Value::as_object)
+        .flatten()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// `config.clean` with its errors: unknown keys and invalid choices are refused (`panel_settings` POST).
@@ -1031,7 +1060,7 @@ pub(crate) fn panel_clean(key: &str, v: &serde_json::Value) -> Result<serde_json
 /// `config.clean`: a value of the panel settings.
 fn clean(key: &str, v: &serde_json::Value) -> serde_json::Value {
     const LANGS: [&str; 8] = ["tr", "en", "de", "es", "fr", "pl", "pt", "ru"];
-    const LIMITS: [(&str, i64, i64); 7] = [
+    const LIMITS: [(&str, i64, i64); 9] = [
         ("width", 640, 7680),
         ("height", 480, 4320),
         ("monitor", 0, 8),
@@ -1039,6 +1068,8 @@ fn clean(key: &str, v: &serde_json::Value) -> serde_json::Value {
         ("backup_interval_min", 0, 600),
         ("friend_max", 1, 16),
         ("multi_client_max", 1, 8),
+        ("remote_port", 1024, 65535),
+        ("remote_save_limit", 0, 20),
     ];
     let choices = |k: &str| -> Option<&'static [&'static str]> {
         Some(match k {

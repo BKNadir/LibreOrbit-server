@@ -32,7 +32,7 @@ fn truthy(v: Option<&Value>) -> bool {
 }
 
 fn raw(layout: &Layout, file: &str) -> Value {
-    if file == "shop" {
+    if file == "shop" || file == "upgrades" {
         return json!({});
     }
     std::fs::read_to_string(layout.data.join(file))
@@ -70,6 +70,12 @@ fn allowed(file: &str, route: &str) -> bool {
         "gates.json" => p.len() == 2 && p[0] == "gates",
         "events.json" => p.len() == 2 && p[0] == "events",
         "levels.json" => p.len() == 1 && p[0] == "levels",
+        "recipes.json" => p.len() == 2 && p[0] == "recipes" && !p[1].is_empty(),
+        "upgrades" => {
+            p.len() == 2
+                && ((p[0] == "classes" && p[1].len() > 8 && p[1].starts_with("upgrade_"))
+                    || (p[0] == "bonus" && !p[1].is_empty()))
+        }
         "ranks.json" => p.len() == 1 && (p[0] == "formula" || p[0] == "thresholds"),
         "items.json" => {
             (p.len() == 3 && p[0] == "ores" && p[1] == "maps")
@@ -223,6 +229,14 @@ pub fn clean_up(
             return Ok(json!({"$delete": true}));
         }
         return Err("This content can't be edited.".into());
+    }
+    if file == "recipes.json" || file == "upgrades" {
+        let data = lo_data::GameData::new(layout.data.clone(), None);
+        return if file == "recipes.json" {
+            crate::assembly_api::clean_recipe(&data, &p[1], v)
+        } else {
+            crate::assembly_api::clean_upgrade(&data, &p[0], &p[1], v)
+        };
     }
     if file == "npc.json" && p.first().map(String::as_str) == Some("types") {
         if !v.is_object() {
@@ -1226,7 +1240,7 @@ pub fn patch(
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .expect("patches");
-    if Some(&value) == default.as_ref() {
+    if Some(&value) == default.as_ref() || (value.is_null() && default.is_none()) {
         rows.remove(route);
     } else {
         rows.insert(route.to_string(), value);

@@ -135,7 +135,9 @@ pub(crate) fn pairs(d: &Value) -> String {
 }
 
 /// The highest level a class can be raised to (as the client shows it).
-const MAX_SHOWN: i64 = 100;
+pub const MAX_SHOWN: i64 = 100;
+/// The most an extra level's cost may grow by (`GROWTH_MAX`).
+pub const GROWTH_MAX: f64 = 3.0;
 
 /// `extra_rows`: the rows of the levels above the standard (the last level's materials and time x growth per extra level).
 fn extra_rows(base: &[Value], max_level: i64, growth: f64) -> Vec<Value> {

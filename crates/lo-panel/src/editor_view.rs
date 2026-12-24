@@ -168,6 +168,62 @@ fn layout_set(d: &Value) -> std::collections::HashSet<(String, String, String, S
     out
 }
 
+/// A part the load filled with zeros.
+fn blank(v: &Value) -> bool {
+    !lo_core::settings::truthy(v) || v.as_object().is_some_and(|m| m.values().all(blank))
+}
+
+/// `_other`: changes without a value to show (favourite mark, chosen config, a move within the map, the maintenance tab's resets).
+fn other_changes(a: &Value, b: &Value) -> Vec<&'static str> {
+    use lo_core::settings::truthy;
+    let ships = |f: fn(&Value, &Value) -> bool| {
+        b["ships"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(sid, y)| Some((a["ships"].get(sid)?, y)))
+            .any(|(x, y)| f(x, y))
+    };
+    // by its old entries: the operations of the draft write new ones (a granted item, uridium)
+    let emptied = |k: &str| {
+        let new = b[k].as_array().map_or(&[][..], Vec::as_slice);
+        a[k].as_array().is_some_and(|old| {
+            matches!((old.first(), old.last()), (Some(x), Some(y)) if !new.contains(x) && !new.contains(y))
+        })
+    };
+    let quests = |d: &Value| -> std::collections::HashSet<String> {
+        let active = d["quests"]["active"].as_object();
+        active.into_iter().flat_map(|m| m.keys().cloned()).collect()
+    };
+    let hints = ["tips_shown", "hints_closed", "event_notification"];
+    [
+        (
+            "favorite",
+            ships(|x, y| truthy(&x["favorite"]) != truthy(&y["favorite"])),
+        ),
+        (
+            "config",
+            ships(|x, y| x["active_config"] != y["active_config"]),
+        ),
+        (
+            "position",
+            a["position"]["mapId"] == b["position"]["mapId"] && a["position"] != b["position"],
+        ),
+        ("key_bindings", a["key_bindings"] != b["key_bindings"]),
+        (
+            "hints",
+            hints.iter().any(|k| truthy(&a[*k]) && !truthy(&b[*k])),
+        ),
+        ("ui", a["ui"] != b["ui"]),
+        ("game_settings", a["settings"] != b["settings"]),
+        ("active_quests", !quests(a).is_subset(&quests(b))),
+        ("history", emptied("logbook") || emptied("account_history")),
+    ]
+    .into_iter()
+    .filter_map(|(k, changed)| changed.then_some(k))
+    .collect()
+}
+
 /// `diff`: what changed from the original save to the draft.
 pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> Value {
     let pa = &a["pilot"];
@@ -357,34 +413,26 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
             }
         }
     }
-    let ua = a
-        .get("upgrade_level")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let ub = b
-        .get("upgrade_level")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let mut ukeys: std::collections::BTreeSet<String> = ua.keys().cloned().collect();
-    ukeys.extend(ub.keys().cloned());
-    for i in ukeys {
-        if ua.get(&i) != ub.get(&i)
-            && let Some(l) = b["items"].get(&i)
-        {
-            level.push(l.clone());
+    // Assembly level; level of a P.E.T. gear or protocol
+    for key in ["upgrade_level", "item_level"] {
+        let keys: std::collections::BTreeSet<&String> = [&a[key], &b[key]]
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flat_map(Map::keys)
+            .collect();
+        for i in keys {
+            if int(a[key].get(i)) != int(b[key].get(i))
+                && let Some(l) = b["items"].get(i)
+            {
+                level.push(l.clone());
+            }
         }
     }
+    // random attributes (edit window)
     for key in ["unstable", "particle", "qfc"] {
-        let ra = a
-            .get(key)
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        for (i, v) in b.get(key).and_then(Value::as_object).into_iter().flatten() {
-            if ra.get(i).is_some()
-                && ra.get(i) != Some(v)
+        for (i, v) in b[key].as_object().into_iter().flatten() {
+            if a[key].get(i) != Some(v)
+                && a["items"].get(i).is_some()
                 && let Some(l) = b["items"].get(i)
             {
                 level.push(l.clone());
@@ -420,33 +468,34 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
     if pet_of(a) != pet_of(b) {
         level.push(json!("pet"));
     }
-    let stat = |d: &Value| -> Vec<Value> {
-        vec![
-            d.get("counters").cloned().unwrap_or(Value::Null),
-            d.get("gates")
-                .and_then(|g| g.get("gates"))
-                .cloned()
-                .unwrap_or(Value::Null),
-            d.get("gate_times").cloned().unwrap_or(Value::Null),
-            d.get("pve")
-                .and_then(|p| p.get("ebl"))
-                .cloned()
-                .unwrap_or(Value::Null),
-            d.get("labyrinth").cloned().unwrap_or(Value::Null),
-            d.get("mimesis")
-                .and_then(|m| m.get("trips"))
-                .cloned()
-                .unwrap_or(Value::Null),
-            d.get("play_sec").cloned().unwrap_or(Value::Null),
-            d.get("created").cloned().unwrap_or(Value::Null),
+    let stat = |d: &Value| -> [Value; 8] {
+        let gates = match d["gates"]["gates"].as_object() {
+            Some(g) => g
+                .iter()
+                .map(|(k, v)| (k.clone(), v["done"].clone()))
+                .collect(),
+            None => Value::Null,
+        };
+        [
+            d["counters"].clone(),
+            gates,
+            d["gate_times"].clone(),
+            d["pve"]["ebl"].clone(),
+            d["labyrinth"].clone(),
+            d["mimesis"]["trips"].clone(),
+            d["play_sec"].clone(),
+            d["created"].clone(),
         ]
     };
-    let sa = stat(a);
-    let sb = stat(b);
-    if sa != sb {
-        let n = sa.iter().zip(sb.iter()).filter(|(x, y)| x != y).count();
-        fields.push(json!(["stats", Value::Null, n]));
+    let moved = stat(a)
+        .iter()
+        .zip(&stat(b))
+        .filter(|(x, y)| x != y && !(x.is_null() && blank(y)))
+        .count();
+    if moved > 0 {
+        fields.push(json!(["stats", Value::Null, moved]));
     }
+    let other = other_changes(a, b);
     let la = layout_set(a);
     let lb = layout_set(b);
     let hardware = la
@@ -460,9 +509,10 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
         + counts.len()
         + boost.len()
         + level.len()
-        + usize::from(hardware > 0);
+        + usize::from(hardware > 0)
+        + other.len();
     json!({"fields": fields, "added": added, "leaving": leaving, "counts": counts, "boosters": boost,
-           "levels": level, "hardware": hardware, "number": number})
+           "levels": level, "hardware": hardware, "other": other, "number": number})
 }
 
 fn ensure_gates(p: &mut Profile) {
@@ -479,6 +529,10 @@ fn level_of(levels: &[Value], ep: i64) -> i64 {
         }
     }
     lv
+}
+
+fn object_rows(v: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    v.as_object().into_iter().flatten()
 }
 
 /// `op_pilot`: name, credits, uridium, honour, level/EP and premium (the company change comes with `home_base`).
@@ -574,9 +628,14 @@ pub fn apply(layout: &Layout, slot: &str, ops: &Value) -> Result<Value, String> 
     let draft = draft_path(layout, slot);
     let mut p = Profile::load(&draft, &seed, &settings).map_err(|e| e.to_string())?;
     ensure_gates(&mut p);
+    let stations = crate::stations_api::Stations::load(&data, &settings)?;
+    let mut notes: Vec<Value> = Vec::new();
     for o in ops {
         match o.get("operation").and_then(Value::as_str).unwrap_or("") {
             "pilot" => op_pilot(&mut p, &levels, &o)?,
+            op if crate::stations_api::OPS.contains(&op) => {
+                notes.extend(stations.apply(&mut p, op, &o, lo_core::pytime::now())?);
+            }
             other => return Err(format!("Unknown operation: {other}")),
         }
     }
@@ -589,7 +648,7 @@ pub fn apply(layout: &Layout, slot: &str, ops: &Value) -> Result<Value, String> 
         m.insert("read_only".into(), json!(false));
         m.insert("discarded".into(), json!(false));
         m.insert("diff".into(), editor_diff(&data, &links, &original, &doc));
-        m.insert("notes".into(), json!([]));
+        m.insert("notes".into(), Value::Array(notes));
     }
     Ok(v)
 }
@@ -1071,7 +1130,26 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
     let stats_view = stats(&ranks, &data, &mut p2, now);
     let cap = vals.get("skill_points_max").map_or(50, |v| int(Some(v)));
     let points = skills.pilot_points(&mut p2, Some(cap));
+    let stations = crate::stations_api::Stations::load(&data, &settings)?;
+    let unstable: Vec<&String> = object_rows(&p2.d["items"])
+        .filter(|(_, l)| l.as_str().is_some_and(|l| modules.unstable(l)))
+        .map(|(i, _)| i)
+        .collect();
+    let fits_all = |i: &&&String| {
+        let fits: std::collections::HashSet<&str> = p2.d["unstable"][i.as_str()]["ships"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        all_ships.iter().all(|s| fits.contains(s.as_str()))
+    };
+    let unstable_modules =
+        json!({"count": unstable.len(), "all": unstable.iter().filter(fits_all).count()});
     let out = json!({
+        "unstable_modules": unstable_modules,
+        "cbs_modules": stations.modules(&p2), "cbs_stations": stations.stations(&p2, &links, now),
+        "cbs_types": stations.types(),
         "pilot": pilot, "state": state, "ships": ships, "active_ship": p2.d["active_ship"],
         "drones": drones, "max_drones": items.e["max_drones"],
         "drone_levels": items.e["drone_levels"].as_array().into_iter().flatten()

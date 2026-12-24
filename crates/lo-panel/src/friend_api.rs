@@ -31,21 +31,27 @@ fn ip_kind(ip: &str) -> &'static str {
     }
 }
 
-/// `local_ips`: this computer's IPv4 addresses (loopback left out), with their kind.
+/// `local_ips`: this computer's IPv4 addresses (the default route's first, loopback left out), with their kind.
 fn local_ips() -> Vec<Value> {
-    let out = std::process::Command::new("hostname")
-        .arg("-I")
-        .output()
+    use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
+    // UDP: no packet is sent, only the local address is chosen
+    let route = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| s.connect("192.0.2.1:9").and_then(|()| s.local_addr()))
+        .map(|a| a.ip());
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
         .unwrap_or_default();
+    let named = (host.trim(), 0u16).to_socket_addrs();
     let mut seen: Vec<String> = Vec::new();
-    for ip in out.split_whitespace() {
-        if ip.contains(':') || ip.starts_with("127.") || ip.starts_with("0.") {
-            continue;
-        }
-        if !seen.iter().any(|s| s == ip) {
-            seen.push(ip.to_string());
+    for ip in route
+        .into_iter()
+        .chain(named.into_iter().flatten().map(|a| a.ip()))
+        .filter(IpAddr::is_ipv4)
+    {
+        let ip = ip.to_string();
+        if !ip.starts_with("127.") && !ip.starts_with("0.") && !seen.contains(&ip) {
+            seen.push(ip);
         }
     }
     seen.into_iter()

@@ -178,7 +178,7 @@ pub fn status(layout: &Layout, opened: std::time::Instant) -> Result<Value, Stri
         "play": {"running": false, "steps": [], "error": null, "finished": null,
                  "server_only": false, "images": false},
         "client_folder": folder,
-        "readiness": {"client": folder.is_some(), "plugin": false, "images": false},
+        "readiness": {"client": folder.is_some(), "plugin": false, "images": false, "models": false},
         "friend": {"host": false, "guest": "none", "address": null},
         "multi": {"clients": [], "last": {}, "setting": multi_setting, "max_count": max_count,
                   "save_count": save_count, "server": false, "main": null, "saves": multi_saves},

@@ -9,7 +9,7 @@ pub const STANDARD: &str = "standard";
 const COVERS: [&str; 8] = [
     "standard", "nebula", "crimson", "ice", "mining", "crystal", "toxic", "void",
 ];
-const SECTIONS: [(&str, &[(&str, &str)]); 9] = [
+const SECTIONS: [(&str, &[(&str, &str)]); 10] = [
     (
         "maps",
         &[
@@ -37,6 +37,10 @@ const SECTIONS: [(&str, &[(&str, &str)]); 9] = [
     (
         "economy",
         &[("levels.json", "/levels"), ("ranks.json", "/")],
+    ),
+    (
+        "assembly",
+        &[("recipes.json", "/recipes/"), ("upgrades", "/")],
     ),
 ];
 
@@ -1011,6 +1015,9 @@ pub fn section(layout: &Layout, query: &str) -> Result<Value, String> {
             }));
         }
         return Ok(json!({"alien_spawns": out}));
+    }
+    if section == "assembly" {
+        return crate::assembly_api::section(&data);
     }
     if section == "auction" {
         let lot = data.load("social.json").map_err(|e| e.to_string())?["auction"]["lots"].clone();
