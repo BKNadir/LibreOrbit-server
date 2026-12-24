@@ -33,6 +33,10 @@ pub struct ShipEntity {
 }
 
 impl ShipEntity {
+    pub(crate) fn tell(&self, m: SessionMsg) {
+        let _ = self.out.send(m);
+    }
+
     pub(crate) fn pos(&self, now: f64) -> Pos {
         let (x, y) = self.mover.pos(now);
         Pos::new(x, y)
@@ -272,6 +276,17 @@ impl MapState {
 
     pub fn pos_of(&self, player: PlayerId, now: f64) -> Option<Pos> {
         self.ship(player).map(|s| s.pos(now))
+    }
+
+    /// What the ship's own shots give back (Shield Leech, Energy Leech); the session has already written the profile.
+    pub fn refill(&mut self, player: PlayerId, hp: i64, shield: i64) {
+        if let Some(id) = self.by_player.get(&player).copied()
+            && let Some(ship) = self.ships.get_mut(&id)
+            && ship.alive
+        {
+            ship.hp = (ship.hp + hp.max(0)).min(ship.max_hp.max(ship.hp));
+            ship.shield = (ship.shield + shield.max(0)).min(ship.max_shield.max(ship.shield));
+        }
     }
 
     /// The P.E.T.'s repair beam heals the ship (`pet.each_second`, G-CSR2).

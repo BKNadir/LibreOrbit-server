@@ -391,6 +391,25 @@ pub enum MapCmd {
         id: EntityId,
     },
     /// A timed status effect on a player's ship or an alien (`status_effects.Effects.add`).
+    /// The target of a shot (`MapState::aim`).
+    Aim {
+        player: PlayerId,
+        target: EntityId,
+        reply: tokio::sync::oneshot::Sender<Option<crate::combat::Aim>>,
+    },
+    /// A shot that hits (`MapState::strike`): the damage dealt and the shield taken.
+    Strike {
+        player: PlayerId,
+        target: EntityId,
+        blow: crate::combat::Blow,
+        reply: tokio::sync::oneshot::Sender<(i64, i64)>,
+    },
+    /// The shooter's shield after a Shield Leech; its HP after an Energy Leech.
+    Refill {
+        player: PlayerId,
+        hp: i64,
+        shield: i64,
+    },
     Effect {
         player: Option<PlayerId>,
         alien: Option<EntityId>,

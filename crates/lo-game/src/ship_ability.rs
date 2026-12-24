@@ -128,6 +128,27 @@ pub fn effect(items: &ItemData, p: &Profile, key: &str, now: f64) -> Option<Valu
     })
 }
 
+/// `range_bonus`: Momentum's and Stockpile's charges lengthen the laser while the ability is off.
+pub fn range_bonus(items: &ItemData, p: &mut Profile, now: f64) -> f64 {
+    let mut sum = 0.0;
+    for item in ship_items(items, p) {
+        let own = special(items, p, &item).and_then(|o| o.get("effect"));
+        let cargo = own.and_then(|e| e.get("cargo")).cloned();
+        let cargo = cargo
+            .or_else(|| abilities(items).get(&item)?["effect"].get("cargo").cloned())
+            .unwrap_or(Value::Null);
+        if cargo.is_null() || is_active(items, p, &item, now) {
+            continue;
+        }
+        let charges = state(p)
+            .get(&item)
+            .and_then(|s| s.get("cargo"))
+            .and_then(num);
+        sum += cargo.get("range").and_then(num).unwrap_or(0.0) * charges.unwrap_or(0.0);
+    }
+    sum
+}
+
 /// Hidden now: the cloaking CPU, or Ultimate Cloaking still running (`Profile.cloaked`: a re-login within its 30 s).
 pub fn cloaked(items: &ItemData, p: &Profile, now: f64) -> bool {
     p.d.get("cpu_hidden").is_some_and(truthy)

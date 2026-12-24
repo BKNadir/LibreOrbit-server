@@ -40,6 +40,11 @@ fn name_match(table: &Map<String, Value>, target: Option<&str>) -> Option<f64> {
     None
 }
 
+/// `name_match` on a JSON table (an ammo's `target_multiplier`).
+pub fn name_match_in(table: &Value, target: Option<&str>) -> Option<f64> {
+    name_match(table.as_object()?, target)
+}
+
 /// `[count, chance, slow, sec]` of a laser's `slow`.
 fn slow_rows(v: &Value) -> Vec<(i64, f64, f64, f64)> {
     v.as_array()

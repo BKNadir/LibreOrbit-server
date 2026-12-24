@@ -3,6 +3,7 @@
 //!
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
+mod fire;
 mod multiplayer;
 mod player;
 
@@ -1105,6 +1106,8 @@ struct Session {
     held: Vec<Msg>,
     /// The distance and play time counters (`ach_tick`): the next check, the last position, what is left over, the seconds.
     travel: Travel,
+    /// The pilot's guns.
+    fire: fire::Fire,
     /// Python's global `random` for the systems that draw (the unstable modules roll on first look).
     rng: Random,
     /// The login bundle was sent; the ready bundle answers the next `ReadyRequest`.
@@ -1225,13 +1228,12 @@ struct Session {
     attack_until: f64,
 }
 
-/// The alien the lasers keep firing at, with the shot computed from the real data.
+/// What the lasers keep firing at.
 #[derive(Clone)]
 struct AttackTarget {
     id: i64,
     /// The target's name (the P.E.T.'s lasers use it like the ship's).
     name: String,
-    weapon: lo_world::Weapon,
 }
 
 /// The session's link to its map task.
@@ -1308,6 +1310,7 @@ impl Session {
             streak: Default::default(),
             held: Vec::new(),
             travel: Travel::default(),
+            fire: Default::default(),
             rng: Random::default(),
             map_pending: false,
             welcomed: false,
@@ -1807,6 +1810,7 @@ impl Session {
             );
             let reason = Some("bonus_abschussAlien");
             let tot = game.kills.gain(&mut p, &game.bank, o, reason, "");
+            self.fire.gun.killed(&game.lasers, &p, now);
             kill::note_kill(&mut p, &data["npc_id"], &o, now);
             let mut msgs = kill::reward_msgs(&game.items, uid, &tot, &o);
             if o.credits != 0 || o.uridium != 0 {
@@ -1965,6 +1969,7 @@ impl Session {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
                     }
+                    self.fire_tick(now).await;
                     let report = self.notice.flush(now);
                     if !report.is_empty() {
                         let _ = self.write(self.game.encode_msgs(report));
@@ -3976,6 +3981,9 @@ impl Session {
                         }
                         Some(_) | None => Ok(()),
                     };
+                }
+                if self.select_ammo(&mid, action_type).await? {
+                    return Ok(());
                 }
                 self.game.log(
                     "   LibreOrbit: MenuActionRequest (not a quick buy) not ported yet, no reply",
@@ -6700,192 +6708,8 @@ impl Session {
                 }
                 Ok(())
             }
-            "AttackLaserRequest" => {
-                // an unknown or friendly target: the fork returns without a word
-                let tid = d.msg.int("targetId").unwrap_or(0);
-                let npc = self
-                    .map_ask(|reply| lo_world::MapCmd::NpcInfo {
-                        id: tid,
-                        select: false,
-                        reply,
-                    })
-                    .await
-                    .flatten();
-                let hostile = npc.as_ref().is_some_and(|n| n.alive && !n.friendly);
-                if hostile {
-                    *self.combat_at.lock().unwrap_or_else(|e| e.into_inner()) =
-                        lo_core::pytime::now();
-                    let name = npc.map(|n| n.name).unwrap_or_default();
-                    let weapon = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        lo_game::combat::laser_weapon(
-                            &self.game.items,
-                            &self.game.lasers,
-                            &p,
-                            Some(&name),
-                            &mut self.rng,
-                            &self.game.combat,
-                            self.game.settings.multiplier("weapon_range", None),
-                        )
-                    };
-                    let _ = name;
-                    *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = Some(AttackTarget {
-                        id: tid,
-                        name: name.clone(),
-                        weapon: lo_world::Weapon {
-                            damage: weapon.damage,
-                            range: weapon.range,
-                            cooldown: weapon.cooldown,
-                            attack_type: weapon.attack_type,
-                        },
-                    });
-                } else if let Some((alive, faction, name)) = self
-                    .map_ask(|reply| lo_world::MapCmd::ShipInfo {
-                        id: lo_core::EntityId(tid.max(0) as u64),
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                {
-                    // another player (`player_combat.attack_error`, the checks that do not need clans/groups/DMZ)
-                    let uid = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        p.user_id().unwrap_or(0).max(0)
-                    };
-                    if !alive || tid == uid {
-                        return Ok(());
-                    }
-                    if !self.pvp_allowed(faction)? {
-                        return Ok(());
-                    }
-                    *self.combat_at.lock().unwrap_or_else(|e| e.into_inner()) =
-                        lo_core::pytime::now();
-                    let weapon = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        lo_game::combat::laser_weapon(
-                            &self.game.items,
-                            &self.game.lasers,
-                            &p,
-                            Some(&name),
-                            &mut self.rng,
-                            &self.game.combat,
-                            self.game.settings.multiplier("weapon_range", None),
-                        )
-                    };
-                    *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = Some(AttackTarget {
-                        id: tid,
-                        name: name.clone(),
-                        weapon: lo_world::Weapon {
-                            damage: weapon.damage,
-                            range: weapon.range,
-                            cooldown: weapon.cooldown,
-                            attack_type: weapon.attack_type,
-                        },
-                    });
-                }
-                Ok(())
-            }
-            "AttackRocketRequest" => {
-                // the same for rockets
-                let tid = d.msg.int("targetId").unwrap_or(0);
-                let hostile = self
-                    .map_ask(|reply| lo_world::MapCmd::NpcInfo {
-                        id: tid,
-                        select: false,
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                    .is_some_and(|n| n.alive && !n.friendly);
-                if hostile {
-                    // `attacked`: the rocket can miss where it is fired, so the pilot counts as fighting for the
-                    // out-of-combat window even between two shots.
-                    let now = lo_core::pytime::now();
-                    *self.combat_at.lock().unwrap_or_else(|e| e.into_inner()) = now;
-                    self.attack_until = self.attack_until.max(now + 5.0);
-                    let weapon = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        lo_game::combat::rocket_weapon(
-                            &self.game.items,
-                            &p,
-                            &self.game.world_data.cfg,
-                            &mut self.rng,
-                            &self.game.combat,
-                            self.game.settings.multiplier("weapon_range", None),
-                        )
-                    };
-                    if let (Some(w), Some(link)) = (weapon, &self.map) {
-                        let _ = link.handle.try_send(lo_world::MapCmd::Attack {
-                            player: link.player,
-                            target: lo_core::EntityId(tid as u64),
-                            weapon: lo_world::Weapon {
-                                damage: w.damage,
-                                range: w.range,
-                                cooldown: w.cooldown,
-                                attack_type: w.attack_type,
-                            },
-                        });
-                    }
-                } else if let Some((alive, faction, _name)) = self
-                    .map_ask(|reply| lo_world::MapCmd::ShipInfo {
-                        id: lo_core::EntityId(tid.max(0) as u64),
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                {
-                    // `player_combat.rocket`: an ordinary rocket at another player (special rockets have no
-                    // player-side effect yet and are ignored)
-                    let uid = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        p.user_id().unwrap_or(0).max(0)
-                    };
-                    if !alive || tid == uid || !self.pvp_allowed(faction)? {
-                        return Ok(());
-                    }
-                    let special = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        let ammo = p.d["selected"]
-                            .get("rocket")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        self.game.items.e["rockets"][ammo.as_str()]
-                            .get("special")
-                            .is_some_and(|v| v.as_bool().unwrap_or(false))
-                    };
-                    if special {
-                        return Ok(());
-                    }
-                    let now = lo_core::pytime::now();
-                    *self.combat_at.lock().unwrap_or_else(|e| e.into_inner()) = now;
-                    self.attack_until = self.attack_until.max(now + 5.0);
-                    let weapon = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        lo_game::combat::rocket_weapon(
-                            &self.game.items,
-                            &p,
-                            &self.game.world_data.cfg,
-                            &mut self.rng,
-                            &self.game.combat,
-                            self.game.settings.multiplier("weapon_range", None),
-                        )
-                    };
-                    if let (Some(w), Some(link)) = (weapon, &self.map) {
-                        let _ = link.handle.try_send(lo_world::MapCmd::Attack {
-                            player: link.player,
-                            target: lo_core::EntityId(tid as u64),
-                            weapon: lo_world::Weapon {
-                                damage: w.damage,
-                                range: w.range,
-                                cooldown: w.cooldown,
-                                attack_type: w.attack_type,
-                            },
-                        });
-                    }
-                }
-                Ok(())
-            }
+            "AttackLaserRequest" => self.laser_start(d.msg.int("targetId").unwrap_or(0)).await,
+            "AttackRocketRequest" => self.rocket(d.msg.int("targetId").unwrap_or(0)).await,
             "ExpeditionBackRequest" => {
                 // pve_modes.py: back to the company's home map (X-1), at its station.
                 let now = lo_core::pytime::now();
@@ -7301,16 +7125,7 @@ impl Session {
                 Ok(())
             }
             "AttackAbortLaserRequest" => {
-                // the attack ends: the client clears its attack state
-                *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                let uid = {
-                    let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    p.user_id().unwrap_or(0)
-                };
-                self.write(self.game.encode_msgs(vec![(
-                    "AttackAbortLaserCommand".to_string(),
-                    json!({"uid": uid}),
-                )]))?;
+                self.laser_stop();
                 Ok(())
             }
             "InstantRepairRequest" => {
@@ -7472,6 +7287,10 @@ impl Session {
                     },
                 };
                 if let Some(sel) = sel {
+                    // the attack ends when another target is selected
+                    if self.attacking().is_some_and(|t| t != tid) {
+                        self.laser_stop();
+                    }
                     *self.selected.lock().unwrap_or_else(|e| e.into_inner()) = Some(tid);
                     let mut msgs = vec![sel];
                     if hint {
@@ -10766,26 +10585,6 @@ impl Session {
                     if let Some(r) = inf.round.as_mut() {
                         r.spawned = true;
                     }
-                }
-            }
-        });
-        let alive = self.alive.clone();
-        let attack = self.attack.clone();
-        let fire = self.map.as_ref().map(|l| (l.handle.clone(), l.player));
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_millis(100));
-            while alive.load(std::sync::atomic::Ordering::SeqCst) {
-                tick.tick().await;
-                if let (Some((handle, player)), Some(target)) = (
-                    &fire,
-                    attack.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                ) {
-                    // The map enforces the weapon's cooldown; a repeat is ignored meanwhile.
-                    let _ = handle.try_send(lo_world::MapCmd::Attack {
-                        player: *player,
-                        target: lo_core::EntityId(target.id as u64),
-                        weapon: target.weapon,
-                    });
                 }
             }
         });

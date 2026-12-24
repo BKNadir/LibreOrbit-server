@@ -15,6 +15,31 @@ pub struct Weapon {
     pub attack_type: i32,
 }
 
+/// What the session's rules decided about a shot that hits; the map applies it (`world.hit_npc`, `player_combat._hit`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Blow {
+    pub damage: i64,
+    /// Damage to the shield alone, before the rest; what it takes away goes to the shooter (Shield Leech).
+    pub shield: i64,
+    /// `AttackTypeModule`: 0 rocket, 1 laser.
+    pub attack_type: i32,
+    /// A critical hit.
+    pub strike: bool,
+    /// The share the shield absorbs falls by this much (`shield_penetration`).
+    pub pierce: f64,
+    pub ammo: String,
+}
+
+/// A target as the shooter's rules need it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aim {
+    pub distance: f64,
+    pub name: String,
+    /// The alien's row; `None` for a player's ship.
+    pub data: Option<serde_json::Value>,
+    pub faction: i32,
+}
+
 /// The outcome of an attack.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AttackResult {
@@ -31,12 +56,136 @@ pub enum AttackResult {
 }
 
 impl MapState {
+    /// The target of `player`'s shot, `None` when it cannot be fired at any more.
+    pub fn aim(&self, player: PlayerId, target: EntityId, now: f64) -> Option<Aim> {
+        let from = self.pos_of(player, now)?;
+        if !self.ship(player).is_some_and(|s| s.alive) {
+            return None;
+        }
+        if let Some(a) = self.aliens.get(&target) {
+            return (a.hp > 0 && !a.kind.friendly).then(|| Aim {
+                distance: a.pos(now).distance(from),
+                name: a.kind.name.clone(),
+                data: Some(a.kind.data.clone()),
+                faction: 0,
+            });
+        }
+        let s = self.ships.get(&target)?;
+        (s.alive && s.player != player).then(|| Aim {
+            distance: s.pos(now).distance(from),
+            name: s.name.clone(),
+            data: None,
+            faction: s.faction,
+        })
+    }
+
+    /// A shot that hits -> (damage dealt, shield taken from the target).
+    pub fn strike(
+        &mut self,
+        player: PlayerId,
+        target: EntityId,
+        blow: &Blow,
+        now: f64,
+    ) -> (i64, i64) {
+        let mut blow = blow.clone();
+        // some aliens take damage from their own ammo only (`ammo_only`)
+        let refused = self.aliens.get(&target).is_some_and(|a| {
+            let only = a.kind.data.get("ammo_only").and_then(|v| v.as_array());
+            only.is_some_and(|l| !l.is_empty() && !l.iter().any(|x| x.as_str() == Some(&blow.ammo)))
+        });
+        if refused {
+            blow.damage = 0;
+            blow.shield = 0;
+        }
+        let drained = self.drain_shield(player, target, &blow, now);
+        let hp = |m: &MapState| m.aliens.get(&target).map(|a| a.hp + a.shield);
+        if blow.damage <= 0 && !(refused && hp(self).is_some()) {
+            return (drained, drained);
+        }
+        let weapon = Weapon {
+            damage: blow.damage,
+            range: f64::INFINITY,
+            cooldown: 0.0,
+            attack_type: blow.attack_type,
+        };
+        let dealt = match self.attack_with(player, target, &weapon, &blow, now) {
+            AttackResult::Hit { damage, .. } | AttackResult::Killed { damage } => damage,
+            _ => 0,
+        };
+        (drained + dealt, drained)
+    }
+
+    /// The shield-only part of a shot (SAB-50, CBO-100): it never touches the hull.
+    fn drain_shield(&mut self, player: PlayerId, target: EntityId, blow: &Blow, now: f64) -> i64 {
+        if blow.shield <= 0 {
+            return 0;
+        }
+        let Some(ship_id) = self.ship_id_of(player) else {
+            return 0;
+        };
+        let victim = self.ships.get(&target).map(|s| s.player);
+        let (taken, hp, left) = if let Some(a) = self.aliens.get_mut(&target) {
+            let taken = blow.shield.min(a.shield).max(0);
+            a.shield -= taken;
+            a.last_hit = now;
+            a.engaged = Some(player);
+            (taken, a.hp, a.shield)
+        } else if let Some(s) = self.ships.get_mut(&target).filter(|s| s.alive) {
+            let taken = if s.effects.invulnerable(now) {
+                0
+            } else {
+                blow.shield.min(s.shield).max(0)
+            };
+            s.shield -= taken;
+            let (hp, shield) = (s.hp, s.shield);
+            s.tell(crate::msg::SessionMsg::Damaged { hp, shield });
+            (taken, hp, shield)
+        } else {
+            return 0;
+        };
+        self.end_protection(player);
+        let packet = crate::msg::OutPacket {
+            class: "AttackHitCommand",
+            data: serde_json::json!({
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": blow.attack_type},
+                "attackerId": ship_id.0, "victimId": target.0, "victimHitpoints": hp, "victimShield": left,
+                "victimNanoHull": 0, "damage": taken, "skilled": blow.attack_type == 1, "strike": blow.strike,
+                "cannonType": 0,
+            }),
+        };
+        if let Some(victim) = victim {
+            self.mirror(&[player, victim], std::slice::from_ref(&packet));
+            self.send_only(player, vec![packet.clone()]);
+            self.send_only(victim, vec![packet]);
+        } else {
+            self.send_packets(player, vec![packet]);
+            self.on_alien_hit(target, player, now);
+            self.announce_selection(target);
+        }
+        taken
+    }
+
     /// Applies one shot at an alien `target` (the player's ship is at `from`).
     pub fn attack(
         &mut self,
         player: PlayerId,
         target: EntityId,
         weapon: &Weapon,
+        now: f64,
+    ) -> AttackResult {
+        let plain = Blow {
+            attack_type: 1,
+            ..Blow::default()
+        };
+        self.attack_with(player, target, weapon, &plain, now)
+    }
+
+    fn attack_with(
+        &mut self,
+        player: PlayerId,
+        target: EntityId,
+        weapon: &Weapon,
+        blow: &Blow,
         now: f64,
     ) -> AttackResult {
         let Some(ship_id) = self.ship_id_of(player) else {
@@ -52,7 +201,7 @@ impl MapState {
         self.end_protection(player);
         // Another player's ship (`player_combat.py`): its own attack path.
         if !self.aliens.contains_key(&target) && self.ships.contains_key(&target) {
-            return self.attack_ship(player, target, weapon, now);
+            return self.attack_ship(player, target, weapon, blow, now);
         }
         let Some(alien_pos) = self.aliens.get(&target).map(|a| a.pos(now)) else {
             return AttackResult::NoTarget;
@@ -85,7 +234,11 @@ impl MapState {
         };
         let (target_hp, target_shield, absorb) = {
             let a = &self.aliens[&target];
-            (a.hp, a.shield, a.kind.shield_absorb.clamp(0.0, 1.0))
+            (
+                a.hp,
+                a.shield,
+                (a.kind.shield_absorb - blow.pierce).clamp(0.0, 1.0),
+            )
         };
         let to_shield = if self.aliens[&target].kind.managed {
             0
@@ -104,8 +257,8 @@ impl MapState {
                 "victimShield": shield,
                 "victimNanoHull": 0,
                 "damage": damage,
-                "skilled": true,
-                "strike": false,
+                "skilled": blow.attack_type == 1,
+                "strike": blow.strike,
                 "cannonType": 0,
             }),
         };
@@ -229,6 +382,7 @@ impl MapState {
         player: PlayerId,
         target: EntityId,
         weapon: &Weapon,
+        blow: &Blow,
         now: f64,
     ) -> AttackResult {
         let Some(ship_id) = self.ship_id_of(player) else {
@@ -277,8 +431,8 @@ impl MapState {
                 "victimShield": shield,
                 "victimNanoHull": 0,
                 "damage": damage,
-                "skilled": true,
-                "strike": false,
+                "skilled": blow.attack_type == 1,
+                "strike": blow.strike,
                 "cannonType": 0,
             }),
         };

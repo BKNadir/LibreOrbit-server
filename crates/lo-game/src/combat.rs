@@ -1,22 +1,6 @@
-//! The player's weapons, computed from the real data: `items.json` (lasers, ammo, rockets), `lasers.rs`'s
-//! multipliers and `npc.json`'s `combat` block (range, cadence, damage roll).
-//!
-//! The map only receives the result (`Weapon`), so the simulation stays free of game rules.
+//! `npc.json`'s `combat` block: ranges, cadences and damage roll. The pilot's own shots are in `shot.rs`.
 
-use crate::items::ItemData;
-use crate::lasers::Lasers;
-use lo_core::pyrandom::Random;
-use lo_save::Profile;
 use serde_json::Value;
-
-/// The damage/range/cadence of one shot, and the protocol's attack type (0 rocket, 1 laser).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WeaponStats {
-    pub damage: i64,
-    pub range: f64,
-    pub cooldown: f64,
-    pub attack_type: i32,
-}
 
 /// `npc.json`'s `combat` block (the values combat uses).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,78 +63,4 @@ impl CombatCfg {
             damage_random: dr,
         }
     }
-}
-
-fn equipped_lasers(p: &Profile, lasers: &Lasers) -> Vec<String> {
-    p.d["equipment"]["laser"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .filter(|l| lasers.has(l))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The laser's shot: each fitted laser's damage, the ammo multiplier and the damage roll (`laser_damage`).
-pub fn laser_weapon(
-    items: &ItemData,
-    lasers: &Lasers,
-    p: &Profile,
-    target: Option<&str>,
-    rng: &mut Random,
-    cfg: &CombatCfg,
-    weapon_range: f64,
-) -> WeaponStats {
-    let ship = equipped_lasers(p, lasers);
-    let base: f64 = ship.iter().map(|l| lasers.hit(l, target, false, rng)).sum();
-    let base = if base > 0.0 { base } else { 65.0 };
-    let ammo = p.d["selected"]
-        .get("laser")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let mult = items
-        .e
-        .get("laser_ammo")
-        .and_then(|a| a.get(ammo))
-        .and_then(|a| a.get("multiplier"))
-        .and_then(Value::as_f64)
-        .unwrap_or(1.0);
-    let roll = rng.uniform(cfg.damage_random.0, cfg.damage_random.1);
-    let (lo, hi) = (cfg.damage_random.0, cfg.damage_random.1);
-    let _ = (lo, hi);
-    WeaponStats {
-        damage: (base * mult * roll) as i64,
-        range: (cfg.laser_range * weapon_range * lasers.range_factor(&ship)).trunc(),
-        cooldown: cfg.laser_interval,
-        attack_type: 1,
-    }
-}
-
-/// The selected rocket's shot (`AttackRocketRequest`): its own damage and range, a 4 s cooldown.
-pub fn rocket_weapon(
-    items: &ItemData,
-    p: &Profile,
-    npc: &Value,
-    rng: &mut Random,
-    cfg: &CombatCfg,
-    weapon_range: f64,
-) -> Option<WeaponStats> {
-    let ammo = p.d["selected"].get("rocket").and_then(Value::as_str)?;
-    let r = items.e.get("rockets")?.get(ammo)?;
-    let damage = r.get("damage").and_then(Value::as_f64)?;
-    let range = npc["combat"]["rocket_ranges"]
-        .get(ammo)
-        .and_then(Value::as_f64)
-        .unwrap_or(cfg.rocket_range);
-    let range = (range * weapon_range).trunc();
-    let roll = rng.uniform(cfg.damage_random.0, cfg.damage_random.1);
-    Some(WeaponStats {
-        damage: (damage * roll) as i64,
-        range,
-        cooldown: cfg.rocket_cooldown,
-        attack_type: 0,
-    })
 }

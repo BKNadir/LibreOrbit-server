@@ -30,6 +30,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     answer and the draft after each step; `--part=<name>` for one part, `--verbose`);
   * friend server and shared maps: `tools/friends_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (joining, polling, extra
     players, kick, then two players on one map; about 40 s, both servers side by side in private networks);
+  * the pilot's shots: `tools/shot_diff/compare.py <OpenOrbit>` (same seeded salvos: hull and shield damage, critical hits, beam color,
+    range, the ammo taken when one runs out);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the
