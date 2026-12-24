@@ -752,6 +752,55 @@ impl MapState {
         }
     }
 
+    /// `alien.flees`: the map's own strays do; helpers, wave aliens, immobile ones, special bosses, the Barracuda and the Hooligan do not,
+    /// and nobody on the pirate and walled maps (`never`).
+    fn flees(&self, id: EntityId) -> bool {
+        let Some(a) = self.aliens.get(&id) else {
+            return false;
+        };
+        let has = |k: &str| a.kind.abilities.get(k).is_some();
+        let special = self.low_hp["special"].as_array().into_iter().flatten();
+        !(self.low_hp["never"].as_bool().unwrap_or(false)
+            || a.summoned
+            || a.kind.hunt
+            || a.kind.passive
+            || a.kind.managed
+            || has("kamikaze_threshold")
+            || has("player_speed")
+            || special
+                .filter_map(serde_json::Value::as_str)
+                .any(|t| t == a.kind.tip))
+    }
+
+    /// `alien.flee_spot`: the edge point farthest from the ship, without going through a zone; else where it is.
+    fn flee_spot(&self, here: Pos, ship: Pos, margin: f64) -> Pos {
+        let (w, h) = self.map_size;
+        if w <= 0.0 || h <= 0.0 {
+            return Pos::new(here.x * 2.0 - ship.x, here.y * 2.0 - ship.y);
+        }
+        let zones: Vec<&crate::msg::PeaceZone> = self
+            .ships
+            .values()
+            .flat_map(|s| s.stance.zones.iter())
+            .collect();
+        let mut best = here;
+        let mut far = -1.0;
+        for x in [margin, (w / 2.0).floor(), w - margin] {
+            for y in [margin, (h / 2.0).floor(), h - margin] {
+                let p = Pos::new(x, y);
+                let d = p.distance(ship);
+                if p != Pos::new((w / 2.0).floor(), (h / 2.0).floor())
+                    && d > far
+                    && !crate::alien::near_zone(&zones, p, 600.0)
+                    && !crate::alien::crosses(&zones, here, p)
+                {
+                    (best, far) = (p, d);
+                }
+            }
+        }
+        best
+    }
+
     fn flee_step(&mut self, now: f64) {
         let low = self.low_hp.clone();
         if !low.is_object() {
@@ -761,13 +810,19 @@ impl MapState {
         let return_ratio = f(&low["return_ratio"]);
         let regen = &low["regeneration"];
         let hp_sec = f(&regen["hp_ratio_per_sec"]);
+        let shield_sec = f(&regen["shield_ratio_per_sec"]);
         let cooldown = f(&regen["cooldown_sec"]);
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();
         for id in ids {
             let Some(x) = self.facts(id, now) else {
                 continue;
             };
-            if x.summoned || x.speed <= 0.0 {
+            // held in place: it keeps its phase and does not move
+            let held = self
+                .aliens
+                .get(&id)
+                .is_some_and(|a| a.effects.immobile(now));
+            if x.summoned || x.speed <= 0.0 || x.frozen || held {
                 continue;
             }
             if x.flee.is_none() {
@@ -797,24 +852,25 @@ impl MapState {
                             a.ab.insert(format!("flee_{r}"), now);
                         }
                     }
-                } else if x.hp <= 0 || (x.hp as f64) >= x.max_hp as f64 * ratio {
+                } else if x.hp <= 0 || (x.hp as f64) >= x.max_hp as f64 * ratio || !self.flees(id) {
                     continue;
                 }
-                let Some(player) = x.engaged else {
+                let away = x.engaged.and_then(|p| self.player_pos(p, now)).or_else(|| {
+                    let near = |s: &&crate::state::ShipEntity| s.pos(now).distance(x.pos);
+                    let ships = self.ships.values().filter(|s| s.alive);
+                    ships
+                        .min_by(|a, b| near(a).total_cmp(&near(b)))
+                        .map(|s| s.pos(now))
+                });
+                let Some(ppos) = away else {
                     continue;
                 };
-                let Some(ppos) = self.player_pos(player, now) else {
-                    continue;
-                };
-                let (w, h) = self.map_size;
-                let target = if w > 0.0 && h > 0.0 {
-                    Pos::new(
-                        if x.pos.x < ppos.x { 600.0 } else { w - 600.0 },
-                        if x.pos.y < ppos.y { 600.0 } else { h - 600.0 },
-                    )
-                } else {
-                    Pos::new(x.pos.x * 2.0 - ppos.x, x.pos.y * 2.0 - ppos.y)
-                };
+                let target = self.flee_spot(x.pos, ppos, f(&low["edge_margin"]));
+                self.log(format!(
+                    "   {} fleeing at low HP (HP %{})",
+                    x.name,
+                    100 * x.hp / x.max_hp
+                ));
                 let ms = self
                     .aliens
                     .get_mut(&id)
@@ -824,7 +880,8 @@ impl MapState {
                             reload: 0.0,
                             park: false,
                         });
-                        a.mover.go(target.x, target.y, x.speed, now, None)
+                        a.mover
+                            .go(target.x, target.y, x.speed * x.speed_factor, now, None)
                     })
                     .unwrap_or(0);
                 self.send_move_alien(id, target, ms);
@@ -843,7 +900,15 @@ impl MapState {
                     let ms = self
                         .aliens
                         .get_mut(&id)
-                        .map(|a| a.mover.go(st.target.x, st.target.y, x.speed, now, None))
+                        .map(|a| {
+                            a.mover.go(
+                                st.target.x,
+                                st.target.y,
+                                x.speed * x.speed_factor,
+                                now,
+                                None,
+                            )
+                        })
                         .unwrap_or(0);
                     self.send_move_alien(id, st.target, ms);
                 } else if x.pos.distance(st.target) <= 150.0
@@ -851,10 +916,20 @@ impl MapState {
                 {
                     a.flee.as_mut().expect("flee").park = true;
                     a.engaged = None;
+                    self.log(format!(
+                        "   {} parked in the corner: ({},{})",
+                        x.name, x.pos.x as i64, x.pos.y as i64
+                    ));
                 }
                 continue;
             }
-            if x.hp as f64 >= x.max_hp as f64 * return_ratio {
+            // parked: it does not answer when hit
+            if let Some(a) = self.aliens.get_mut(&id) {
+                a.engaged = None;
+            }
+            if x.hp as f64 >= x.max_hp as f64 * return_ratio
+                && x.shield as f64 >= x.max_shield as f64 * return_ratio
+            {
                 if let Some(a) = self.aliens.get_mut(&id) {
                     a.flee = None;
                     a.next_think = now;
@@ -865,6 +940,8 @@ impl MapState {
                 let gain = (x.max_hp as f64 * hp_sec) as i64;
                 if let Some(a) = self.aliens.get_mut(&id) {
                     a.hp = (a.hp + gain).min(x.max_hp);
+                    let more = (x.max_shield as f64 * shield_sec) as i64;
+                    a.shield = (a.shield + more).min(x.max_shield);
                     if let Some(st) = a.flee.as_mut() {
                         st.reload = now + 1.0;
                     }

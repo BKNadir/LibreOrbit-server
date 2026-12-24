@@ -16,7 +16,10 @@ pub mod state;
 pub use alien::{AlienEntity, AlienKind};
 pub use combat::{Aim, AttackResult, Blow, Weapon};
 pub use loot::{BoxEntity, MineEntity, OreEntity};
-pub use msg::{Defense, MapCmd, NpcSnapshot, OutPacket, RewardDelta, SessionMsg, ShipSnapshot};
+pub use msg::{
+    Defense, MapCmd, NpcSnapshot, OutPacket, PeaceZone, RewardDelta, SessionMsg, ShipSnapshot,
+    Stance,
+};
 pub use state::{MapState, Portal, ShipEntity};
 
 use lo_core::{Clock, EntityId, MapId};
@@ -304,6 +307,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Strike { player, target, blow, reply }) => {
                     let _ = reply.send(state.strike(player, target, &blow, clock.now()));
                 }
+                Some(MapCmd::Stance { player, stance }) => state.set_stance(player, stance),
                 Some(MapCmd::Defense { player, defense }) => state.set_defense(player, *defense),
                 Some(MapCmd::Refill { player, hp, shield }) => state.refill(player, hp, shield),
                 Some(MapCmd::Collect { player, target }) => {

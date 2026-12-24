@@ -526,6 +526,7 @@ impl Game {
             reward_multiplier: multiplier,
             notice_distance: 0.0,
             keep: 0.0,
+            follow: None,
             respawn: 0.0,
             managed: false,
             tip: tip.to_string(),
@@ -614,7 +615,8 @@ impl Game {
                         .and_then(Value::as_f64)
                         .unwrap_or(self.combat.npc_notice_distance)
                         * self.settings.multiplier("npc_notice", None),
-                    keep: 200.0,
+                    keep: 0.0,
+                    follow: self.world_data.follow(tip, aggressive),
                     respawn: self.combat.respawn_sec.0,
                     managed: d.get("managed").is_some_and(truthy),
                     tip: tip.clone(),
@@ -656,6 +658,7 @@ impl Game {
             reward_multiplier: 1.0,
             notice_distance: 0.0,
             keep: 0.0,
+            follow: None,
             respawn: 0.0,
             managed: true,
             tip: tip.to_string(),
@@ -3572,9 +3575,12 @@ impl Session {
                 // The map's CBS asteroids (`show_assets`; vacant ones here).
                 let cbs = {
                     let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    self.game
-                        .cbs_assets
-                        .vacant_msgs(&self.game.links, map_id, &p)
+                    self.game.cbs_assets.vacant_msgs(
+                        &self.game.templates,
+                        &self.game.links,
+                        map_id,
+                        &p,
+                    )
                 };
                 if !cbs.is_empty() {
                     let _ = self.write(self.game.encode_msgs(cbs));
@@ -8807,6 +8813,7 @@ impl Session {
         let radiation = self.radiation_since.is_some();
         let void = !dead && !jumping && (attacking || now < self.attack_until);
         let ready = !dead && !jumping && now - last_combat >= out_of_combat && here;
+        self.send_stance(pos, now, void, dead || jumping);
         if gid == self.near_gate
             && peace == self.gate_peace
             && self.station_inside == Some(inside)
@@ -9922,9 +9929,19 @@ impl Session {
                 box_drop,
             });
             let (mw, mh) = game.links.map_size(map_id);
+            let mut low_hp = game.world_data.low_hp.clone();
+            if low_hp.is_object() {
+                let special = game.world_data.cfg["combat"]["respawn_special"].as_object();
+                low_hp["special"] =
+                    json!(special.map_or(Vec::new(), |m| m.keys().collect::<Vec<_>>()));
+                low_hp["never"] = json!(
+                    game.links.map_class(map_id).starts_with("5-")
+                        || game.links.layout.navigates(map_id)
+                );
+            }
             let _ = handle.try_send(lo_world::MapCmd::Kinds {
                 kinds: game.all_alien_kinds(),
-                low_hp: game.world_data.low_hp.clone(),
+                low_hp,
                 map_size: (mw as f64, mh as f64),
                 capsule_types: game.world_data.capsule_types.clone(),
             });
@@ -10028,6 +10045,7 @@ impl Session {
                         .unwrap_or(game.combat.npc_notice_distance)
                         * game.settings.multiplier("npc_notice", None),
                     keep: self.rng.uniform(90.0, 310.0),
+                    follow: None,
                     respawn: self
                         .rng
                         .uniform(game.combat.respawn_sec.0, game.combat.respawn_sec.1)
@@ -10088,6 +10106,7 @@ impl Session {
             let link = MapLink { player, handle };
             *game.map.lock().unwrap_or_else(|e| e.into_inner()) = Some(link.clone());
             self.map = Some(link);
+            self.forget_stance();
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);

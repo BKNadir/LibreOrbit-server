@@ -91,6 +91,18 @@ pub struct WorldData {
 }
 
 impl WorldData {
+    /// `passive_follow` for a type: (distance, nearby, spread), `None` for an aggressive or excluded one.
+    pub fn follow(&self, tip: &str, aggressive: bool) -> Option<(f64, f64, f64)> {
+        let t = &self.cfg["combat"]["passive_follow"];
+        let out = t["exclude"].as_array().into_iter().flatten();
+        let excluded = out.filter_map(Value::as_str).any(|h| tip.starts_with(h));
+        if aggressive || excluded {
+            return None;
+        }
+        let f = |k: &str| t[k].as_f64();
+        Some((f("distance")?, f("nearby")?, f("spread")?))
+    }
+
     /// The abilities of a type (`alien_abilities.json` by the client `npc_id`).
     pub fn ability_for(&self, d: &Value) -> Value {
         d.get("npc_id")

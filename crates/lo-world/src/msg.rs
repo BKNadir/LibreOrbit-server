@@ -106,6 +106,43 @@ pub struct ShipSnapshot {
     pub faction: i32,
 }
 
+/// A protected zone; `station`: the pilot's own station, which an alien answering back may enter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeaceZone {
+    pub x: f64,
+    pub y: f64,
+    pub r: f64,
+    pub station: bool,
+}
+
+impl PeaceZone {
+    pub fn holds(&self, x: f64, y: f64, margin: f64) -> bool {
+        (x - self.x).hypot(y - self.y) <= self.r + margin
+    }
+}
+
+/// Whether aliens may go after a ship; its session sends it when something changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stance {
+    /// The protected zone the ship is in.
+    pub peace: Option<PeaceZone>,
+    /// The pilot fights (`hero_fighting`): the zone does not protect him from the aliens chasing him.
+    pub fighting: bool,
+    /// Hidden: no new alien notices it, one already chasing goes on.
+    pub cloaked: bool,
+    /// Jumping: nobody chases it.
+    pub gone: bool,
+    /// The zones aliens stay out of (`zone_circles`).
+    pub zones: std::sync::Arc<Vec<PeaceZone>>,
+}
+
+impl Stance {
+    /// `hero_safe`: the aliens let go of the chase.
+    pub fn safe(&self) -> bool {
+        self.gone || (self.peace.is_some() && !self.fighting)
+    }
+}
+
 /// What protects a ship: its session computes it from the profile and refreshes it every second.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Defense {
@@ -454,6 +491,10 @@ pub enum MapCmd {
         target: EntityId,
         blow: crate::combat::Blow,
         reply: tokio::sync::oneshot::Sender<(i64, i64)>,
+    },
+    Stance {
+        player: PlayerId,
+        stance: Stance,
     },
     Defense {
         player: PlayerId,

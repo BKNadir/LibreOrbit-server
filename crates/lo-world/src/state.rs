@@ -30,6 +30,9 @@ pub struct ShipEntity {
     /// The on-the-spot repair's attack protection is on (`world.invuln_until`): its visual closes when it ends.
     pub protection_on: bool,
     pub defense: crate::msg::Defense,
+    pub stance: crate::msg::Stance,
+    /// The last combat state line and when (`combat_sent`).
+    combat_sent: (i64, f64),
     out: UnboundedSender<SessionMsg>,
 }
 
@@ -282,6 +285,14 @@ impl MapState {
         self.ship(player).map(|s| s.pos(now))
     }
 
+    pub fn set_stance(&mut self, player: PlayerId, stance: crate::msg::Stance) {
+        if let Some(id) = self.by_player.get(&player).copied()
+            && let Some(ship) = self.ships.get_mut(&id)
+        {
+            ship.stance = stance;
+        }
+    }
+
     /// The ship's protection; a new maximum (equipment, formation) brings the profile's HP and shield with it.
     pub fn set_defense(&mut self, player: PlayerId, d: crate::msg::Defense) {
         if let Some(id) = self.by_player.get(&player).copied()
@@ -419,6 +430,8 @@ impl MapState {
                 hp: ship.hp,
                 shield: ship.shield,
                 defense: Default::default(),
+                stance: Default::default(),
+                combat_sent: (-1, 0.0),
                 max_hp: ship.hp.max(1),
                 max_shield: ship.shield.max(0),
                 alive: true,
@@ -1627,6 +1640,43 @@ impl MapState {
 
     /// `world.end_invuln`: the on-the-spot repair's attack protection ends (its time ran out or the player
     /// attacked): the effect goes and the client's shield visual closes.
+    /// `flee_range`: some aliens shoot farther while they flee.
+    fn fire_range(&self, a: &AlienEntity) -> f64 {
+        let r = a.kind.range.max(1.0);
+        let boost = &self.low_hp["range_boost"];
+        let name = a.kind.name.to_lowercase();
+        let mut names = boost["name"].as_array().into_iter().flatten();
+        if a.flee.is_some() && names.any(|n| n.as_str().is_some_and(|n| name.contains(n))) {
+            r * boost["multiplier"].as_f64().unwrap_or(1.0)
+        } else {
+            r
+        }
+    }
+
+    /// `combat_state`: 0 out of range, 1 the battle continues, 2 escaped; the same one at most every 5 s.
+    pub(crate) fn combat_state(&mut self, player: PlayerId, state: i64, now: f64) {
+        let Some(ship) = self
+            .by_player
+            .get(&player)
+            .copied()
+            .and_then(|id| self.ships.get_mut(&id))
+        else {
+            return;
+        };
+        let (last, t) = ship.combat_sent;
+        if state == last && now - t < 5.0 {
+            return;
+        }
+        ship.combat_sent = (state, now);
+        self.send_packets(
+            player,
+            vec![OutPacket {
+                class: "CombatStateCommand",
+                data: json!({"combatState": state}),
+            }],
+        );
+    }
+
     /// `npc_hit_flush`: the damage of a second's shots goes out as one hit.
     fn alien_hits(&mut self, now: f64) {
         let due: Vec<(EntityId, String, PlayerId, i64)> = self
@@ -1672,10 +1722,10 @@ impl MapState {
                 .by_player
                 .get(&p)
                 .and_then(|id| self.ships.get(id))
-                .filter(|s| s.alive);
+                .filter(|s| s.alive && !s.stance.safe());
             let on = a.engaged == Some(p)
                 && !a.effects.frozen(now)
-                && ship.is_some_and(|s| s.pos(now).distance(a.pos(now)) <= a.kind.range.max(1.0));
+                && ship.is_some_and(|s| s.pos(now).distance(a.pos(now)) <= self.fire_range(a));
             if !on {
                 ended.push((a.id, p));
             }
@@ -1965,7 +2015,6 @@ impl MapState {
             .filter(|s| s.alive)
             .map(|s| (s.player, s.id, s.pos(now)))
             .collect();
-        let ship_pos: Vec<(PlayerId, Pos)> = ships.iter().map(|(p, _, pos)| (*p, *pos)).collect();
         // The P.E.T.s follow their ships (`pet.follow`) and their mines pulse (`pet.mine_step`).
         self.pet_step(now);
         self.pet_mines_step(now);
@@ -2029,21 +2078,54 @@ impl MapState {
         for line in sped_up {
             self.log(line);
         }
+        let prey: Vec<crate::alien::Prey> = ships
+            .iter()
+            .filter_map(|(player, id, pos)| {
+                let stance = self.ships.get(id)?.stance.clone();
+                Some(crate::alien::Prey {
+                    player: *player,
+                    pos: *pos,
+                    stance,
+                })
+            })
+            .collect();
+        let (w, h) = match self.map_size {
+            (w, h) if w > 0.0 && h > 0.0 => (w, h),
+            _ => (20000.0, 20000.0),
+        };
+        let mut escaped = Vec::new();
+        let mut noticed = Vec::new();
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();
         let mut moved = HashSet::new();
         for id in &ids {
-            if let Some(a) = self.aliens.get_mut(id)
-                && a.think(now, &mut self.rng, 20000.0, 20000.0, &ship_pos)
-            {
-                moved.insert(*id);
+            if let Some(a) = self.aliens.get_mut(id) {
+                let before = a.engaged;
+                if a.think(now, &mut self.rng, w, h, &prey) {
+                    moved.insert(*id);
+                }
+                escaped.extend(a.escaped.take());
+                if before.is_none()
+                    && let Some(p) = a.engaged
+                    && let Some(s) = prey.iter().find(|s| s.player == p)
+                {
+                    let d = s.pos.distance(a.pos(now)) as i64;
+                    noticed.push(format!("   {} attacking (distance {d})", a.kind.name));
+                }
             }
+        }
+        for line in noticed {
+            self.log(line);
+        }
+        for p in escaped {
+            self.combat_state(p, 2, now);
         }
         for id in ids {
             let Some(alien) = self.aliens.get(&id) else {
                 continue;
             };
             // only an alien that noticed the player (or was hit) fires; a passive one never does (`npc_think`)
-            if alien.kind.passive || alien.engaged.is_none() || now < alien.next_shot {
+            let parked = alien.flee.as_ref().is_some_and(|f| f.park);
+            if alien.kind.passive || parked || alien.engaged.is_none() || now < alien.next_shot {
                 continue;
             }
             let (apos, damage, range, period) = (
@@ -2053,12 +2135,14 @@ impl MapState {
                         + alien.effects.damage_bonus(now)
                         + alien.ab.get("damage_bonus").copied().unwrap_or(0.0)))
                 .round() as i64,
-                alien.kind.range.max(1.0),
+                self.fire_range(alien),
                 alien.kind.period.max(0.1),
             );
             let Some((player, ship_id, _)) = ships.iter().find(|(p, id, pos)| {
                 Some(*p) == alien.engaged
-                    && self.ships.get(id).is_some_and(|s| s.alive)
+                    && self.ships.get(id).is_some_and(|s| {
+                        s.alive && !s.stance.safe() && !s.effects.invulnerable(now)
+                    })
                     && pos.distance(apos) <= range
             }) else {
                 continue;
@@ -2146,7 +2230,11 @@ impl MapState {
                 continue;
             }
             let Some((player, _, pos)) = ships.iter().find(|(p, ship, _)| {
-                Some(*p) == a.engaged && self.ships.get(ship).is_some_and(|s| s.alive)
+                Some(*p) == a.engaged
+                    && self
+                        .ships
+                        .get(ship)
+                        .is_some_and(|s| s.alive && !s.stance.safe())
             }) else {
                 continue;
             };
@@ -3136,11 +3224,6 @@ impl MapState {
                                          "x": b.pos.x as i64, "y": b.pos.y as i64}),
                         }]));
                     }
-                } else if seen {
-                    let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
-                        class: "RemoveCollectableCommand",
-                        data: json!({"collected": false, "hash": b.hash}),
-                    }]));
                 }
             }
             for o in self.ores.values() {
@@ -3157,14 +3240,10 @@ impl MapState {
                                          "x": o.pos.x as i64, "y": o.pos.y as i64}),
                         }]));
                     }
-                } else if seen {
-                    let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
-                        class: "RemoveCollectableCommand",
-                        data: json!({"collected": false, "hash": o.hash}),
-                    }]));
                 }
             }
         }
+        // out of view, or collected: the client forgets it
         for (player, hash) in self.box_visible.difference(&boxes_now) {
             if let Some(ship) = self.ships.values().find(|s| s.player == *player) {
                 let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {

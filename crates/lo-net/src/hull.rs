@@ -13,6 +13,10 @@ pub(crate) struct Hull {
     next_shield: f64,
     next_second: f64,
     music: bool,
+    /// What the map was last told about the zones and the cloak.
+    stance: Option<lo_world::Stance>,
+    /// The map's asteroids (`exclusion_zones`).
+    asteroids: Option<(i64, Vec<lo_game::gate_check::Zone>)>,
 }
 
 fn num(v: Option<&Value>) -> f64 {
@@ -255,6 +259,74 @@ impl Session {
             });
         }
         self.tell_map(0.0, gain);
+    }
+
+    /// The new map knows nothing of the ship yet.
+    pub(crate) fn forget_stance(&mut self) {
+        self.hull.stance = None;
+    }
+
+    /// The zone around the ship, the fight and the cloak: what lets the aliens chase it.
+    pub(crate) fn send_stance(&mut self, pos: lo_world::Pos, now: f64, fighting: bool, gone: bool) {
+        let game = self.game.clone();
+        let Some(gc) = self.gate_ctx.as_ref() else {
+            return;
+        };
+        let zone = |station: bool| {
+            move |&(x, y, r): &(f64, f64, f64)| lo_world::PeaceZone { x, y, r, station }
+        };
+        let place = |s: &Value| {
+            let f = |k: &str| num(s.get(k));
+            (f("posX"), f("posY"), f("peaceRadius"))
+        };
+        let mut soft: Vec<_> = gc.safe.iter().chain(&gc.givers).map(zone(false)).collect();
+        if gc.dmz_after.is_none_or(|t| now <= gc.entered + t) {
+            soft.extend(gc.gate_peace.iter().map(zone(false)));
+        }
+        let home = gc.home.as_ref().map(|s| zone(true)(&place(s)));
+        let peace = home
+            .iter()
+            .chain(&soft)
+            .find(|z| z.holds(pos.x, pos.y, 0.0))
+            .copied();
+        if self.hull.asteroids.as_ref().map(|a| a.0) != Some(gc.map_id) {
+            let z = game
+                .cbs_assets
+                .zones(&game.templates, &game.links, gc.map_id);
+            self.hull.asteroids = Some((gc.map_id, z));
+        }
+        let asteroids = self.hull.asteroids.as_ref().map(|a| a.1.as_slice());
+        let mut zones: Vec<_> = asteroids
+            .unwrap_or_default()
+            .iter()
+            .map(zone(true))
+            .collect();
+        zones.extend(gc.station.as_ref().map(|s| zone(true)(&place(s))));
+        zones.extend(soft);
+        let cloaked = ship_ability::cloaked(&game.items, &game.lock(), now);
+        let old = self.hull.stance.as_ref();
+        let zones = match old {
+            Some(o) if *o.zones == zones => o.zones.clone(),
+            _ => Arc::new(zones),
+        };
+        let new = lo_world::Stance {
+            peace,
+            fighting,
+            cloaked,
+            gone,
+            zones,
+        };
+        if old == Some(&new) {
+            return;
+        }
+        if let Some(link) = &self.map
+            && link.handle.try_send(lo_world::MapCmd::Stance {
+                player: link.player,
+                stance: new.clone(),
+            })
+        {
+            self.hull.stance = Some(new);
+        }
     }
 
     fn defense(
