@@ -880,7 +880,7 @@ impl MapState {
             data: json!({"userId": id.0, "x": to.x as i64, "y": to.y as i64, "timeToTarget": ms}),
         };
         for player in observers {
-            self.send_packets(player, vec![packet.clone()]);
+            self.send_only(player, vec![packet.clone()]);
         }
     }
 

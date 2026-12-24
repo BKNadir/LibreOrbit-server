@@ -15,6 +15,7 @@ pub const LOOT: &str = "olay_puani:";
 /// `RK.DEFAULT_REWARD`: the congratulation window's own reward type.
 const DEFAULT_REWARD: i64 = 3;
 
+#[derive(Clone)]
 pub struct EventPoints {
     /// `events.json` (the events' names and `scoring`).
     d: Value,

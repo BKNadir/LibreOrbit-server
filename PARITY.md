@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **41 complets**, 38 partiels,
-  42 à faire.
+- Modules Python : **41 complets**, 41 partiels,
+  39 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -531,7 +531,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `mimesis_chest.py` | 117 | à porter |
 | [x] | `mode_passes.py` | 128 | lo-game::mode_passes (fenêtres Voyagers/Trinity, points et ratio VIP, statuts, réclamation simple et tout-réclamer, achat VIP, OS Trinity, report du mois précédent `pay_carry` ; `tools/game_diff` voyagers_* et `--passes-old`) |
 | [x] | `monthly_rankings.py` | 144 | lo-game::monthly_rankings (`crates/lo-game/tests/monthly_rankings.rs`, fixture de `tools/monthly_diff/gen_fixture.py` : enregistrement du mois, lignes et tableau, paiement d'un mois fini, titres de set) ; login et tick d'une minute branchés (sans bots, le joueur seul est classé) |
-| [ ] | `multiplayer.py` | 677 | à porter |
+| [~] | `multiplayer.py` | 677 | lo-net::multiplayer et lo-net::player (`tools/friends_diff` : infos, entrée, retour, attente de version, sortie, exclusion, joueurs locaux, mauvais mots de passe — réponses et journal identiques) ; page Amis du panneau à porter |
 | [ ] | `name_log.py` | 225 | à porter |
 | [x] | `names.py` | 20 | `lo_game::name_problem`, la même règle en jeu et dans le panneau (`tools/editor_diff`) |
 | [~] | `new_systems.py` | 115 | Armory Unlock, Hyperforge (listes, forge et recyclage réels, récompenses de cœurs), roster/ressources N.O.V.A., verrous du Singularity Drive ; reste l'équipement et l'effet des QFC sur le vaisseau, les capitaines et l'autopilote de carte |
@@ -543,7 +543,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `pet.py` | 1890 | connexion (réparation, HEAT) ; requêtes et monde à faire |
 | [ ] | `pilot_ids.py` | 41 | à porter |
 | [x] | `platform_compat.py` | 45 | `listen_address` et `is_local` portés dans `lo-web` (ports < 1024 sur macOS en 0.0.0.0 filtré) ; les certificats macOS ne concernent que Python (le serveur Rust ne fait pas de requêtes HTTPS) |
-| [ ] | `player_combat.py` | 228 | à porter |
+| [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; zone de paix, clans et groupes à porter |
 | [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
 | [ ] | `plutus_experiments.py` | 233 | à porter |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
@@ -564,7 +564,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `season.py` | 721 | liste de connexion (état, missions tirées par `random.Random` semé, points, récompenses), réclamations, tout réclamer, rafraîchissement et achat de niveaux ; progression des quêtes par les événements, succès de niveau, `grant` de la boutique et panneau (`catalog`/`switch_state`) à faire |
 | [ ] | `sector_control.py` | 854 | à porter |
 | [x] | `settings.py` | 627 | lo-core::settings (`tools/settings_diff`) |
-| [ ] | `shared_maps.py` | 232 | à porter |
+| [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres, groupe et relations de clan à porter |
 | [~] | `ship_ability.py` | 781 | partie profil |
 | [x] | `ship_module.py` | 344 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
 | [~] | `ship_warp.py` | 126 | refus sans vaisseau favori et fenêtre du warp ; warp réel (paiement, décompte, changement de vaisseau) à faire |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **177 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 41 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **174 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 41 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

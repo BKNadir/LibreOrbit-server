@@ -38,6 +38,32 @@ impl ShipEntity {
         Pos::new(x, y)
     }
 
+    pub(crate) fn send(&self, m: SessionMsg) {
+        let _ = self.out.send(m);
+    }
+
+    /// The ship and its movement under way in another player's client (`gorunum_msgs`).
+    fn appear(&self, look: Option<&(Vec<OutPacket>, bool)>, now: f64) -> Vec<OutPacket> {
+        let p = self.pos(now);
+        let mut out = match look {
+            Some((look, _)) if !look.is_empty() => {
+                let mut look = look.clone();
+                look[0].data["x"] = json!(p.x as i64);
+                look[0].data["y"] = json!(p.y as i64);
+                look
+            }
+            _ => vec![self.create_packet(now)],
+        };
+        let m = &self.mover;
+        if m.t1 > now {
+            out.push(OutPacket {
+                class: "MoveCommand",
+                data: json!({"userId": self.id.0, "x": m.x1 as i64, "y": m.y1 as i64, "timeToTarget": m.ms_left(now)}),
+            });
+        }
+        out
+    }
+
     fn create_packet(&self, now: f64) -> OutPacket {
         let p = self.pos(now);
         OutPacket {
@@ -137,9 +163,13 @@ pub struct MapState {
     pub(crate) low_hp: serde_json::Value,
     pub(crate) map_size: (f64, f64),
     /// Ordered pairs `(a, b)`: `a` sees `b`. Kept so only the changes are sent.
-    visible: HashSet<(EntityId, EntityId)>,
+    pub(crate) visible: HashSet<(EntityId, EntityId)>,
+    /// How each player's ship looks to the others, and whether it is cloaked.
+    pub(crate) looks: HashMap<PlayerId, (Vec<OutPacket>, bool)>,
+    /// When the last player left (`WORLD_CACHE`).
+    pub(crate) left_at: Option<f64>,
     /// `(player, alien)` pairs whose client already has the alien.
-    alien_visible: HashSet<(PlayerId, EntityId)>,
+    pub(crate) alien_visible: HashSet<(PlayerId, EntityId)>,
     /// `(player, hash)` pairs whose client already has the box / the ore.
     box_visible: HashSet<(PlayerId, String)>,
     ore_visible: HashSet<(PlayerId, String)>,
@@ -195,6 +225,8 @@ impl MapState {
             low_hp: serde_json::Value::Null,
             map_size: (0.0, 0.0),
             visible: HashSet::new(),
+            looks: HashMap::new(),
+            left_at: None,
             alien_visible: HashSet::new(),
             box_visible: HashSet::new(),
             ore_visible: HashSet::new(),
@@ -479,6 +511,18 @@ impl MapState {
         self.harvest = harvest.max(0.0);
         self.box_sight = box_sight.max(0.0);
         self.box_drop = box_drop.max(0.0);
+    }
+
+    /// Empties the map before a new population.
+    pub(crate) fn clear_population(&mut self) {
+        self.aliens.clear();
+        self.alien_visible.clear();
+        self.boxes.clear();
+        self.ores.clear();
+        self.mines.clear();
+        self.respawns.clear();
+        self.dropped_mines.clear();
+        self.capsules.clear();
     }
 
     /// Adds a box with the client's hash and type.
@@ -1125,8 +1169,9 @@ impl MapState {
                         "damage": damage, "skilled": false, "strike": false, "cannonType": 0,
                     }),
                 };
-                self.send_packets(player, vec![packet.clone()]);
-                self.send_packets(target_player, vec![packet]);
+                self.mirror(&[player, target_player], std::slice::from_ref(&packet));
+                self.send_only(player, vec![packet.clone()]);
+                self.send_only(target_player, vec![packet]);
                 if died {
                     self.events.push(GameEvent::Kill {
                         by: player,
@@ -1257,7 +1302,6 @@ impl MapState {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
         }
         self.alien_scatter_summons(&dead.children, &dead.kind.abilities, now);
-        self.forget_alien(target, player);
         if !dead.summoned && !uncounted {
             self.schedule_respawn(target, &dead.kind, dead_pos, now);
         }
@@ -1275,6 +1319,7 @@ impl MapState {
                 },
             ],
         );
+        self.forget_alien(target, player);
         if !uncounted {
             self.events.push(GameEvent::Kill {
                 by: player,
@@ -1571,15 +1616,10 @@ impl MapState {
     }
 
     /// Sends packets to one player's session.
+    /// Packets for a player's client; what everyone sees (hits, explosions, effects) also goes to the others near (`world.send`).
     pub(crate) fn send_packets(&self, player: PlayerId, packets: Vec<OutPacket>) {
-        if packets.is_empty() {
-            return;
-        }
-        if let Some(id) = self.by_player.get(&player) {
-            if let Some(ship) = self.ships.get(id) {
-                let _ = ship.out.send(SessionMsg::Packets(packets));
-            }
-        }
+        self.mirror(&[player], &packets);
+        self.send_only(player, packets);
     }
 
     /// Sends packets to every session on the map (`world.send`).
@@ -1705,7 +1745,7 @@ impl MapState {
             data: json!({"userId": id.0, "x": to.x as i64, "y": to.y as i64, "timeToTarget": ms}),
         };
         for player in observers {
-            self.send_packets(player, vec![packet.clone()]);
+            self.send_only(player, vec![packet.clone()]);
         }
         Some(ms)
     }
@@ -1736,7 +1776,7 @@ impl MapState {
             data: json!({"userId": id.0, "x": pos.x as i64, "y": pos.y as i64, "timeToTarget": 0}),
         };
         for player in observers {
-            self.send_packets(player, vec![packet.clone()]);
+            self.send_only(player, vec![packet.clone()]);
         }
     }
 
@@ -3079,6 +3119,7 @@ impl MapState {
             if player == except {
                 continue;
             }
+            self.send_msg(player, SessionMsg::Deselect { id });
             if let Some(ship) = self.ships.values().find(|s| s.player == player) {
                 let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
                     class: "ShipRemoveCommand",
@@ -3195,22 +3236,27 @@ impl MapState {
 
     /// Sends only the visibility changes since the last call.
     pub fn refresh_visibility(&mut self, now: f64) {
-        let ships: Vec<(EntityId, Pos)> = self.ships.values().map(|s| (s.id, s.pos(now))).collect();
+        // a dead or cloaked ship is not shown to the others
+        let hidden = |s: &ShipEntity| !s.alive || self.looks.get(&s.player).is_some_and(|l| l.1);
+        let ships: Vec<(EntityId, Pos, bool)> = self
+            .ships
+            .values()
+            .map(|s| (s.id, s.pos(now), hidden(s)))
+            .collect();
         let mut current = HashSet::new();
-        for (i, (a, pa)) in ships.iter().enumerate() {
-            for (b, pb) in ships.iter().skip(i + 1) {
-                if pa.distance(*pb) <= self.sight {
+        for (a, pa, _) in &ships {
+            for (b, pb, hidden) in &ships {
+                if a != b && !hidden && pa.distance(*pb) <= self.sight {
                     current.insert((*a, *b));
-                    current.insert((*b, *a));
                 }
             }
         }
         for pair in current.difference(&self.visible) {
             let (a, b) = *pair;
             if let (Some(observer), Some(seen)) = (self.ships.get(&a), self.ships.get(&b)) {
-                let _ = observer
-                    .out
-                    .send(SessionMsg::Packets(vec![seen.create_packet(now)]));
+                let _ = observer.out.send(SessionMsg::Packets(
+                    seen.appear(self.looks.get(&seen.player), now),
+                ));
             }
         }
         for pair in self.visible.difference(&current) {

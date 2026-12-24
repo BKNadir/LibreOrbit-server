@@ -568,6 +568,10 @@ dependencies = [
 name = "lo-net"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
+ "form_urlencoded",
+ "getrandom",
  "lo-chat",
  "lo-core",
  "lo-data",
@@ -577,6 +581,7 @@ dependencies = [
  "lo-store",
  "lo-world",
  "serde_json",
+ "socket2",
  "tokio",
 ]
 

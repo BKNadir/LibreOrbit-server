@@ -3,6 +3,9 @@
 //!
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
+mod multiplayer;
+mod player;
+
 use lo_core::pyrandom::Random;
 use lo_core::settings::{Settings, truthy};
 use lo_core::{Layout, LogDir};
@@ -13,6 +16,9 @@ use lo_protocol::display::{fmt, redact, secrets_of};
 use lo_protocol::{Framer, Spec, Struct, frame};
 use lo_save::Profile;
 use lo_save::hangar::py_str;
+use multiplayer::{Friends, Hub};
+use player::Kind;
+pub use player::Player;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -160,10 +166,6 @@ pub struct Game {
     pub mode_passes: mode_passes::ModePasses,
     /// The daily reward windows (`daily_rewards.py`).
     pub daily_rewards: daily_rewards::DailyRewards,
-    /// The menu buttons hidden on the panel (`settings.hidden_buttons`), as last sent.
-    hidden_buttons: Mutex<std::collections::HashSet<String>>,
-    /// The client's hangar window is closed (`shop.window_closed('hangar')`).
-    hangar_closed: std::sync::atomic::AtomicBool,
     /// Fever, the Ship Boost Event (`fever.py`).
     pub fever: fever::Fever,
     /// Kristallon Apotheosis (`apotheosis.py`), the week and collection windows.
@@ -189,11 +191,9 @@ pub struct Game {
     /// `extra_events.json`'s `infiltration` block; each session owns its round state.
     pub infiltration: Value,
     /// Event points and their end-of-event rewards (`event_points.py`).
-    pub event_points: std::sync::Mutex<event_points::EventPoints>,
+    pub event_points: event_points::EventPoints,
     /// The currencies and CPUs cleaned up when an event ends (`event_end.py`).
     pub event_end: event_end::EventEnd,
-    /// The monthly rankings' payout (`monthly_rankings.py`).
-    pub monthly: std::sync::Mutex<monthly_rankings::MonthlyRankings>,
     /// The Synthesis window (`synthesis.py`).
     pub synthesis: synthesis::Synthesis,
     /// The Xeno Resonators (`resonator.py`).
@@ -217,12 +217,8 @@ pub struct Game {
     pub combat: lo_game::combat::CombatCfg,
     /// The keyed loot boxes (`loot.py`).
     pub loot: lo_game::loot::Loot,
-    /// The player's profile (the server's own player).
-    pub profile: Mutex<Profile>,
-}
-
-fn self_chat(game: &Arc<Game>) -> &Mutex<Option<Arc<lo_chat::Chat>>> {
-    &game.chat
+    /// The saves folder.
+    pub save_dir: PathBuf,
 }
 
 fn read_json(p: Option<PathBuf>) -> Value {
@@ -232,8 +228,13 @@ fn read_json(p: Option<PathBuf>) -> Value {
 }
 
 impl Game {
-    /// Loads the data, the templates, the settings and the profile. `args`: the command line (`--event`).
-    pub fn new(cfg: Config, spec: Spec, layout: &Layout, args: &[String]) -> Result<Game, String> {
+    /// Loads the data, the templates, the settings and the profile -> the server's own player. `args`: the command line (`--event`).
+    pub fn load(
+        cfg: Config,
+        spec: Spec,
+        layout: &Layout,
+        args: &[String],
+    ) -> Result<Arc<Player>, String> {
         let logs = LogDir::new(&cfg.log_dir).map_err(|e| format!("log folder: {e}"))?;
         let settings_path = cfg
             .settings
@@ -271,9 +272,8 @@ impl Game {
             .raw("extra_events.json")
             .map(|v| v["infiltration"].clone())
             .unwrap_or(Value::Null);
-        let event_points = std::sync::Mutex::new(event_points::EventPoints::load(&data)?);
+        let event_points = event_points::EventPoints::load(&data)?;
         let event_end = event_end::EventEnd::load(&data)?;
-        let monthly = std::sync::Mutex::new(monthly_rankings::MonthlyRankings::new());
         let return_pass = return_pass::ReturnPass::load(&data)?;
         let gm_console = gm_console::GmConsole::new();
         let event_requests = event_requests::EventRequests::load(&data)?;
@@ -314,21 +314,13 @@ impl Game {
             .clone()
             .unwrap_or_else(|| layout.profile_path(None));
         let seed = templates.entry.get("seed").cloned().unwrap_or(Value::Null);
-        let mut profile =
+        let profile =
             Profile::load(&profile_path, &seed, &settings).map_err(|e| format!("profile: {e}"))?;
-        // new_systems: QFCs that arrived without a record (attached ship, first attribute)
-        {
-            let mut qrng = Random::default();
-            let log = |s: &str| logs.log("gs.log", s);
-            shop.qfc.heal(&mut profile, &mut qrng, &log);
-        }
-        // nova.resume: the equipped captain does not spend during the server's downtime
-        shop.nova.resume(&mut profile, lo_core::pytime::now());
         let lasers = lo_game::lasers::Lasers::load(&data)?;
         let combat = lo_game::combat::CombatCfg::load(&world_data.cfg, &items.e);
         let loot = lo_game::loot::Loot::load(&data)?;
         let ach = Arc::new(achievement);
-        Ok(Game {
+        let game = Arc::new(Game {
             cfg,
             spec,
             logs,
@@ -356,7 +348,6 @@ impl Game {
             event_points,
             event_end,
             infiltration,
-            monthly,
             return_pass,
             gm_console,
             event_requests,
@@ -364,8 +355,6 @@ impl Game {
             clan,
             fiesta,
             cbs,
-            hidden_buttons: Mutex::default(),
-            hangar_closed: Default::default(),
             fever,
             apotheosis,
             daily_rewards,
@@ -398,8 +387,9 @@ impl Game {
             lasers,
             combat,
             loot,
-            profile: Mutex::new(profile),
-        })
+            save_dir: layout.save.clone(),
+        });
+        Ok(Arc::new(Player::new(game, profile, Kind::Main)))
     }
 
     /// `world.extra_gates`: the portals the systems add to the map (arena, Echoes, events), placed by `fit_gate`.
@@ -657,6 +647,32 @@ impl Game {
         })
     }
 
+    /// A line in `gs.log`.
+    pub fn log(&self, text: &str) {
+        self.logs.log("gs.log", text);
+    }
+
+    pub(crate) fn world_ctx(&self) -> world::Ctx<'_> {
+        world::Ctx {
+            data: &self.world_data,
+            links: &self.links,
+            cal: &self.cal,
+            settings: &self.settings,
+            loot: &self.loot,
+            mine_type: self
+                .layout
+                .mine
+                .get("type")
+                .and_then(Value::as_str)
+                .and_then(|t| self.items.e.get("mines").and_then(|m| m.get(t)))
+                .and_then(|m| m.get("tip"))
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+        }
+    }
+}
+
+impl Player {
     fn world<'a>(&'a self, seed: &'a Value, now: f64) -> bundles::World<'a> {
         bundles::World {
             templates: &self.templates,
@@ -679,16 +695,32 @@ impl Game {
             seed,
             now,
             no_popups: self.cfg.no_popups,
+            who: self.who(),
+            chat_host: self.chat_host(),
         }
-    }
-
-    /// A line in `gs.log`.
-    pub fn log(&self, text: &str) {
-        self.logs.log("gs.log", text);
     }
 
     /// Frames of the messages; one that cannot be encoded is logged and skipped (`encode`).
     pub fn encode_msgs(&self, msgs: Vec<Msg>) -> Vec<u8> {
+        // what everyone near sees also goes to the other players of the map (`World.send` -> `Map.mirror`)
+        if let Some(link) = &*self.map.lock().unwrap_or_else(|e| e.into_inner()) {
+            let shown: Vec<_> = msgs
+                .iter()
+                .filter(|(n, f)| lo_world::shared::mirrored_ids(n, f).is_some())
+                .map(|(n, f)| lo_world::shared::packet(n, f.clone()))
+                .collect();
+            if !shown.is_empty() {
+                let _ = link.handle.try_send(lo_world::MapCmd::Mirror {
+                    player: link.player,
+                    packets: shown,
+                });
+            }
+        }
+        self.encode_own(msgs)
+    }
+
+    /// Encodes messages for this player's client alone (the map already gave the others theirs).
+    fn encode_own(&self, msgs: Vec<Msg>) -> Vec<u8> {
         let mut data = Vec::new();
         // the hangar grid's pack alone only while the hangar is open: received with the hangar closed, the client's hangar opened black the
         // next time. It gets the whole list when it opens.
@@ -727,6 +759,31 @@ impl Game {
             }
         }
         data
+    }
+
+    /// The ship as the other players see it.
+    fn look(&self, player: lo_core::PlayerId, now: f64) -> lo_world::MapCmd {
+        let mut p = self.lock();
+        let hidden = ship_ability::cloaked(&self.items, &p, now);
+        let look = lo_game::appearance::appearance(
+            &self.items,
+            &self.ship_modules,
+            &self.settings,
+            &self.achievement,
+            &self.shop,
+            &mut p,
+            self.who().host,
+            hidden,
+        );
+        let look = look
+            .into_iter()
+            .map(|(n, f)| lo_world::shared::packet(&n, f))
+            .collect();
+        lo_world::MapCmd::Look {
+            player,
+            look,
+            hidden,
+        }
     }
 
     /// Whether the client's hangar is known to be closed (the feature bar item's last `UIWindowUpdateRequest`).
@@ -788,8 +845,13 @@ impl Game {
 
     /// The profile to disk if it changed (`save_profile`); an error is logged and tried again later.
     pub fn save_profile(&self) {
-        let mut p = self.profile.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.lock();
         if !p.is_dirty() {
+            return;
+        }
+        if matches!(self.kind, Kind::Guest(_)) {
+            self.publish(&p); // a guest's save is not written here: their panel takes it
+            p.mark_saved();
             return;
         }
         // The store handles OpenOrbit's `save/slots/<slot>/profile.json`; a profile given by `--profile`
@@ -815,25 +877,6 @@ impl Game {
             Err(e) => self.log(&format!("   could not save the profile: {e}")),
         }
     }
-
-    pub(crate) fn world_ctx(&self) -> world::Ctx<'_> {
-        world::Ctx {
-            data: &self.world_data,
-            links: &self.links,
-            cal: &self.cal,
-            settings: &self.settings,
-            loot: &self.loot,
-            mine_type: self
-                .layout
-                .mine
-                .get("type")
-                .and_then(Value::as_str)
-                .and_then(|t| self.items.e.get("mines").and_then(|m| m.get(t)))
-                .and_then(|m| m.get("tip"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-        }
-    }
 }
 
 /// `('127.0.0.1', 51000)` like Python's address tuple.
@@ -842,53 +885,84 @@ fn py_addr(a: SocketAddr) -> String {
 }
 
 /// Listens on the game port and serves every connection.
-pub async fn run(game: Game) -> std::io::Result<()> {
-    let game = Arc::new(game);
+pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
+    let game = main.clone();
+    let friends = game
+        .cfg
+        .multiplayer
+        .then(|| Friends::from_env(std::env::var("OO_MULTIPLAYER").ok()));
+    let address = friends
+        .as_ref()
+        .map_or(game.cfg.address.clone(), |f| f.address.clone());
+    let hub = Arc::new(Hub::new(main, friends));
     // game.py starts the chat (port 7771) before the game port; the rooms and the authentication come next
     let chat_game = game.clone();
     let chat_log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |s: &str| chat_game.log(s));
-    let chat_addr = game.cfg.address.clone();
     let report = game.logs.dir().join("chat_reports.jsonl");
-    if let Some((_, chat)) = lo_chat::start(&chat_addr, lo_chat::PORT, chat_log, Some(report)).await
-    {
-        *self_chat(&game).lock().unwrap_or_else(|e| e.into_inner()) = Some(chat);
+    if let Some((_, chat)) = lo_chat::start(&address, lo_chat::PORT, chat_log, Some(report)).await {
+        *game.chat.lock().unwrap_or_else(|e| e.into_inner()) = Some(chat);
     }
-    let listener = TcpListener::bind((game.cfg.address.as_str(), game.cfg.port)).await?;
+    let listener = TcpListener::bind((address.as_str(), game.cfg.port)).await?;
     game.log(&format!(
-        "gs listening {}:{} | LibreOrbit {} (game in progress: login, map world without combat)",
-        game.cfg.address,
+        "gs listening {address}:{} | LibreOrbit {}{}",
         game.cfg.port,
-        env!("CARGO_PKG_VERSION")
-    ));
-    let g = game.clone();
-    tokio::spawn(async move {
-        // the profile to disk every 10 s if it changed; --stop-file: saved and closed when the file appears (`autosave`)
-        let mut last = std::time::Instant::now();
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            if let Some(stop) = &g.cfg.stop_file
-                && stop.exists()
-            {
-                {
-                    let mut p = g.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Err(e) = p.save(true) {
-                        g.log(&format!("panel: save error while stopping {e}"));
-                    }
+        env!("CARGO_PKG_VERSION"),
+        match &hub.friends {
+            Some(f) if f.guests => format!(
+                " | friend server: at most {} guests{}",
+                f.max_count,
+                if f.password.is_empty() {
+                    ""
+                } else {
+                    ", encrypted"
                 }
-                g.log("panel: stop request, profile saved, server shutting down");
-                let _ = std::fs::remove_file(stop);
-                std::process::exit(0);
-            }
-            if last.elapsed().as_secs_f64() >= 10.0 {
-                last = std::time::Instant::now();
-                g.save_profile();
-            }
+            ),
+            Some(_) => " | multi-client (this computer only)".into(),
+            None => String::new(),
         }
-    });
+    ));
+    tokio::spawn(autosave(hub.clone()));
     loop {
         let (sock, addr) = listener.accept().await?;
-        let game = game.clone();
-        tokio::spawn(async move { Session::new(game, sock, addr).run().await });
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            if hub.friends.is_some() {
+                match multiplayer::is_http(&sock).await {
+                    Some(true) => return hub.http(sock, addr).await,
+                    Some(false) => multiplayer::keepalive(&sock),
+                    None => return,
+                }
+            }
+            Session::new(hub, sock, addr).run().await;
+        });
+    }
+}
+
+/// The saves to disk every 10 s if they changed; `--stop-file`: saved and closed when the file appears (`autosave`).
+async fn autosave(hub: Arc<Hub>) {
+    let g = hub.main.clone();
+    let mut last = std::time::Instant::now();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if let Some(stop) = &g.cfg.stop_file
+            && stop.exists()
+        {
+            if let Err(e) = g.lock().save(true) {
+                g.log(&format!("panel: save error while stopping {e}"));
+            }
+            hub.shutdown().await;
+            g.log("panel: stop request, profile saved, server shutting down");
+            let _ = std::fs::remove_file(stop);
+            std::process::exit(0);
+        }
+        if last.elapsed().as_secs_f64() >= 10.0 {
+            last = std::time::Instant::now();
+            g.save_profile();
+            for p in hub.players() {
+                p.save_profile();
+            }
+            hub.tick().await;
+        }
     }
 }
 
@@ -945,7 +1019,13 @@ struct DeathCtx {
 
 /// A client connection.
 struct Session {
-    game: Arc<Game>,
+    game: Arc<Player>,
+    /// Everyone on the server; the player of this connection is known at its login.
+    hub: Arc<Hub>,
+    /// Held while this connection plays with its player; `None` before the login.
+    seat: Option<tokio::sync::OwnedMutexGuard<()>>,
+    /// Ends this connection (`Player::hand_over`).
+    kick: Arc<tokio::sync::Notify>,
     rd: tokio::net::tcp::OwnedReadHalf,
     /// Frames to the writer task (the world loop sends through it too).
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
@@ -975,6 +1055,8 @@ struct Session {
     /// Since when the ship is outside the map (`world.radiation_since`), and the next damage second.
     radiation_since: Option<f64>,
     next_radiation: f64,
+    /// When the ship's look goes to the map again (the map only acts on a change).
+    next_look: f64,
     /// The radiation flag in the last beacon.
     beacon_radiation: bool,
     /// Categories whose shop list already went with the hangar (`Shop.sent_lists`).
@@ -1089,7 +1171,8 @@ struct AttackTarget {
 }
 
 /// The session's link to its map task.
-struct MapLink {
+#[derive(Clone)]
+pub(crate) struct MapLink {
     player: lo_core::PlayerId,
     handle: lo_world::MapHandle,
 }
@@ -1104,7 +1187,7 @@ struct JumpState {
 }
 
 impl Session {
-    fn new(game: Arc<Game>, sock: TcpStream, addr: SocketAddr) -> Session {
+    fn new(hub: Arc<Hub>, sock: TcpStream, addr: SocketAddr) -> Session {
         let _ = sock.set_nodelay(true);
         let (rd, mut wr) = sock.into_split();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
@@ -1122,12 +1205,16 @@ impl Session {
                 }
             }
         });
+        let game = hub.main.clone();
         let infiltration = Arc::new(Mutex::new(infiltration::Infiltration::new(
             game.infiltration.clone(),
         )));
         let (events_tx, events_rx) = tokio::sync::mpsc::unbounded_channel();
         Session {
             game,
+            hub,
+            seat: None,
+            kick: Arc::default(),
             rd,
             tx,
             pending,
@@ -1146,6 +1233,7 @@ impl Session {
             map_size: (0, 0),
             radiation_since: None,
             next_radiation: 0.0,
+            next_look: 0.0,
             beacon_radiation: false,
             sent_lists: std::collections::HashSet::new(),
             logout: None,
@@ -1210,7 +1298,7 @@ impl Session {
     /// `Auction.handle`: the ended periods' settlement (and the auto bids) before the reply.
     fn auction_settle(
         &mut self,
-        game: &Arc<Game>,
+        game: &Arc<Player>,
         p: &mut Profile,
         now: f64,
         auto: bool,
@@ -1227,7 +1315,7 @@ impl Session {
 
     /// `Auction.settle` + `Auction.auto` (the tick and the requests share it).
     fn auction_settle_msgs(
-        game: &Arc<Game>,
+        game: &Arc<Player>,
         p: &mut Profile,
         rng: &mut Random,
         menu: &mut serde_json::Map<String, Value>,
@@ -1520,12 +1608,13 @@ impl Session {
         quest_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let jump_at = self.jump.as_ref().map(|j| j.at);
+            let kick = self.kick.clone();
             let n = tokio::select! {
                 r = self.rd.read(&mut buf) => match r {
                     Ok(0) => break,
                     Ok(n) => n,
                     Err(e) => {
-                        self.game.log(&format!("   connection closed: {e}"));
+                        self.note_closed(&e);
                         break;
                     }
                 },
@@ -1544,14 +1633,22 @@ impl Session {
                     self.finish_jump();
                     continue;
                 }
+                // The same player connected again, or the server let go of them.
+                () = kick.notified() => break,
                 // `world.step` -> `check_gates`.
-                _ = gates_tick.tick() => {
+                _ = gates_tick.tick(), if self.seat.is_some() => {
                     let now = lo_core::pytime::now();
                     self.pet_tick(now).await;
                     self.check_gates(now).await;
                     self.ctb_tick(now).await;
                     self.spaceball_tick(now).await;
                     self.assets_tick().await;
+                    if now >= self.next_look {
+                        self.next_look = now + 1.0;
+                        if let Some(link) = &self.map {
+                            let _ = link.handle.try_send(self.game.look(link.player, now));
+                        }
+                    }
                     continue;
                 }
                 // The map's game events (`game.py`'s ach_event/quest_event): the session alone runs the
@@ -1561,7 +1658,7 @@ impl Session {
                     continue;
                 }
                 // `quest.tick`: timed quests, the 14-day limit, the 5 s list refresh.
-                _ = quest_tick.tick() => {
+                _ = quest_tick.tick(), if self.seat.is_some() => {
                     self.quest_tick().await;
                     continue;
                 }
@@ -1575,12 +1672,12 @@ impl Session {
             };
             for p in packets {
                 if let Err(e) = self.on_packet(&p).await {
-                    self.game.log(&format!("   connection closed: {e}"));
+                    self.note_closed(&e);
                     self.close().await;
                     return;
                 }
                 if let Err(e) = self.uridium_spent().await {
-                    self.game.log(&format!("   connection closed: {e}"));
+                    self.note_closed(&e);
                     self.close().await;
                     return;
                 }
@@ -2760,8 +2857,58 @@ impl Session {
             p.d["position"]["y"] = Value::from(pos.y as i64);
             p.mark_dirty();
         }
-        self.game.save_profile();
+        if self.seat.is_some() {
+            self.game.touch();
+            self.game.save_profile();
+        }
         self.game.log(&format!("disconnect {}", py_addr(self.addr)));
+    }
+
+    /// A refused login already has its own line in the log.
+    fn note_closed(&self, e: &std::io::Error) {
+        if e.kind() != std::io::ErrorKind::PermissionDenied {
+            self.game.log(&format!("   connection closed: {e}"));
+        }
+    }
+
+    /// The session's player, from the login's session key; the connection that played with them until now ends first.
+    async fn bind_login(&mut self, session: &str) -> std::io::Result<()> {
+        let refuse = |why| std::io::Error::new(std::io::ErrorKind::PermissionDenied, why);
+        let Some(player) = self.hub.find(session, self.addr) else {
+            self.game.log(&format!(
+                "   login rejected: unknown session ({})",
+                py_addr(self.addr)
+            ));
+            return Err(refuse("unknown session"));
+        };
+        if player.connected() {
+            player.hand_over();
+        }
+        let wait = std::time::Duration::from_secs(10);
+        self.seat = Some(
+            tokio::time::timeout(wait, player.seat.clone().lock_owned())
+                .await
+                .map_err(|_| refuse("the player's previous connection did not end"))?,
+        );
+        *player.kick.lock().unwrap_or_else(|e| e.into_inner()) = self.kick.clone();
+        player.touch();
+        let ip = self.addr.ip();
+        match &player.kind {
+            Kind::Main => {}
+            Kind::Guest(_) => player.log(&format!(
+                "   guest login: {} ({ip}), id on the server {}",
+                player.name(),
+                player.uid()
+            )),
+            Kind::Local(l) => player.log(&format!(
+                "   extra client login: {} (record {}), id on the server {}",
+                player.name(),
+                l.save,
+                player.uid()
+            )),
+        }
+        self.game = player;
+        Ok(())
     }
 
     async fn on_packet(&mut self, payload: &[u8]) -> std::io::Result<()> {
@@ -2781,6 +2928,14 @@ impl Session {
                 "<- {name}({mid}) {}{err}",
                 fmt(&redact(&d.msg, &self.secrets), true, 300)
             ));
+        }
+        if name == "LoginRequest" && self.seat.is_none() {
+            let session = d.msg.str("sessionID").unwrap_or_default().to_string();
+            self.bind_login(&session).await?;
+        }
+        // the player is known at the login
+        if self.seat.is_none() && !matches!(name, "VersionRequest" | "KeepAlive") {
+            return Ok(());
         }
         match name {
             "VersionRequest" => {
@@ -2810,7 +2965,7 @@ impl Session {
                         &game.items,
                         &mut p,
                         &game.settings,
-                        login_markers::Player::LOCAL,
+                        game.who(),
                         now,
                         false,
                         &mut |_| {},
@@ -2818,7 +2973,7 @@ impl Session {
                     // the place among today's rivals, then speed, HP, shield and cargo from today's values: the panel's multipliers may
                     // have changed since the last session
                     game.ranks
-                        .live_rank(&mut p, &game.settings, login_markers::Player::LOCAL, now);
+                        .live_rank(&mut p, &game.settings, game.who(), now);
                     stats::apply_stats(
                         &game.items,
                         &game.ship_modules,
@@ -8262,6 +8417,7 @@ impl Session {
         self.map_ready
             .store(false, std::sync::atomic::Ordering::SeqCst);
         *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Some(link) = self.map.take() {
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {
                 player: link.player,
@@ -8757,7 +8913,7 @@ impl Session {
     /// `spaceball.goal`: the score, the announcement, the ball back to the middle and the prize boxes.
     fn spaceball_goal(
         &mut self,
-        game: &Arc<Game>,
+        game: &Arc<Player>,
         owner: i64,
         gx: f64,
         gy: f64,
@@ -8850,7 +9006,7 @@ impl Session {
     /// the world's first tick, after `check_gates`); the ready handler sends them with the step's messages.
     fn enter_map(
         &mut self,
-        game: &Arc<Game>,
+        game: &Arc<Player>,
         map_id: i64,
         pos: (f64, f64),
         now: f64,
@@ -9023,7 +9179,7 @@ impl Session {
                                 .into_iter()
                                 .map(|p| (p.class.to_string(), p.data))
                                 .collect();
-                            if tx2.send(game2.encode_msgs(msgs)).is_err() {
+                            if tx2.send(game2.encode_own(msgs)).is_err() {
                                 break;
                             }
                         }
@@ -9566,6 +9722,7 @@ impl Session {
                 rockets: game.items.e.get("rockets").cloned().unwrap_or(json!({})),
                 launcher_type,
             });
+            let mut new = lo_world::shared::Population::default();
             // The world's aliens, with their own ids, so the client's targets and the map's agree.
             for n in w.npcs.values() {
                 if !n.alive {
@@ -9662,11 +9819,11 @@ impl Session {
                 if std::env::var_os("LO_DEBUG_NPCS").is_some() {
                     game.log(&format!("   npc {} at ({},{}) tip={}", n.id, x, y, n.tip));
                 }
-                let _ = handle.try_send(lo_world::MapCmd::AddAlien {
-                    id: lo_core::EntityId(n.id as u64),
+                new.aliens.push((
+                    lo_core::EntityId(n.id as u64),
                     kind,
-                    pos: lo_world::Pos::new(x, y),
-                });
+                    lo_world::Pos::new(x, y),
+                ));
             }
             // The map's boxes, ores and mines: the client's hashes become the map's keys.
             for (hash, item) in &w.items {
@@ -9680,29 +9837,21 @@ impl Session {
                         .find(|(_, t)| **t == type_id)
                         .map(|(l, _)| l.clone())
                         .unwrap_or_default();
-                    let _ = handle.try_send(lo_world::MapCmd::AddOre {
-                        hash: hash.clone(),
-                        type_id,
-                        loot,
-                        pos,
-                        amount: 1,
-                    });
+                    new.ores.push((hash.clone(), type_id, loot, pos));
                 } else {
-                    let _ = handle.try_send(lo_world::MapCmd::AddBox {
-                        hash: hash.clone(),
-                        tip: item.tip.as_str().unwrap_or("").to_string(),
-                        pos,
-                        end_time: item.end_time,
-                    });
+                    let tip = item.tip.as_str().unwrap_or("").to_string();
+                    new.boxes.push((hash.clone(), tip, pos, item.end_time));
                 }
             }
             for (hash, type_id, x, y) in &w.mines {
-                let _ = handle.try_send(lo_world::MapCmd::AddMine {
-                    hash: hash.clone(),
-                    type_id: *type_id,
-                    pos: lo_world::Pos::new(*x as f64, *y as f64),
-                });
+                new.mines.push((
+                    hash.clone(),
+                    *type_id,
+                    lo_world::Pos::new(*x as f64, *y as f64),
+                ));
             }
+            let _ = handle.try_send(lo_world::MapCmd::Populate(Box::new(new)));
+            let _ = handle.try_send(game.look(player, now));
             let _ = handle.try_send(lo_world::MapCmd::Join { ship, out: out_tx });
             // the ship's class, for the PvP destroy rewards (`player_combat.destroy_reward`)
             let loot = {
@@ -9714,7 +9863,9 @@ impl Session {
                     .to_string()
             };
             let _ = handle.try_send(lo_world::MapCmd::ShipLoot { player, loot });
-            self.map = Some(MapLink { player, handle });
+            let link = MapLink { player, handle };
+            *game.map.lock().unwrap_or_else(|e| e.into_inner()) = Some(link.clone());
+            self.map = Some(link);
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
@@ -10473,6 +10624,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(link) = &self.map {
+            *self.game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {
                 player: link.player,
             });

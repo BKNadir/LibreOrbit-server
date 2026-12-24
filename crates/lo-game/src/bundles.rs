@@ -251,6 +251,10 @@ pub struct World<'a> {
     pub now: f64,
     /// `--no-popups`.
     pub no_popups: bool,
+    /// Whose bundle it is: the server's own player or a guest.
+    pub who: Player,
+    /// A guest's chat address on the friend server.
+    pub chat_host: Option<String>,
 }
 
 fn faction(p: &Profile) -> Option<i64> {
@@ -280,7 +284,7 @@ fn generate(w: &World, p: &mut Profile, marker: &str, station: Option<Station>) 
                 p,
                 w.seed,
                 w.settings,
-                Player::LOCAL,
+                w.who,
                 None,
                 crate::ship_ability::cloaked(w.items, p, w.now),
             )),
@@ -637,10 +641,12 @@ pub fn with_systems(
             "DispatchSlotInfoCommand" => out.push(w.dispatch.slot_info(p)),
             // the bank's accumulated uridium (bank.py)
             "UridiumBankInfoCommand" => out.push(w.bank.info_cmd(p)),
-            _ => match social::login_replace(&n, &f, p, social::CHAT_PORT, None) {
-                Some(rep) => out.extend(rep),
-                None => out.push((n, f)),
-            },
+            _ => {
+                match social::login_replace(&n, &f, p, social::CHAT_PORT, w.chat_host.as_deref()) {
+                    Some(rep) => out.extend(rep),
+                    None => out.push((n, f)),
+                }
+            }
         }
     }
     out

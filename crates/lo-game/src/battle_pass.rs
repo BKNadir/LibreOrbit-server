@@ -16,7 +16,7 @@ use lo_data::GameData;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Mutex;
 
 /// The Battle Pass key, the shop item and the event quests' states (`KEY`, `PASS_ITEM`, `RUNNING`, `DONE`).
 pub const KEY: &str = "resource_battle-pass-key";
@@ -33,8 +33,8 @@ pub struct BattlePass {
     pass_exchange: Map<String, Value>,
     /// The default item filters (`battle_pass.settings.battlePassItemFilters`).
     filters: Value,
-    /// The key count the client knows (`keys_sent`): the login bundle sends it, an event sends the update when it moves.
-    keys_sent: AtomicI64,
+    /// The key count each player's client knows (`keys_sent`): the login bundle sends it, an event sends the update when it moves.
+    keys_sent: Mutex<std::collections::HashMap<i64, i64>>,
 }
 
 fn int(v: &Value) -> i64 {
@@ -178,7 +178,7 @@ impl BattlePass {
             passes,
             pass_exchange,
             filters: bp["settings"]["battlePassItemFilters"].clone(),
-            keys_sent: AtomicI64::new(0),
+            keys_sent: Mutex::default(),
         })
     }
 
@@ -434,10 +434,19 @@ impl BattlePass {
         ))
     }
 
+    fn know_keys(&self, p: &Profile) {
+        let mut sent = self.keys_sent.lock().unwrap_or_else(|e| e.into_inner());
+        sent.insert(p.user_id().unwrap_or(0), p.resource(KEY) as i64);
+    }
+
+    fn known_keys(&self, p: &Profile) -> i64 {
+        let sent = self.keys_sent.lock().unwrap_or_else(|e| e.into_inner());
+        sent.get(&p.user_id().unwrap_or(0)).copied().unwrap_or(0)
+    }
+
     /// `key_update`: the key count the client knows.
     fn key_update(&self, p: &Profile, reward: &str, count: i64) -> Msg {
-        self.keys_sent
-            .store(p.resource(KEY) as i64, Ordering::SeqCst);
+        self.know_keys(p);
         (
             "BattlePassKeyExchangeUpdateCommand".to_string(),
             json!({"spcId": 0, "numOfKeys": p.resource(KEY) as i64, "claimCount": count,
@@ -463,8 +472,7 @@ impl BattlePass {
         {
             return Vec::new();
         }
-        self.keys_sent
-            .store(p.resource(KEY) as i64, Ordering::SeqCst);
+        self.know_keys(p);
         let mut out = Vec::new();
         if let Some(i) = self.info_cmd(p) {
             out.push(i);
@@ -584,7 +592,7 @@ impl BattlePass {
         if kind == "objective" {
             return msgs;
         }
-        if p.resource(KEY) as i64 != self.keys_sent.load(Ordering::SeqCst) {
+        if p.resource(KEY) as i64 != self.known_keys(p) {
             msgs.push(self.key_update(p, "", 0));
         }
         msgs

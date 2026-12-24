@@ -48,7 +48,7 @@ pub fn serve(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let game = match lo_net::Game::new(game_cfg, spec, &layout, &args) {
+    let game = match lo_net::Game::load(game_cfg, spec, &layout, &args) {
         Ok(g) => g,
         Err(e) => {
             eprintln!("{e}");

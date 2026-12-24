@@ -64,7 +64,7 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            let game = match lo_net::Game::new(cfg, spec, &layout, rest) {
+            let game = match lo_net::Game::load(cfg, spec, &layout, rest) {
                 Ok(g) => g,
                 Err(e) => {
                     eprintln!("{e}");

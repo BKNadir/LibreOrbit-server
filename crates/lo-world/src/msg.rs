@@ -162,6 +162,19 @@ pub enum MapCmd {
         box_sight: f64,
         box_drop: f64,
     },
+    /// The aliens, boxes, ores and mines of a map nobody is on (`MapState::populate`).
+    Populate(Box<crate::shared::Population>),
+    /// How the player's ship looks to the others, and whether it is cloaked.
+    Look {
+        player: PlayerId,
+        look: Vec<OutPacket>,
+        hidden: bool,
+    },
+    /// Messages the player's client got from its session: what everyone sees also goes to the others near.
+    Mirror {
+        player: PlayerId,
+        packets: Vec<OutPacket>,
+    },
     SpawnAlien {
         kind: crate::alien::AlienKind,
         pos: Pos,

@@ -28,6 +28,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     depend on the time zone is also in `crates/lo-game/tests/calendar.rs` (fixture from `gen_fixture.py`);
   * character editor: `tools/editor_diff/compare.py <OpenOrbit> <libreorbit> .` (both panels side by side, the same operations, the
     answer and the draft after each step; `--part=<name>` for one part, `--verbose`);
+  * friend server and shared maps: `tools/friends_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (joining, polling, extra
+    players, kick, then two players on one map; about 40 s, both servers side by side in private networks);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

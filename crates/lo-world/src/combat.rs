@@ -162,7 +162,6 @@ impl MapState {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
         }
         self.alien_scatter_summons(&dead.children, &dead.kind.abilities, now);
-        self.forget_alien(target, player);
         if !dead.summoned && !uncounted {
             self.schedule_respawn(target, &dead.kind, dead_pos, now);
         }
@@ -199,6 +198,7 @@ impl MapState {
                 },
             ],
         );
+        self.forget_alien(target, player);
         self.alien_explode_on_death(target, &dead.kind, dead_pos, player, now);
         if uncounted {
             return AttackResult::Killed { damage };
@@ -281,15 +281,17 @@ impl MapState {
                 "cannonType": 0,
             }),
         };
-        self.send_packets(player, vec![packet.clone()]);
-        self.send_packets(target_player, vec![packet]);
+        self.mirror(&[player, target_player], std::slice::from_ref(&packet));
+        self.send_only(player, vec![packet.clone()]);
+        self.send_only(target_player, vec![packet]);
         if died {
             let destroyed = crate::msg::OutPacket {
                 class: "ShipDestroyedCommand",
                 data: serde_json::json!({"destroyedUserId": target.0, "explosionTypeId": 0}),
             };
-            self.send_packets(target_player, vec![destroyed.clone()]);
-            self.send_packets(player, vec![destroyed]);
+            self.mirror(&[player, target_player], std::slice::from_ref(&destroyed));
+            self.send_only(target_player, vec![destroyed.clone()]);
+            self.send_only(player, vec![destroyed]);
             self.events.push(lo_core::GameEvent::Kill {
                 by: player,
                 victim: lo_core::VictimKind::Player(target_player),

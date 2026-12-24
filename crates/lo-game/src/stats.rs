@@ -430,7 +430,7 @@ pub fn capacity(
 }
 
 /// The active ship's module slots and the types of its fitted modules (`module_update`).
-fn module_update(items: &ItemData, modules: &ShipModules, p: &mut Profile) -> (String, Value) {
+pub fn module_update(items: &ItemData, modules: &ShipModules, p: &mut Profile) -> (String, Value) {
     let ids: Vec<i64> = p
         .config(None, None)
         .get("upgrades")

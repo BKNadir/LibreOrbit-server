@@ -10,6 +10,7 @@ pub mod combat;
 pub mod loot;
 pub mod mover;
 pub mod msg;
+pub mod shared;
 pub mod state;
 
 pub use alien::{AlienEntity, AlienKind};
@@ -267,7 +268,20 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Join { ship, out }) => {
                     state.join(ship, out);
                 }
-                Some(MapCmd::Leave { player }) => state.leave(player),
+                Some(MapCmd::Leave { player }) => {
+                    state.leave(player);
+                    state.looks.remove(&player);
+                    if state.is_empty() {
+                        state.left_at = Some(clock.now());
+                    }
+                }
+                Some(MapCmd::Populate(new)) => state.populate(*new, clock.now()),
+                Some(MapCmd::Look {
+                    player,
+                    look,
+                    hidden,
+                }) => state.set_look(player, look, hidden, clock.now()),
+                Some(MapCmd::Mirror { player, packets }) => state.mirror(&[player], &packets),
                 Some(MapCmd::Move { player, to, from }) => {
                     let now = clock.now();
                     state.move_ship(player, to, from, now);

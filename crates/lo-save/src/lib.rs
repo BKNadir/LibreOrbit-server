@@ -12,6 +12,7 @@
 //! (`save_migration.py`) and are refused here.
 
 pub mod hangar;
+pub mod ids;
 mod migrate;
 pub mod mutate;
 
@@ -125,6 +126,9 @@ pub struct Profile {
     write_lock: Mutex<()>,
     /// The running event's bonuses on the ship (`profile.event_mods`, Fever; never written to the save).
     pub event_mods: std::collections::HashMap<String, f64>,
+    /// The player's id on this server and the save's own one, when another player already has it (`LocalProfile`, a guest): the file
+    /// keeps the real one.
+    pub temporary_id: Option<(i64, i64)>,
     /// Uridium was spent since the session last looked: the "make a payment" quests count it (never written to the save).
     pub uridium_spent: bool,
 }
@@ -149,6 +153,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 uridium_spent: false,
+                temporary_id: None,
             });
         }
         let mut p = Profile {
@@ -160,6 +165,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             uridium_spent: false,
+            temporary_id: None,
         };
         p.save(false)?;
         Ok(p)
@@ -185,6 +191,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 uridium_spent: false,
+                temporary_id: None,
             }
         } else {
             Profile::open(path, None)?
@@ -207,6 +214,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             uridium_spent: false,
+            temporary_id: None,
         }
     }
 
@@ -265,9 +273,29 @@ impl Profile {
         })
     }
 
+    /// The save with its own player id.
+    pub fn export(&self) -> std::borrow::Cow<'_, Value> {
+        match self.temporary_id {
+            Some((here, own)) => {
+                let mut d = self.d.clone();
+                ids::convert_ids(&mut d, here, own);
+                std::borrow::Cow::Owned(d)
+            }
+            None => std::borrow::Cow::Borrowed(&self.d),
+        }
+    }
+
+    /// Gives the player another id on this server; the file keeps the save's own one.
+    pub fn set_temporary_id(&mut self, here: i64) {
+        if let Some(own) = self.user_id() {
+            ids::convert_ids(&mut self.d, own, here);
+            self.temporary_id = Some((here, own));
+        }
+    }
+
     /// The text written to the file: `json.dumps(d, ensure_ascii=False, indent=1)`.
     pub fn text(&self) -> String {
-        lo_core::pyjson::dumps_with(&self.d, false, Some(1))
+        lo_core::pyjson::dumps_with(&self.export(), false, Some(1))
     }
 
     /// Writes the profile if it changed (or `force`): to `<path>.tmp`, flushed to disk, then renamed over the file (retried a few times
@@ -380,7 +408,8 @@ fn tmp_path(p: &Path) -> PathBuf {
 }
 
 /// A v3 profile has the English section names (`pilot`, `ship`, `position`); the old formats do not.
-fn is_current(d: &Value) -> bool {
+/// (`is_current`: whether the document is a save in the current format.)
+pub fn is_current(d: &Value) -> bool {
     ["pilot", "ship", "position"]
         .iter()
         .all(|k| d.get(*k).is_some_and(Value::is_object))
