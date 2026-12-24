@@ -93,13 +93,7 @@ pub const RINGS: [(&str, i64); 7] = [
 /// The client's admin rank (`gm_console.ADMIN_RANK`, `admin_mode.BADGE`).
 pub const ADMIN_RANK: i64 = 6000;
 /// The admin ship looks of the panel's `admin_ship` setting (`admin_mode.SHIPS`).
-pub const ADMIN_SHIPS: [Option<&str>; 5] = [
-    None,
-    Some("ship_admin"),
-    Some("ship_police"),
-    Some("ship_g-admincloak"),
-    Some("ship_goliath_design_admincloak"),
-];
+pub const ADMIN_SHIPS: [Option<&str>; 3] = [None, Some("ship_admin"), Some("ship_police")];
 /// Engineering: at its final level the repair robot is the blue one.
 const ENGINEERING: &str = "13";
 

@@ -12,6 +12,14 @@ const INSTANCE: [&str; 3] = ["equipment_", "drone_", "pet_"];
 /// `EXTRA_COUNT`: profile key of the Assembly recipes' counters.
 const EXTRA_COUNT: &str = "extra_recipe_counter";
 
+/// `TABLE_KEY` / `TABLE_KEYS`: a table's text key; the Midas tab's keys are lowercase (client 1.1.120).
+fn table_key(table: &str) -> String {
+    match table {
+        "table_4" => "synthesis_table_4".to_string(),
+        t => format!("Synthesis_{t}"),
+    }
+}
+
 /// A tab's table: its name and the recipes it lists.
 type Table<'a> = (String, Vec<&'a Value>);
 /// A tab: its group and its tables.
@@ -92,7 +100,7 @@ impl Synthesis {
         json!({
             "_": "SynthesisModuleCommand",
             "star": r["star"],
-            "moduleGroupType": format!("Synthesis_{}", r["table"].as_str().unwrap_or("")),
+            "moduleGroupType": table_key(r["table"].as_str().unwrap_or("")),
             "lootId": r["target"],
             "costs": costs,
             "affectedShip": ship,
@@ -157,7 +165,7 @@ impl Synthesis {
                 .map(|(t, rows)| {
                     json!({
                         "_": "SynthesisModuleListCommand",
-                        "moduleListGroupType": format!("Synthesis_{t}"),
+                        "moduleListGroupType": table_key(&t),
                         "modules": rows.iter().map(|r| self.module(r)).collect::<Vec<_>>(),
                     })
                 })

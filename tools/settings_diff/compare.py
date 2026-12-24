@@ -35,10 +35,15 @@ def main():
                     doc[k] = rnd.choice([round(rnd.uniform(-1, s['cap'] * 1.2), 3), rnd.choice([0.5, 1.0, 2, 3.0])])
                 elif s['type'] == 'bool':
                     doc[k] = rnd.choice([True, False, 1, 0])
+                elif s['type'] == 'list':
+                    doc[k] = rnd.sample(s['ids'] + ['nope', 3], rnd.randint(0, 6))
                 else:
                     doc[k] = rnd.randint(-2, 12)
             else:
                 doc[k] = rnd.choice(junk)
+        if i % 4 == 0:
+            doc['event_durations'] = {e: rnd.choice([1, 0, 7, 2.5, 3.5, '12', 'x', None, True, 900, -4, 'nan', [1]])
+                                      for e in rnd.sample(['halloween', 'winter', 'agatus', 'x'], rnd.randint(0, 4))}
         qs.append({'doc': doc, 'seed': i})
     tmp = tempfile.mkdtemp()
     qf = os.path.join(tmp, 'q.json')

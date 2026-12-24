@@ -221,6 +221,7 @@ STEPS = [
     ("POST", "/api/game/buy", {"lootId": "x", "amount": 1}),
     ("POST", "/api/game/hangar/move", {}),
     ("GET", "/api/events", None),
+    ("POST", "/api/events", {"durations": {"winter": 40, "halloween": "3", "spaceball": 5, "agatus": None, "unknown": 3}}),
     ("GET", "/api/calendar?start=%d&bit=%d" % (int(time.time()), int(time.time()) + 7 * 86400), None),
     ("GET", "/api/saves/admin?id=main", None),
     ("POST", "/api/saves/admin", {"id": "main", "values": {"admin_mode": True, "admin_chat": False}}),
@@ -238,6 +239,7 @@ STEPS = [
     ("POST", "/api/game/hangar/move", {}),
     ("GET", "/api/events", None),
     ("GET", "/api/calendar?start=%d&bit=%d" % (int(time.time()), int(time.time()) + 7 * 86400), None),
+    ("POST", "/api/events", {"changes": {}, "reset_durations": True}),
     ("GET", "/api/saves/admin?id=main", None),
     # Last: both panels stop when they answer it.
     ("POST", "/api/world/patch", {"file": "npc.json", "route": "/maps/1/bonus_boxes", "value": 5}),
@@ -400,7 +402,10 @@ def main():
                                        .replace("__last_backup__", ctx.get("backup", ""))
                                        .replace("__safety__", ctx.get("safety", ""))
                                        ) if body is not None else None)
-                    r = call(port, tok, path, (body if body is not None else {}) if method == "POST" else None)
+                    try:
+                        r = call(port, tok, path, (body if body is not None else {}) if method == "POST" else None)
+                    except OSError as e:
+                        raise SystemExit("%s: %s %s: %r" % (kind, method, path, e))
                     if path.endswith("export_code") and isinstance(r, dict):
                         ctx["code"] = r.get("code")
                     if path.endswith("saves/delete") and isinstance(r, dict):

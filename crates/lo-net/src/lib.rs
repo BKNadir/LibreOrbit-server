@@ -4039,8 +4039,36 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let now = lo_core::pytime::now();
-                    game.fiesta
-                        .handle(&kind, &f, &game.shop, &game.items, &game.cal, &mut p, now)
+                    let log = |s: &str| game.log(s);
+                    let mut give = |p: &mut Profile, loot: &str, n: i64| {
+                        game.shop
+                            .prize(
+                                &game.items,
+                                &game.ship_modules,
+                                &game.skill_tree,
+                                &game.settings,
+                                Some(&game.cal),
+                                p,
+                                &mut self.rng,
+                                &self.menu.status_cache,
+                                loot,
+                                n,
+                                "mod",
+                                now,
+                                &log,
+                            )
+                            .unwrap_or_default()
+                    };
+                    game.fiesta.handle(
+                        &kind,
+                        &f,
+                        &game.shop,
+                        &game.items,
+                        &game.cal,
+                        &mut p,
+                        now,
+                        &mut give,
+                    )
                 };
                 match msgs {
                     Some(msgs) if !msgs.is_empty() => {

@@ -42,7 +42,11 @@ e.remove('hit')
 after_kind = {'accuracy': e.accuracy_loss(at)}
 e.remove(None, 'a')
 after_source = {'slow': e.slow(at), 'factor': e.speed_factor(at)}
-out = {'queries': q, 'poison': poison, 'expired': expired,
+held = SE.Effects()                      # Aurum cannon: no movement, but not frozen
+held.add('immobile', 3, 1.0, 'aurum', now)
+held = {'frozen': held.frozen(at), 'immobile': held.immobile(at), 'factor': held.speed_factor(at), 'mods': held.mods(at),
+        'later': held.speed_factor(now + 4)}
+out = {'held': held, 'queries': q, 'poison': poison, 'expired': expired,
        'after_kind': after_kind, 'after_source': after_source}
 path = os.path.join(root, 'crates', 'lo-game', 'tests', 'fixtures', 'status_effects.json')
 with open(path, 'w', encoding='utf8', newline='\n') as fh:

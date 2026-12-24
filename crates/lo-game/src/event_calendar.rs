@@ -537,9 +537,28 @@ impl Periods {
         out
     }
 
-    /// The open window of the first period that contains `t` (`_span_at`).
-    fn at(&self, t: Dt) -> Option<Interval> {
-        for sp in self.spans(t).iter() {
+    /// `_event_spans`: with a duration set on the Events page each run keeps its start day and lasts that many days, at
+    /// most until the event's next run starts.
+    fn sized_spans(&self, t: Dt, days: Option<i64>) -> Arc<Vec<Span>> {
+        let spans = self.spans(t);
+        let Some(days) = days else {
+            return spans;
+        };
+        let resized = spans.iter().map(|sp| {
+            let end = midnight(sp.s) + day() * days as i32;
+            let next = spans.iter().map(|x| x.s).filter(|s| *s > sp.s).min();
+            Span {
+                s: sp.s,
+                e: next.map_or(end, |n| end.min(n)),
+                h: sp.h.clone(),
+            }
+        });
+        Arc::new(resized.collect())
+    }
+
+    /// The open window of the first period that contains `t` (`_span_at`); `days`: the runs' chosen length.
+    fn at(&self, t: Dt, days: Option<i64>) -> Option<Interval> {
+        for sp in self.sized_spans(t, days).iter() {
             if sp.s <= t && t < sp.e {
                 return match &sp.h {
                     Some(h) => hours_at(t, |_| h.as_slice(), Some((sp.s, sp.e))),
@@ -550,12 +569,12 @@ impl Periods {
         None
     }
 
-    /// The open intervals within `[a, b)` (`_span_windows`).
-    fn windows(&self, a: Dt, b: Dt) -> Vec<Interval> {
+    /// The open intervals within `[a, b)` (`_span_windows`); `days`: the runs' chosen length.
+    fn windows(&self, a: Dt, b: Dt, days: Option<i64>) -> Vec<Interval> {
         let mut found: Vec<Span> = Vec::new();
         let mut t = a - day() * 7;
         loop {
-            for sp in self.spans(t).iter() {
+            for sp in self.sized_spans(t, days).iter() {
                 if !found.contains(sp) {
                     found.push(sp.clone());
                 }
@@ -810,6 +829,11 @@ pub struct Section {
 }
 
 impl Section {
+    /// Whether the section has its own dates (a longer run of the event does not stretch it).
+    pub fn own_dates(&self) -> bool {
+        self.periods.is_some()
+    }
+
     fn parse(v: &Value, clock: Clock) -> Result<Section, String> {
         Ok(Section {
             periods: v
@@ -1042,6 +1066,7 @@ pub enum Mode {
 /// What one query reads from the outside: the panel's choices and the Battle Pass runs.
 struct Snap {
     states: BTreeMap<String, EventState>,
+    durations: BTreeMap<String, i64>,
     passes: BTreeMap<String, (f64, f64)>,
 }
 
@@ -1241,6 +1266,7 @@ impl EventCalendar {
     fn snap(&self) -> Snap {
         Snap {
             states: self.settings.events(),
+            durations: self.settings.event_durations(),
             passes: self
                 .pass_runs
                 .lock()
@@ -1266,7 +1292,7 @@ impl EventCalendar {
         }
         let t = pytime::from_timestamp(now)?;
         let p = match &e.rule {
-            Rule::Periods(p) => p.at(t),
+            Rule::Periods(p) => p.at(t, sn.durations.get(key).copied()),
             Rule::Weekly(w) => hours_at(t, |d| w.hours_of(d), None),
         };
         if let Some((s, e)) = p {
@@ -1289,7 +1315,7 @@ impl EventCalendar {
             return false;
         };
         if let Some(p) = &s.periods
-            && p.at(t).is_none()
+            && p.at(t, None).is_none()
         {
             return false;
         }
@@ -1301,6 +1327,20 @@ impl EventCalendar {
 
     /// The event's periods within the next `days` days (`upcoming`; daily hours left out).
     pub fn upcoming(&self, key: &str, now: f64, days: i64) -> Vec<Interval> {
+        self.upcoming_sized(key, now, days, self.settings.event_duration(key))
+    }
+
+    /// Days each run of the event lasts by the Events page (`duration`), or `None`: the calendar's own length.
+    pub fn duration(&self, key: &str) -> Option<i64> {
+        self.settings.event_duration(key)
+    }
+
+    /// `upcoming(stock=True)`: with the calendar's own lengths, without the Events page's duration.
+    pub fn upcoming_stock(&self, key: &str, now: f64, days: i64) -> Vec<Interval> {
+        self.upcoming_sized(key, now, days, None)
+    }
+
+    fn upcoming_sized(&self, key: &str, now: f64, days: i64, length: Option<i64>) -> Vec<Interval> {
         let (Some(e), Some(t)) = (self.event(key), pytime::from_timestamp(now)) else {
             return Vec::new();
         };
@@ -1310,7 +1350,7 @@ impl EventCalendar {
         let end = t + day() * days as i32;
         let mut found = BTreeSet::new();
         for x in [t, t + day() * floordiv(days, 2) as i32, end] {
-            for sp in p.spans(x).iter() {
+            for sp in p.sized_spans(x, length).iter() {
                 if sp.e > t && sp.s < end {
                     found.insert((sp.s, sp.e));
                 }
@@ -1330,7 +1370,7 @@ impl EventCalendar {
             return Vec::new();
         };
         let mut iv = match &e.rule {
-            Rule::Periods(p) => p.windows(a, b),
+            Rule::Periods(p) => p.windows(a, b, self.settings.event_duration(key)),
             Rule::Weekly(w) => daily(a, b, |d| w.hours_of(d)),
         };
         for k in self.counted_as.get(key).into_iter().flatten() {
@@ -1351,7 +1391,7 @@ impl EventCalendar {
     /// The map section's open intervals within `[a, b)` (`section_intervals`).
     pub fn section_intervals(&self, s: &Section, a: Dt, b: Dt, always_open: bool) -> Vec<Interval> {
         let iv = match &s.periods {
-            Some(p) => p.windows(a, b),
+            Some(p) => p.windows(a, b, None),
             None => vec![(a, b)],
         };
         if s.hours.is_some() && !always_open {

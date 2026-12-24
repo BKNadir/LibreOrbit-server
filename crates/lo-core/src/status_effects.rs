@@ -140,6 +140,11 @@ impl Effects {
         !self.get("frozen", now).is_empty()
     }
 
+    /// `immobile`: held in place without being frozen (Aurum cannon): no movement, but it still fires.
+    pub fn immobile(&self, now: f64) -> bool {
+        !self.get("immobile", now).is_empty()
+    }
+
     pub fn accuracy_loss(&self, now: f64) -> f64 {
         self.sum("hit", now).min(1.0)
     }
@@ -181,7 +186,7 @@ impl Effects {
     }
 
     pub fn speed_factor(&self, now: f64) -> f64 {
-        if self.frozen(now) {
+        if self.frozen(now) || self.immobile(now) {
             0.0
         } else {
             1.0 - self.slow(now)
@@ -235,7 +240,7 @@ impl Effects {
         if self.slow(now) != 0.0 {
             add(&mut out, "speed", -self.slow(now));
         }
-        if self.frozen(now) {
+        if self.frozen(now) || self.immobile(now) {
             out.insert("fixed_speed".into(), json!(0));
         }
         if self.accuracy_loss(now) != 0.0 {

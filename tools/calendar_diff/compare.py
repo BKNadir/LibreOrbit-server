@@ -51,7 +51,8 @@ def scenarios(tmp):
     settings = os.path.join(tmp, 'settings.json')
     json.dump({'session_always_open': True, 'events': {
         'halloween': 'on', 'agatus': 'on', 'winter': 'off', 'gg_double_reward': 'off', 'prosperous': 'on', 'fever': 'on',
-        'levelup_sale': 'off', 'world_boss': 'on', 'bogus': 'on', 'spring': 'maybe'}}, open(settings, 'w'))
+        'levelup_sale': 'off', 'world_boss': 'on', 'bogus': 'on', 'spring': 'maybe'},
+        'event_durations': {'winter': 40, 'halloween': 3, 'fiesta': 5, 'sunburst': 365, 'agatus': 2, 'dispatch_day': 9}}, open(settings, 'w'))
     world = os.path.join(tmp, 'world.json')
     json.dump(WORLD, open(world, 'w'))
     passes = {'halloween': [ts(2026, 3, 1), ts(2026, 4, 15, 12)], 'world_boss': [ts(2026, 11, 10), ts(2027, 1, 10)],

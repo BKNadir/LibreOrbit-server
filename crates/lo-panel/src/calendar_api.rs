@@ -172,6 +172,16 @@ pub fn calendar(layout: &Layout, query: &str) -> Result<Value, String> {
         } else {
             None
         };
+        // the length of the current or next run by the calendar (the duration field's hint)
+        let stock_days = if yearly {
+            cal.upcoming_stock(&key, now, 366).first().map(|(a, b)| {
+                let start = a.date().and_time(Default::default());
+                let secs = (*b - start).num_seconds();
+                secs.div_euclid(86400) + i64::from(secs.rem_euclid(86400) > 0)
+            })
+        } else {
+            None
+        };
         let st = statuses.get(&key).and_then(Value::as_str);
         let kinds: Vec<&str> = e.kinds().iter().map(String::as_str).collect();
         let mut features: Vec<&str> = Vec::new();
@@ -236,6 +246,10 @@ pub fn calendar(layout: &Layout, query: &str) -> Result<Value, String> {
             "next_day": nxt,
             "state": st,
             "enabled": enabled,
+            "duration_days": if yearly { cal.duration(&key) } else { None },
+            "stock_days": stock_days,
+            // map content with its own dates (Santa, the Ice Meteoroids): a longer run does not stretch it
+            "own_dates": e.sections.iter().any(|s| s.own_dates()),
             "pass_left_sec": Value::Null,
             "description": descs.get(&key).and_then(Value::as_str).unwrap_or(""),
             "conflicting": conflicts,

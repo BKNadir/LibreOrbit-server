@@ -224,8 +224,28 @@ pub fn set_events(layout: &Layout, body: &Value) -> Result<Value, String> {
             }
         }
     }
+    // days each run of a yearly event lasts; null: the calendar's length
+    let mut dur = vals
+        .get("event_durations")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (k, v) in body["durations"].as_object().into_iter().flatten() {
+        if cal.event(k).is_none_or(|e| !e.data.contains_key("periods")) {
+            continue;
+        }
+        let one = Settings::fixed(Values::clean(&json!({"event_durations": {k: v}})));
+        match one.event_duration(k) {
+            Some(n) => dur.insert(k.clone(), json!(n)),
+            None => dur.shift_remove(k),
+        };
+    }
+    if body.get("reset_durations").is_some_and(settings::truthy) {
+        dur.clear();
+    }
     if let Some(map) = vals.as_object_mut() {
         map.insert("events".into(), Value::Object(ev));
+        map.insert("event_durations".into(), Value::Object(dur));
     }
     let _ = settings::write(&path, &vals);
     page(layout)

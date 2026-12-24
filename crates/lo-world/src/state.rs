@@ -752,6 +752,19 @@ impl MapState {
         {
             e.effects
                 .add(kind, sec, value.clone(), source, now, Default::default());
+            // `world.npc_effect`: the ongoing movement is cut at that moment (the client recomputes with the new speed)
+            let cut = matches!(kind, "frozen" | "immobile" | "slow") && e.mover.t1 > now;
+            if cut {
+                e.next_think = if kind == "slow" { now } else { now + sec };
+            }
+            if kind == "immobile" {
+                // a standing alien does not set off to wander while held either
+                e.next_think = e.next_think.max(now + sec);
+            }
+            let at = e.pos(now);
+            if cut {
+                self.teleport_alien(a, at);
+            }
         }
         if let Some(p) = player
             && let Some(id) = self.by_player.get(&p).copied()

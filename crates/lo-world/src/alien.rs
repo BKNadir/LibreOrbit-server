@@ -208,8 +208,8 @@ impl AlienEntity {
                 let keep = self.kind.keep.max(1.0);
                 let near = keep + 150.0;
                 if d > near && d > 0.0 {
-                    if self.speed() <= 0.0 {
-                        // immobile (Cubikon, Behemoth): it fires from where it stands
+                    if self.speed() <= 0.0 || self.effects.immobile(now) {
+                        // immobile (Cubikon, Behemoth) or held in place (Aurum cannon): it fires from where it stands
                         self.next_think = now + 1.0;
                         self.goal = None;
                         return false;
@@ -285,6 +285,28 @@ mod effect_tests {
         let mut rng = lo_core::Rng::seeded(1);
         assert!(!a.think(1.0, &mut rng, 20000.0, 20000.0, &[]));
         assert!(a.goal.is_none());
+    }
+
+    #[test]
+    fn a_held_alien_fires_from_where_it_stands() {
+        let mut a = AlienEntity::new(EntityId(1), kind(), Pos::new(1000.0, 1000.0));
+        a.engaged = Some(PlayerId(1));
+        a.effects.add(
+            "immobile",
+            3.0,
+            serde_json::json!(1.0),
+            Some("aurum"),
+            0.0,
+            Map::new(),
+        );
+        let ships = [(PlayerId(1), Pos::new(2500.0, 1000.0))];
+        let mut rng = lo_core::Rng::seeded(1);
+        assert!(!a.think(1.0, &mut rng, 20000.0, 20000.0, &ships));
+        assert!(a.goal.is_none());
+        // still engaged and not frozen: the shot loop goes on; it chases again once the hold is over
+        assert_eq!(a.engaged, Some(PlayerId(1)));
+        assert!(!a.effects.frozen(1.0));
+        assert!(a.think(4.0, &mut rng, 20000.0, 20000.0, &ships));
     }
 
     #[test]

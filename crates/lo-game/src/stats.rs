@@ -45,7 +45,16 @@ pub fn ship_row(items: &ItemData, p: &Profile, sid: Option<&str>) -> Value {
         }
     }
     let mut bonus = row["bonus"].as_object().cloned().unwrap_or_default();
-    for (k, v) in over["bonus"].as_object().into_iter().flatten() {
+    // Neon series: the event bonus ends after its last day
+    let ended = over["bonus_until"]
+        .as_str()
+        .is_some_and(|until| crate::ranks::today(lo_core::pytime::now()).as_str() > until);
+    for (k, v) in over["bonus"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|_| !ended)
+    {
         let cur = bonus.get(k).and_then(num).unwrap_or(0.0);
         bonus.insert(k.clone(), json_num(cur + num(v).unwrap_or(0.0)));
     }

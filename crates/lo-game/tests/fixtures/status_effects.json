@@ -1,4 +1,13 @@
 {
+ "held": {
+  "frozen": false,
+  "immobile": true,
+  "factor": 0.0,
+  "mods": {
+   "fixed_speed": 0
+  },
+  "later": 1.0
+ },
  "queries": {
   "slow": 0.3,
   "frozen": true,

@@ -986,13 +986,15 @@ impl Shop {
                     None => self.gate_ok(settings, &l),
                 }
         });
+        let owned: HashSet<String> = p.d["ships"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, s)| s["lootId"].as_str().map(str::to_string))
+            .collect();
+        // the ship-bound particle energies only for the ships in the hangar, as the designs
+        list.retain(|it| ship_energy(items, &loot_of(it)).is_none_or(|s| owned.contains(&s)));
         if category == "shipdesign" {
-            let owned: HashSet<String> = p.d["ships"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(_, s)| s["lootId"].as_str().map(str::to_string))
-                .collect();
             let extra = |it: &Value| self.extra_entry.contains_key(loot_of(it).as_str());
             list.retain(|it| {
                 if !extra(it) {
@@ -1242,6 +1244,8 @@ impl Shop {
                     .get(&loot_of(it))
                     .and_then(|e| e.get("calendar"))
                     .is_some_and(truthy)
+                    // nor the energies of the ships in the hangar: the Synthesis of their particle cannons needs them
+                    || ship_energy(items, &loot_of(it)).is_some()
             };
             let events = list.iter().filter(|it| evt(it)).count();
             let allowed = SHOP_MAX.saturating_sub(events);
@@ -5741,6 +5745,22 @@ fn unique_loot(items: &ItemData, g: &str) -> bool {
             && items.e["drones"][g].get("single").is_some_and(truthy))
 }
 
+/// `NO_LIMIT`: a purchase limit with its countdown belongs to its own product, a row copied from it gets none.
+fn no_limit(row: &mut Map<String, Value>) {
+    for k in ["limitType", "limitMax", "limitAmount", "expiresSeconds"] {
+        row.insert(k.into(), json!(0));
+    }
+}
+
+/// `ship_energy`: `resource_collectable_energy-<element>-<ship>` -> the ship's lootId (the energy is exclusive to it).
+fn ship_energy(items: &ItemData, loot: &str) -> Option<String> {
+    let (_, name) = loot
+        .strip_prefix("resource_collectable_energy-")?
+        .split_once('-')?;
+    let ship = format!("ship_{name}");
+    items.e["ships"].get(&ship).is_some().then_some(ship)
+}
+
 /// The shop list counter is one byte (`SHOP_MAX`).
 const SHOP_MAX: usize = 255;
 const FREE_COUNT: i64 = 1_000_000;
@@ -6163,6 +6183,7 @@ fn build_catalog(
                 };
                 let mut item = tpl;
                 if let Some(o) = item.as_object_mut() {
+                    no_limit(o);
                     o.insert("lootId".into(), json!(loot));
                     o.insert("price".into(), json!([amount]));
                     o.insert(
@@ -6199,6 +6220,7 @@ fn build_catalog(
         let unit = f["uridium"].as_f64().unwrap_or(0.0) / count;
         let mut item = tpl;
         if let Some(o) = item.as_object_mut() {
+            no_limit(o);
             o.insert("lootId".into(), json!(fuel));
             o.insert("category".into(), json!("petgear"));
             o.insert("price".into(), json!([unit]));

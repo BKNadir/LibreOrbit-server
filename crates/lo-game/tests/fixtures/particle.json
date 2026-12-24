@@ -1,7 +1,7 @@
 {
  "start": {
   "version": 1,
-  "created": "2026-11-28 17:27:22",
+  "created": "2026-12-24 17:27:12",
   "pilot": {
    "userId": 100000001,
    "userName": "Tester",
@@ -3586,12 +3586,12 @@
    "9003": {
     "attribute": [
      [
-      "cannon_damage_npc_corrosive",
+      "cannon_damage_npc_aurum",
       3.4
      ],
      [
-      "cannon_evasion_corrosive",
-      2.51
+      "cannon_damage_pvp_thermal",
+      4.41
      ]
     ],
     "right": 5,
@@ -3637,12 +3637,12 @@
    "n": 3,
    "result": [
     [
-     "cannon_damage_pvp_corrosive",
+     "cannon_damage_npc_thermal",
      4.96
     ],
     [
-     "experience",
-     2.32
+     "cannon_evasion_corrosive",
+     2.47
     ]
    ]
   },
@@ -3858,13 +3858,13 @@
     "retainCost": [],
     "attributes": [
      {
-      "attribute": "CANNON_DAMAGE_NPC_CORROSIVE",
+      "attribute": "CANNON_DAMAGE_NPC_AURUM",
       "boostValue": 3.4,
       "_": "UnstableAttributeModule"
      },
      {
-      "attribute": "CANNON_EVASION_CORROSIVE",
-      "boostValue": 2.51,
+      "attribute": "CANNON_DAMAGE_PVP_THERMAL",
+      "boostValue": 4.41,
       "_": "UnstableAttributeModule"
      }
     ],
@@ -3900,13 +3900,13 @@
      "retainCost": [],
      "attributes": [
       {
-       "attribute": "CANNON_DAMAGE_NPC_CORROSIVE",
+       "attribute": "CANNON_DAMAGE_NPC_AURUM",
        "boostValue": 3.4,
        "_": "UnstableAttributeModule"
       },
       {
-       "attribute": "CANNON_EVASION_CORROSIVE",
-       "boostValue": 2.51,
+       "attribute": "CANNON_DAMAGE_PVP_THERMAL",
+       "boostValue": 4.41,
        "_": "UnstableAttributeModule"
       }
      ],
@@ -3938,12 +3938,12 @@
      "retainCost": [],
      "attributes": [
       {
-       "attribute": "EXPERIENCE",
-       "boostValue": 2.4,
+       "attribute": "CANNON_EVASION_CORROSIVE",
+       "boostValue": 2.57,
        "_": "UnstableAttributeModule"
       },
       {
-       "attribute": "CANNON_DAMAGE_NPC_CORROSIVE",
+       "attribute": "CANNON_DAMAGE_NPC_AURUM",
        "boostValue": 5.08,
        "_": "UnstableAttributeModule"
       }
@@ -4125,11 +4125,11 @@
    "9102": {
     "attribute": [
      [
-      "cannon_damage_pvp_thermal",
+      "cannon_damage_pvp_corrosive",
       4.42
      ],
      [
-      "cannon_damage_npc_thermal",
+      "cannon_damage_npc_electro",
       3.17
      ]
     ],

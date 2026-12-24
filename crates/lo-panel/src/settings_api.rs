@@ -490,6 +490,9 @@ fn read_template_code(code: &str) -> Result<Value, String> {
         let ok = match setting.kind {
             settings::Kind::Bool => matches!(value, Value::Bool(_)),
             settings::Kind::Level => value.as_f64().is_some_and(|x| x.fract() == 0.0),
+            settings::Kind::List => value
+                .as_array()
+                .is_some_and(|a| a.iter().all(Value::is_string)),
             _ => value.as_f64().is_some_and(f64::is_finite),
         };
         if !ok {
@@ -500,7 +503,7 @@ fn read_template_code(code: &str) -> Result<Value, String> {
         one.insert(k.clone(), value.clone());
         let cleaned = settings::Values::clean(&Value::Object(one)).to_json();
         let used = cleaned.get(k).cloned().unwrap_or(Value::Null);
-        if &used != value && value.as_f64().is_some() {
+        if &used != value && !value.is_boolean() {
             clamped.push(json!([k, value, used]));
         }
         vals.insert(k.clone(), used);

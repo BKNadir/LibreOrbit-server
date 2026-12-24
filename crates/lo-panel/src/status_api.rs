@@ -4,7 +4,7 @@
 
 use crate::calendar_api;
 use lo_core::Layout;
-use lo_core::settings::{self, schema};
+use lo_core::settings;
 use serde_json::{Map, Value, json};
 
 pub(crate) fn listening(port: u16) -> bool {
@@ -53,47 +53,11 @@ fn client_folder(layout: &Layout) -> Option<String> {
 }
 
 fn settings_summary(layout: &Layout) -> Vec<Value> {
-    let vals = settings::Values::clean(&crate::settings_api::game_values(layout)).to_json();
-    let mut out = Vec::new();
-    for s in &schema().settings {
-        let v = vals
-            .get(&s.key)
-            .cloned()
-            .unwrap_or_else(|| s.default.clone());
-        if v == s.default {
-            continue;
-        }
-        let text = match s.kind {
-            settings::Kind::Multiplier => {
-                format!("x{}", settings::fmt_g(v.as_f64().unwrap_or(1.0)))
-            }
-            settings::Kind::Bool => if settings::truthy(&v) { "on" } else { "off" }.to_string(),
-            settings::Kind::Number => {
-                let unit = s.raw.get("unit").and_then(Value::as_str).unwrap_or("");
-                format!("{} {}", v.as_i64().unwrap_or(0), unit)
-                    .trim()
-                    .to_string()
-            }
-            settings::Kind::Level => s
-                .raw
-                .get("options")
-                .and_then(Value::as_array)
-                .and_then(|o| o.get(v.as_i64().unwrap_or(0) as usize))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        };
-        let name = match &s.parent {
-            Some(p) => format!(
-                "{} › {}",
-                schema().get(p).map_or("", |x| x.name.as_str()),
-                s.name
-            ),
-            None => s.name.clone(),
-        };
-        out.push(json!({"name": name, "value": text}));
-    }
-    out
+    let vals = settings::Values::clean(&crate::settings_api::game_values(layout));
+    settings::summary(&vals)
+        .into_iter()
+        .map(|(name, value)| json!({"name": name, "value": value}))
+        .collect()
 }
 
 fn warnings(folder: Option<&str>) -> Vec<Value> {

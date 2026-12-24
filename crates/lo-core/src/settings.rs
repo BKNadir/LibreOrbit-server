@@ -29,6 +29,8 @@ pub enum Kind {
     Bool,
     Level,
     Number,
+    /// Known ids, any number of them (`hidden_buttons`).
+    List,
 }
 
 /// One setting of the schema.
@@ -83,6 +85,7 @@ pub fn schema() -> &'static Schema {
                 Some("multiplier") => Kind::Multiplier,
                 Some("bool") => Kind::Bool,
                 Some("level") => Kind::Level,
+                Some("list") => Kind::List,
                 _ => Kind::Number,
             };
             settings.push(Setting {
@@ -194,6 +197,8 @@ pub struct Values {
     pub events: BTreeMap<String, EventState>,
     /// The events in the file's order; `None` when the file has no `events` dict.
     event_order: Option<Vec<String>>,
+    /// Event -> the length of its runs in days (`event_durations`); `None` when the file has no such dict.
+    durations: Option<Map<String, Value>>,
 }
 
 impl Values {
@@ -211,7 +216,21 @@ impl Values {
                     .filter(|f| !f.is_nan())
                     .map(|f| jf(s.cap.min(s.min.max(f)))),
                 Kind::Bool => Some(json!(truthy(v))),
-                Kind::Level => py_int(v).map(|i| json!((s.options as i64 - 1).min(0i64.max(i)))),
+                Kind::Level => py_int(v).map(|i| {
+                    let last = s.options as i64 - 1;
+                    // a removed admin ship (no model in the client) -> the UFO
+                    let i = if key == "admin_ship" && i > last {
+                        1
+                    } else {
+                        i
+                    };
+                    json!(last.min(0i64.max(i)))
+                }),
+                // known ids only, in the schema's order
+                Kind::List => v.as_array().map(|chosen| {
+                    let ids = s.raw["ids"].as_array().into_iter().flatten();
+                    ids.filter(|id| chosen.contains(id)).cloned().collect()
+                }),
                 Kind::Number => py_float(v)
                     .filter(|f| !f.is_nan())
                     .map(|f| json!(s.cap.min(s.min.max(f)).round_ties_even() as i64)),
@@ -233,6 +252,17 @@ impl Values {
             }
             out.event_order = Some(order);
         }
+        if let Some(dur) = m.get("event_durations").and_then(Value::as_object) {
+            let days = dur.iter().filter_map(|(k, v)| {
+                if v.is_boolean() {
+                    return None;
+                }
+                let n = py_float(v).filter(|f| !f.is_nan())?;
+                let n = EVENT_DAYS.1.min(EVENT_DAYS.0.max(n)).round_ties_even();
+                Some((k.clone(), json!(n as i64)))
+            });
+            out.durations = Some(days.collect());
+        }
         out
     }
 
@@ -246,9 +276,15 @@ impl Values {
                 .collect();
             m.insert("events".into(), Value::Object(ev));
         }
+        if let Some(dur) = &self.durations {
+            m.insert("event_durations".into(), Value::Object(dur.clone()));
+        }
         Value::Object(m)
     }
 }
+
+/// An event run's length set on the Events page: days, start day included (`EVENT_DAYS`).
+const EVENT_DAYS: (f64, f64) = (1.0, 365.0);
 
 struct State {
     mtime: Option<Option<SystemTime>>,
@@ -430,6 +466,19 @@ impl Settings {
         self.current().events
     }
 
+    /// Event -> the length of its runs chosen on the Events page, in days (`event_durations`).
+    pub fn event_durations(&self) -> BTreeMap<String, i64> {
+        let rows = self.current().durations.unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|(k, v)| Some((k, v.as_i64()?)))
+            .collect()
+    }
+
+    /// The length of the event's runs in days, or `None`: the calendar's own (`event_duration`).
+    pub fn event_duration(&self, key: &str) -> Option<i64> {
+        self.event_durations().get(key).copied()
+    }
+
     /// The settings that differ from the default: (name, value text) (`summary`).
     pub fn summary(&self) -> Vec<(String, String)> {
         summary(&self.current())
@@ -510,6 +559,16 @@ pub fn summary(v: &Values) -> Vec<(String, String)> {
                     .trim()
                     .to_string(),
             ),
+            Kind::List => {
+                let name_of = |id: &Value| {
+                    let ids = s.raw["ids"].as_array()?;
+                    let i = ids.iter().position(|x| x == id)?;
+                    s.raw["options"][i].as_str()
+                };
+                let chosen = val.as_array().into_iter().flatten();
+                let names: Vec<&str> = chosen.filter_map(name_of).collect();
+                (s.name.clone(), names.join(", "))
+            }
             Kind::Level => (
                 s.name.clone(),
                 s.raw["options"][py_int(&val).unwrap_or(0).max(0) as usize]
@@ -590,6 +649,7 @@ mod tests {
         let v = Values::clean(&json!({
             "session_always_open": 1, "event_looks_in_shop": "", "unknown": true, "admin_ship": 9,
             "uridium": "2.5", "uridium_npc": 0.5, "ship_hp": 1e9, "credits": "nan",
+            "hidden_buttons": ["chat", "nope", "user"], "event_durations": {"winter": 900, "agatus": true},
             "events": {"halloween": "on", "winter": "off", "agatus": true, "spring": null}
         }));
         assert_eq!(v.values["session_always_open"], json!(true));
@@ -601,7 +661,10 @@ mod tests {
         assert!(s.switch("session_always_open"));
         assert_eq!(s.event_state("winter"), Some(EventState::Off));
         assert_eq!(s.event_state("agatus"), None);
-        assert_eq!(s.level("admin_ship"), 4);
+        assert_eq!(s.level("admin_ship"), 1);
+        assert_eq!(s.event_duration("winter"), Some(365));
+        assert_eq!(s.event_duration("agatus"), None);
+        assert_eq!(s.get("hidden_buttons"), json!(["user", "chat"]));
         assert_eq!(s.multiplier("uridium", Some("npc")), 1.25);
         assert_eq!(s.multiplier("uridium", Some("nope")), 2.5);
         assert_eq!(s.multiplier("ship_hp", None), 1000.0);

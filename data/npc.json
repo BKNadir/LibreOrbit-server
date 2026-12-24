@@ -775,7 +775,8 @@
      25
     ]
    },
-   "_model_note": "client: npcId 175 = Black Light 1 (213) design \"Impulse II\""
+   "_model_note": "client: npcId 175 = Black Light 1 (213) design \"Impulse II\"",
+   "range": 630
   },
   "36": {
    "name": "( UberStreuner )",
@@ -1508,7 +1509,8 @@
      15
     ]
    },
-   "_model_note": "istemci: npcId 176 = Black Light 2 (217)"
+   "_model_note": "istemci: npcId 176 = Black Light 2 (217)",
+   "range": 670
   },
   "221": {
    "name": "\\\\ Invoke XVI //",
@@ -1880,7 +1882,8 @@
    "_source": "wiki (belgeler/wiki/aliens.md: abide_i); speed, aggressiveness adaptation; damage adaptation",
    "npc_id": 268,
    "model": "214",
-   "_model_note": "istemci: npcId 268 = Black Light yellow (214) \"Abide I\""
+   "_model_note": "istemci: npcId 268 = Black Light yellow (214) \"Abide I\"",
+   "range": 800
   },
   "npc269": {
    "name": "\\\\ Steadfast III //",
@@ -1907,7 +1910,8 @@
    "_source": "wiki (belgeler/wiki/aliens.md: steadfast_iii); speed, aggressiveness adaptation; damage adaptation",
    "npc_id": 269,
    "model": "217",
-   "_model_note": "client: Black Light 2 (217) design \"SteadFast III\""
+   "_model_note": "client: Black Light 2 (217) design \"SteadFast III\"",
+   "range": 850
   },
   "330": {
    "name": "-=[: The Stinger :]=-",
@@ -9938,7 +9942,7 @@
   "_npc_shield_absorb": "Default shield absorb ratio; if the type has a shield_absorb value, that one applies (fandom: Aider Streuner, Kristallon, Uber Kristallon 90%, Cubikon 80%, Uber Annihilator 85%, Uber Interceptor 60%)",
   "npc_hit_chance": 0.7,
   "npc_range": 450,
-  "_npc_range": "Aliens' firing range (if the type has no range field): private server code (Ow, Attackable.AttackRange: alien 450; the player laser is 600 from the official recordings, combat.laser_range); DarkBot aliens turn back at 550-610 units (turning). Previously 600: they were hit from too far while turning (user report 2026-10-25, Boss Sibelon). Kristallon family 550 (fandom: \"longest range\")",
+  "_npc_range": "Aliens' firing range (if the type has no range field): private server code (Ow, Attackable.AttackRange: alien 450; the player laser is 600 from the official recordings, combat.laser_range); DarkBot aliens turn back at 550-610 units (turning). Previously 600: they were hit from too far while turning (user report 2026-10-25, Boss Sibelon). Kristallon family 550 (fandom: \"longest range\") Blacklight aliens fire farther (official recordings, 2026-12-11, distance when the alien starts or keeps firing at the hero: Impulse II up to ~650, Abide I ~800, Steadfast III ~850; Attend IX from the bot orbit table, 670); classic X-1..X-8 aliens fire from ~130-450 in the recordings, none beyond the 600 laser, so they keep the shared value. The bot orbit radii (Toshinou knownCirceList, Lordakium 610, Kristallon 600 ...) are the Auto Mode pilot's keep distances (pilot/config.KEEP_RANGES), not alien ranges.",
   "npc_attack_interval_sec": 1.1,
   "respawn_sec": [
    12,

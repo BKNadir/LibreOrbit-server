@@ -203,4 +203,13 @@ fn same_as_openorbit() {
         e.speed_factor(at),
         fx["after_source"]["factor"].as_f64().unwrap()
     ));
+    // Aurum cannon: held in place without being frozen
+    let mut held = Effects::new();
+    held.add("immobile", 3.0, json!(1.0), Some("aurum"), now, Map::new());
+    let want = &fx["held"];
+    assert_eq!(json!(held.frozen(at)), want["frozen"]);
+    assert_eq!(json!(held.immobile(at)), want["immobile"]);
+    assert_eq!(json!(held.speed_factor(at)), want["factor"]);
+    assert_eq!(Value::Object(held.mods(at)), want["mods"]);
+    assert_eq!(json!(held.speed_factor(now + 4.0)), want["later"]);
 }

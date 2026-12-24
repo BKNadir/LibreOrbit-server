@@ -6,14 +6,8 @@ use lo_core::settings::Settings;
 
 /// The client's admin rank (the badge).
 pub const BADGE: i64 = 6000;
-/// The admin ships' looks (`SHIPS`).
-pub const SHIPS: [Option<&str>; 5] = [
-    None,
-    Some("ship_admin"),
-    Some("ship_police"),
-    Some("ship_g-admincloak"),
-    Some("ship_goliath_design_admincloak"),
-];
+/// The admin ships' looks (`SHIPS`); client 1.1.120 has no model for the two admincloak ships.
+pub const SHIPS: [Option<&str>; 3] = [None, Some("ship_admin"), Some("ship_police")];
 /// The moderator ships that are real ships on the server (`MOD_SHIPS`).
 pub const MOD_SHIPS: [&str; 2] = ["ship_admin", "ship_police"];
 
@@ -39,7 +33,9 @@ pub fn admin_ship(settings: &Settings) -> Option<&'static str> {
     if !is_open(settings) {
         return None;
     }
-    SHIPS[settings.level("admin_ship").clamp(0, 4) as usize]
+    SHIPS[settings
+        .level("admin_ship")
+        .clamp(0, SHIPS.len() as i64 - 1) as usize]
 }
 
 /// `ship_allowed`: the moderator ships only for an admin (this build has no `mod_ships_players` setting).
@@ -72,8 +68,8 @@ mod tests {
         assert!(is_open(&open));
         assert_eq!(admin_ship(&open), Some("ship_admin"));
         assert!(ship_allowed(&open, "ship_police"));
-        // out-of-range looks stay at the last one
+        // a look the client no longer has (the admincloak ships) is read as the UFO
         let high = settings(json!({"admin_mode": true, "admin_ship": 9}));
-        assert_eq!(admin_ship(&high), Some("ship_goliath_design_admincloak"));
+        assert_eq!(admin_ship(&high), Some("ship_admin"));
     }
 }
