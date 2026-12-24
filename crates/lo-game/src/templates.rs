@@ -152,6 +152,47 @@ pub(crate) fn drop_line(st: &mut Map<String, Value>, key: &str) {
     }
 }
 
+/// The shortcut items tied to the equipment (`EQUIP_MENUS`).
+const EQUIP_MENUS: [&str; 5] = [
+    "equipment_extra_",
+    "ability_",
+    "equipment_weapon_rocketlauncher_",
+    "ammunition_rocketlauncher_",
+    "ammunition_mine_smb-01",
+];
+
+/// The shortcut items tied to the equipment whose state changed since the last report (`menu_changes`): after fitting or removing an
+/// item, a config or ship change.
+pub fn menu_changes(ctx: &Ctx, p: &mut Profile, state: &mut MenuState) -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    let ajp = json!(combat_items::has_ajp(ctx.items, p));
+    if let Some(sent) = state.cpu_init_sent.as_mut()
+        && sent.get("advancedJumpCPUEquipped") != Some(&ajp)
+    {
+        sent["advancedJumpCPUEquipped"] = ajp; // the space map's jump panel
+        out.push(("CPUInitializationCommand".to_string(), sent.clone()));
+    }
+    let mut ids: Vec<String> = state
+        .status_cache
+        .keys()
+        .filter(|m| EQUIP_MENUS.iter().any(|e| m.starts_with(e)))
+        .cloned()
+        .collect();
+    ids.sort();
+    for id in ids {
+        let Some(st) = menu_status(ctx, p, state, &id).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let st = Value::Object(st);
+        let dump = sort_dumps(&st);
+        if state.sent.get(&id) != Some(&dump) {
+            state.sent.insert(id, dump);
+            out.push(("MenuItemStatusCommand".to_string(), st));
+        }
+    }
+    out
+}
+
 /// A shortcut item's current state (`menu_status`): from its template state, by the systems that own it.
 pub fn menu_status(
     ctx: &Ctx,

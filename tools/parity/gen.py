@@ -339,6 +339,7 @@ BLOCKED = {
 
 # Modules whose behaviour is ported in full (comparison tool in parentheses).
 DONE_MODULES = {
+    'names.py': '`lo_game::name_problem`, la même règle en jeu et dans le panneau (`tools/editor_diff`)',
     'protocol.py': 'lo-protocol (`tools/protocol_diff`)',
     'player_profile.py': "lo-save (`tools/save_diff`, octet pour octet)",
     'map_links.py': 'lo-game::map_links (`tools/map_diff`)',
@@ -384,7 +385,7 @@ DONE_MODULES = {
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
     'game.py': 'boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore',
-    'shop.py': 'connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses de canons/briseurs/drives/lentilles (`particle.py`, attributs et lignes de hangar) ; packages, P.E.T., déplacer/vendre/configs et labo à faire',
+    'shop.py': 'connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire',
     'pet.py': 'connexion (réparation, HEAT) ; requêtes et monde à faire',
     'quest.py': 'liste et offres à la connexion ; accepter/progresser à faire',
     'mail.py': 'boîtes à la connexion ; requêtes à faire',
@@ -416,7 +417,7 @@ PARTIAL_MODULES = {
     'spaceball.py': "lo-game::spaceball : balle gérée sur 4-4 (npc `managed`, jamais détruite), buts par compagnie, score du jour, attachement et `SpaceBallInitializeScoreCommand`, `SpaceBallUpdateSpeed/ScoreCommand`, `msg_spaceball_company_scored`, boîtes `FROM_SPACEBALL` au but (contenu accordé par la session) ; `tools/game_diff --map=16` (balle identique, nom/modèle/position) ; restent les tirs des bots, les boîtes Mayhem de la Space Cup et l'asset CBS de la carte",
     'capture_beacon.py': "lo-game::ctb : balises au repos, zones et score à l'entrée d'une X-2, collecte (niveau 13, couleur), livraison dans la zone, perte à la mort, livraisons simulées de l'heure ; tests unitaires ; la lenteur du porteur et les raids de bots restent à faire",
     'autopilot.py': "info et sauvegarde du pilote automatique ; vol automatique à faire",
-    'admin_mode.py': "rang admin, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire",
+    'admin_mode.py': "rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire",
     "daily_rewards.py": "fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire",
     'achievement.py': "état, synchronisation (niveau, P.E.T., vue 3D, équipement), niveaux, titres et liste ; les autres événements de jeu (combat, boîtes, portes, quêtes) viendront avec le monde",
     'battle_pass.py': "connexion (fenêtres de la passe, état et quêtes, échange de clés), collecte et paiement des récompenses, échange de clés, filtres et progression des quêtes (`event`, mesures type 7/89 et Cloak identiques au fork) ; les appels par les événements du monde, `p.ach`, l'achat dans la boutique et la condition de la Passe Saison restent à brancher",
@@ -710,6 +711,8 @@ def main():
         '/api/world/section': "sections de l'éditeur : `maps`, `alien_spawns`, `auction`, `boxes`, `economy`, `events`, `gates`, `quests`, `shop` (données standard + patches du monde, changements, listes et détails) ; `tools/panel_diff` (sections comparées une à une)",
         '/api/item_info': "infobulles des objets (`save_editor.info`) : vente, emplacements, améliorations, statistiques (armes, générateurs, moteurs, munitions, robots, extras, formations, designs de drones, boosters, modules, canons/boucliers/moteurs/lentilles à particules, QFC, gears et protocoles P.E.T.), bonus et placeholders ; `tools/panel_diff` (165 étapes, 0 différence, 1 576 objets)",
         '/api/editor': "vue de l'éditeur de personnage (`save_editor.appearance`) : pilote et état, vaisseaux (slots, configs, drones, P.E.T., designs, valeur), inventaire (emplacements, cibles, maximums), drones, P.E.T., munitions, minerais, ressources, boosters, quêtes, droits, pools d'attributs, vaisseaux et onglets statistiques/points pilote ; le profil est lu (le brouillon arrive avec `save`) ; `tools/panel_diff` (166 étapes, 0 différence)",
+        '/api/editor/apply': "les 48 opérations de `save_editor.py` (`editor_ops.rs`, stations dans `stations_api.rs`) ; `tools/editor_diff` compare la réponse et tout le profil après chaque opération",
+        '/api/world/cbs': "stations de clan d'une sauvegarde : lecture et les 9 opérations (`stations_api.rs`), comparées par `tools/panel_diff`",
         '/api/editor/save': "écrit le brouillon dans la sauvegarde : validation du profil, copie `before` « Before character editor », remplacement atomique, brouillon et marque `edit_base` retirés ; vérifié avec le brouillon créé par `apply` (op `pilot`) ; `tools/panel_diff` (170 étapes, 0 différence)",
         '/api/editor/catalog': "catalogue de l'éditeur de personnage : chaque lootId connu avec sa catégorie (14 catégories du client), son emplacement de vaisseau et de P.E.T., son aptitude aux drones (extras exclus : CPU de slot, MERCHANT_DRONE) et son emplacement de design ; `tools/panel_diff` (164 étapes, 0 différence)",
         '/api/editor/discard': "abandon du brouillon de l'éditeur de personnage (`edit_base.json`) et de sa marque `edit_base` dans `slot.json` ; `tools/panel_diff` (170 étapes, 0 différence)",
@@ -760,9 +763,6 @@ def main():
     for e in ('/api/protocol/apply', '/api/protocol/generate'):
         blocked_panel[e] = ("adaptation du protocole au client (`protocol_builds.py`) non portée : elle lit l'assembly du client "
                             "DarkOrbit et active une version générée, ce qui demande le client et son analyse")
-    for e in ('/api/editor/apply',):
-        blocked_panel[e] = ("opérations de `save_editor.py` : `pilot` est portée et comparée ; les autres `OPS` "
-                            "(give, move, delete, configs, designs, P.E.T., rng, stats…) restent à porter")
     blocked_panel['/api/world/server_restart'] = ("redémarrage du serveur depuis l'éditeur : gestionnaire de processus non porté "
                                                   "(même blocage que `/api/server/restart`)")
     blocked_panel['/api/server/restart'] = ("gestionnaire de processus non porté : redémarrer les serveurs demande de les lancer avec la "

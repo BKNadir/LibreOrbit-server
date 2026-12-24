@@ -96,8 +96,21 @@ pub mod upgrades;
 pub mod vortex;
 pub mod world;
 
-/// Characters a pilot name rejects (`NAME_ILLEGAL`).
-pub const NAME_ILLEGAL: &str = " <>@+'\"&%;/\\?|";
+/// Characters a pilot name rejects (`names.ILLEGAL`), and how messages show them.
+pub const NAME_ILLEGAL: &str = "<>@+'\"&%;/\\?|";
+pub const NAME_SHOWN: &str = "< > @ + ' \" & % ; / \\ ? |";
+
+/// `names.problem`: why a (trimmed) pilot name is refused, the same rule in the game and in the panel.
+pub fn name_problem(name: &str) -> Option<&'static str> {
+    if !(3..=20).contains(&name.chars().count()) {
+        return Some("length");
+    }
+    // Python's `isprintable`: no control character, no separator but the space
+    let hidden = |c: char| c.is_control() || (c.is_whitespace() && c != ' ');
+    name.chars()
+        .any(|c| NAME_ILLEGAL.contains(c) || hidden(c))
+        .then_some("illegal")
+}
 
 /// Python's `repr()` of a string (single quotes unless it holds one).
 pub fn py_repr(s: &str) -> String {

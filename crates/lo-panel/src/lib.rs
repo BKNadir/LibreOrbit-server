@@ -17,6 +17,7 @@ mod assembly_api;
 mod calendar_api;
 mod client_api;
 mod editor_api;
+mod editor_ops;
 mod editor_view;
 mod events_api;
 mod friend_api;

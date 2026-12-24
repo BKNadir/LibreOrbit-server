@@ -469,7 +469,7 @@ fn new_id(layout: &Layout, name: &str) -> String {
     id
 }
 
-fn template_json(layout: &Layout, name: &str) -> Value {
+pub(crate) fn template_json(layout: &Layout, name: &str) -> Value {
     layout
         .template(name)
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -477,7 +477,22 @@ fn template_json(layout: &Layout, name: &str) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
-fn home_map(company: i64) -> i64 {
+/// `station_pos`: where a map's station is.
+pub(crate) fn station_pos(layout: &Layout, map: i64, company: i64) -> Option<(i64, i64)> {
+    let data = GameData::new(layout.data.clone(), None);
+    let links = MapLinks::load(&data).ok()?;
+    let templates = Templates::new(
+        template_json(layout, "login.json"),
+        template_json(layout, "maps.json"),
+        template_json(layout, "responses.json"),
+        &links,
+    );
+    let st = templates.station(&links, map, Some(company))?;
+    let at = |k: &str| st.get(k).and_then(Value::as_f64).unwrap_or(0.0) as i64;
+    Some((at("posX"), at("posY")))
+}
+
+pub(crate) fn home_map(company: i64) -> i64 {
     match company {
         1 => 1,
         2 => 5,
@@ -566,21 +581,7 @@ pub fn create(layout: &Layout, body: &Value) -> Result<Value, String> {
     let mut p = Profile::load(&path, &seed, &lo_core::settings::Settings::unbound())
         .map_err(|e| format!("{e:?}"))?;
     let mid = home_map(company);
-    let station = (|| {
-        let data = GameData::new(layout.data.clone(), None);
-        let links = MapLinks::load(&data).ok()?;
-        let templates = Templates::new(
-            entry.clone(),
-            template_json(layout, "maps.json"),
-            template_json(layout, "responses.json"),
-            &links,
-        );
-        let st = templates.station(&links, mid, Some(company))?;
-        Some((
-            st.get("posX").and_then(Value::as_f64).unwrap_or(0.0),
-            st.get("posY").and_then(Value::as_f64).unwrap_or(0.0),
-        ))
-    })();
+    let station = station_pos(layout, mid, company);
     {
         let d = p.d.as_object_mut().expect("profile");
         let pilot_d = d
@@ -615,10 +616,7 @@ pub fn create(layout: &Layout, body: &Value) -> Result<Value, String> {
             ammo.insert("ammunition_rocket_r-310".into(), json!(v));
         }
         if let Some((x, y)) = station {
-            d.insert(
-                "position".into(),
-                json!({"mapId": mid, "x": x as i64, "y": y as i64}),
-            );
+            d.insert("position".into(), json!({"mapId": mid, "x": x, "y": y}));
         }
         d.insert("created".into(), json!(now_text()));
         if progressive {

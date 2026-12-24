@@ -116,7 +116,7 @@ fn category(loot: &str, ist: &HashMap<String, Value>) -> String {
 }
 
 /// `known_loots`: lootId -> type (the client's item data plus the server's item tables).
-fn known_loots(layout: &Layout) -> HashMap<String, String> {
+pub(crate) fn known_loots(layout: &Layout) -> HashMap<String, String> {
     let items = read(layout, "client_items.json");
     let mut out: HashMap<String, String> = HashMap::new();
     for (k, v) in items["items"].as_object().into_iter().flatten() {

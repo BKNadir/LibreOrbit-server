@@ -11,12 +11,11 @@ and the parts of the code ported from it.
 LibreOrbit is a Rust reimplementation inspired by and partly derived from
 [OpenOrbit](https://github.com/kaanumay/OpenOrbit) by Kaan UMAY (MIT license).
 The behaviour of the server, the protocol description and the game data files
-follow OpenOrbit as of commit `5511c73783b4cd3d2b298e9bdd680a02951667db`
-(2026-11-07).
+follow the BKNadir/OpenOrbit-patch fork of OpenOrbit, branch `server-only`, as of commit `3dfda7f`.
 
 ## Files under `data/` and `cdn/`
 
-`data/` and `cdn/` are unchanged copies of OpenOrbit's `server/data/` and `server/cdn/` at the commit above
+`data/` and `cdn/` are unchanged copies of its `server/data/` and `server/cdn/` at the commit above
 (MIT, OpenOrbit). OpenOrbit compiled them from the DarkOrbit client, records of the official game and
 darkorbitwiki.com (see OpenOrbit's documentation for each file). Game images that the web server downloads from the
 official CDN on first request are added to `cdn/` locally and are not part of the repository.
@@ -28,7 +27,7 @@ official CDN on first request are added to `cdn/` locally and are not part of th
 ## OpenOrbit's panel interface (`frontend/openorbit/`)
 
 `frontend/openorbit/index.html` is OpenOrbit's (MIT) adapted for LibreOrbit; `frontend/openorbit/libreorbit.js` is
-LibreOrbit's own (PolyForm Noncommercial). The rest is OpenOrbit's admin panel interface (`server/panel/ui` of the BKNadir/OpenOrbit-patch fork, commit b376ca5), unchanged: HTML,
+LibreOrbit's own (PolyForm Noncommercial). The rest is OpenOrbit's admin panel interface (`server/panel/ui` of the BKNadir/OpenOrbit-patch fork, branch `server-only`, commit 3dfda7f), unchanged: HTML,
 JavaScript, CSS, translations and images, by Kaan UMAY (MIT license). Some images show DarkOrbit
 elements (company logos, ships): see below.
 

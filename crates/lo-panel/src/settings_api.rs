@@ -55,7 +55,7 @@ pub(crate) fn game_values(layout: &Layout) -> Value {
 }
 
 /// The file's values (`SET.read`), as the panel shows them.
-fn values(path: &Path) -> Value {
+pub(crate) fn values(path: &Path) -> Value {
     settings::read(path).to_json()
 }
 

@@ -613,13 +613,7 @@ impl Shop {
 
     /// `stack_msg(key)` without placeholders: `BaseStackCommand` with the client's key.
     pub fn stack_msg(&self, key: &str) -> Value {
-        json!({
-            "type": 0,
-            "enumBaseKey": self.basekeys.get(key).cloned().unwrap_or(json!(0)),
-            "stringBasekey": "",
-            "argsList": [],
-            "_": "BaseStackCommand",
-        })
+        self.stack_msg_args(key, &[])
     }
 
     /// `stack_msg(key, **args)`: the same text with `ArgStackCommand` placeholders (`_notesLimit_`, `XXX`, …).
@@ -652,6 +646,21 @@ impl Shop {
                 json!({"_": "ArgStackCommand", "type": 0, "value2": Value::Null, "key": key, "value": v})
             })
             .collect();
+        if let Some((_, alias)) = RES_REPLACEMENT.iter().find(|(k, _)| *k == key) {
+            // a text the client does not load under its key: raw text "XXX", XXX is another key, translated by the client
+            let arg = |k: i64, key: &str| {
+                json!({"_": "ArgStackCommand", "type": 0, "value2": Value::Null, "key": k,
+                       "value": format!(":res:{key}")})
+            };
+            let mut all = Vec::new();
+            if key == "clan_errmsg_desc_to_long" {
+                all.push(arg(9, "label_description"));
+            }
+            all.extend(list);
+            all.push(arg(12, alias));
+            return json!({"type": 1, "enumBaseKey": 0, "stringBasekey": "XXX", "argsList": all,
+                          "_": "BaseStackCommand"});
+        }
         json!({
             "type": 0,
             "enumBaseKey": self.basekeys.get(key).cloned().unwrap_or(json!(0)),
@@ -2324,24 +2333,17 @@ impl Shop {
         true
     }
 
-    /// The slot a "ship" destination panel means (); the ship accepts the item's own slot.
-    fn panel_slot(dst: &str, slot: Option<&str>) -> Option<&'static str> {
-        match dst {
-            "ship" => slot.and_then(|s| match s {
-                "laser" => Some("laser"),
-                "generators" => Some("generators"),
-                "extra" => Some("extra"),
-                "rocket" => Some("rocket"),
-                "upgrades" => Some("upgrades"),
-                _ => None,
-            }),
+    /// `PANELS`: the ship slot a destination takes (`Some(None)`: any slot of the ship), `None` for another destination.
+    fn panel_of(dst: &str) -> Option<Option<&'static str>> {
+        Some(match dst {
+            "ship" => None,
             "laser" | "lasers" => Some("laser"),
             "generator" | "generators" => Some("generators"),
             "extra" | "extras" => Some("extra"),
             "rocket" | "rockets" | "rocketlauncher" => Some("rocket"),
             "upgrades" | "upgrade" | "ship_upgrades" | "shipupgrade" => Some("upgrades"),
-            _ => None,
-        }
+            _ => return None,
+        })
     }
 
     /// A slot list as item ids (a missing or foreign value gives nothing).
@@ -2364,10 +2366,11 @@ impl Shop {
 
     /// `detach`: removes an item from the ship's slots, the drones' items, the P.E.T.'s slots or a drone design slot.
     fn detach(p: &mut Profile, iid: &i64, cid: &str, sid: &str) -> bool {
-        for slot in Shop::EQUIP_SLOTS {
+        let slots: Vec<String> = p.config(Some(cid), Some(sid)).keys().cloned().collect();
+        for slot in slots {
             if let Some(a) = p
                 .config_mut(Some(cid), Some(sid))
-                .get_mut(slot)
+                .get_mut(&slot)
                 .and_then(Value::as_array_mut)
                 && let Some(pos) = a.iter().position(|x| x.as_i64() == Some(*iid))
             {
@@ -2393,7 +2396,11 @@ impl Shop {
                 return true;
             }
         }
-        let pkeys: Vec<String> = p.pet_config(Some(cid), Some(sid)).keys().cloned().collect();
+        let pkeys: Vec<String> = if crate::pet::owned(p) {
+            p.pet_config(Some(cid), Some(sid)).keys().cloned().collect()
+        } else {
+            Vec::new()
+        };
         for k in pkeys {
             if let Some(a) = p
                 .pet_config_mut(Some(cid), Some(sid))
@@ -2437,9 +2444,8 @@ impl Shop {
         false
     }
 
-    /// `move`: fitting and removing items (`HangarShipMoveItemsRequest`). Ported: the ship's slots, the drones (their
-    /// items and designs) and the inventory; the P.E.T.'s slots, the resonators, the QFC and the particle items are
-    /// left to OpenOrbit (`None`, nothing is moved).
+    /// `move`: fitting and removing items (`HangarShipMoveItemsRequest`): the ship's slots, the drones (their items and
+    /// designs), the P.E.T.'s slots, the resonators and the inventory. The caller refreshes the P.E.T. in space.
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub fn move_items(
         &self,
@@ -2453,264 +2459,338 @@ impl Shop {
         f: &Value,
         now: f64,
         log: &dyn Fn(&str),
-    ) -> Option<Vec<Msg>> {
-        let ids: Vec<i64> = f["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_i64)
-            .collect();
+    ) -> Vec<Msg> {
+        const REPBOT: &str = "equipment_extra_repbot_";
+        const RESONATORS: &str = "xeno_resonators";
+        const REFUSED: &str = "error_can_not_equip_to_slot";
+        let ids = Shop::group_of(f.get("items"));
         let src = f["source"].as_str().unwrap_or("").to_lowercase();
         let dst = f["destination"].as_str().unwrap_or("").to_lowercase();
         let to_inv = dst == "inventory" || dst.is_empty();
+        let slot_set = f["slotSet"].as_str().unwrap_or("").to_string();
         let sid = f["hangarId"]
             .as_i64()
             .and_then(|h| p.ship_by_hangar(h))
             .unwrap_or_else(|| p.ship_id(None));
         let ship = p.ship(Some(&sid)).clone();
-        let cid = f["configId"]
-            .as_i64()
-            .map(|c| c.to_string())
+        let ship_loot = ship["lootId"].as_str().unwrap_or("").to_string();
+        let hangar = ship["hangarId"].as_i64().unwrap_or(0);
+        let cid = Some(py_str(&f["configId"]))
             .filter(|c| ship["configs"].get(c).is_some())
             .unwrap_or_else(|| py_str(&ship["active_config"]));
+        let (c, s) = (Some(cid.as_str()), Some(sid.as_str()));
         let active = sid == p.ship_id(None) && cid == py_str(&ship["active_config"]);
         let drone_id = f["droneId"].as_i64().unwrap_or(0);
-        let panels = [
-            "laser",
-            "lasers",
-            "generator",
-            "generators",
-            "extra",
-            "extras",
-            "rocket",
-            "rockets",
-            "upgrades",
-        ];
-        let known = to_inv || dst == "drone" || dst == "ship" || panels.contains(&dst.as_str());
-        // the P.E.T., the resonators and the QFC/particle items are not ported yet
-        for iid in &ids {
-            let loot = p.d["items"].get(iid.to_string()).and_then(Value::as_str)?;
-            if Shop::pet_only(items, loot)
-                || items.o6["resonator"]["items"].get(loot).is_some()
-                || matches!(
-                    slot_of(loot),
-                    Some("QuantumFluidCore" | "cannon" | "cannonShield" | "drive" | "lens")
-                )
-            {
-                return None;
+        let drone = (dst == "drone")
+            .then(|| p.drone(drone_id).cloned())
+            .flatten();
+        let pet_owned = p.d.get("pet").is_some_and(truthy);
+        if pet_owned {
+            // `pet.config`: every slot of the P.E.T. exists
+            let cfg = p.pet_config_mut(c, s);
+            for (_, slot) in PET_SLOT_PREFIXES {
+                cfg.entry(slot).or_insert_with(|| json!([]));
             }
+            cfg.entry("heat").or_insert_with(|| json!([]));
         }
-        if !known || (dst == "drone" && !to_inv && p.drone(drone_id).is_none()) {
-            return None;
-        }
-        let mut moved: Vec<(i64, String)> = Vec::new();
-        let mut err: Option<&str> = None;
-        for iid in &ids {
-            let loot = p.d["items"]
+        let busy = p.hangar_map();
+        let elsewhere = |iid: &i64| busy.get(iid).is_some_and(|h| *h != hangar);
+        let loot_of = |p: &Profile, iid: i64| {
+            p.d["items"]
                 .get(iid.to_string())
                 .and_then(Value::as_str)
                 .unwrap_or("")
-                .to_string();
+                .to_string()
+        };
+        let mut moved: Vec<(i64, String)> = Vec::new();
+        let mut err: Option<&'static str> = None;
+        let mut cause: Option<&'static str> = None;
+        let mut need_level: Option<i64> = None;
+        for iid in &ids {
+            let loot = loot_of(p, *iid);
             let slot = slot_of(&loot);
-            if to_inv {
-                let rest: Vec<i64> = p
-                    .config(Some(&cid), Some(&sid))
-                    .get("extra")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_i64)
-                    .filter(|i| !ids.contains(i))
+            // the first refusal gives the text; `why` is the log line
+            let mut fail = |why: String, reason: Option<&'static str>| {
+                err = err.or(Some(REFUSED));
+                cause = cause.or(reason);
+                log(&format!("   hangar: {why}"));
+            };
+            let listed = |p: &mut Profile, slot: &str| Shop::group_of(p.config(c, s).get(slot));
+            let extras_on_drones = |p: &mut Profile| -> Vec<String> {
+                let on: Vec<i64> = p
+                    .drone_config(c, s)
+                    .values()
+                    .flat_map(|v| Shop::group_of(Some(v)))
+                    .filter(|i| i != iid)
                     .collect();
-                let in_extra = p
-                    .config(Some(&cid), Some(&sid))
-                    .get("extra")
-                    .and_then(Value::as_array)
-                    .is_some_and(|a| a.iter().any(|x| x.as_i64() == Some(*iid)));
-                let rest_loots: Vec<String> = rest
+                on.into_iter()
+                    .map(|i| loot_of(p, i))
+                    .filter(|l| l.starts_with("equipment_extra_"))
+                    .collect()
+            };
+            if loot.is_empty() {
+                fail(format!("bilinmeyen eşya {iid}"), None);
+            } else if to_inv {
+                let extra = listed(p, "extra");
+                let rest: Vec<String> = extra
                     .iter()
-                    .filter_map(|i| p.d["items"].get(i.to_string()).and_then(Value::as_str))
-                    .map(str::to_string)
+                    .filter(|i| !ids.contains(i))
+                    .map(|i| loot_of(p, *i))
                     .collect();
-                let cap = crate::stats::capacity(
-                    items,
-                    modules,
-                    p,
-                    "extra",
-                    Some(&sid),
-                    Some(&cid),
-                    Some(&rest_loots),
-                );
-                if in_extra && rest.len() as i64 > cap {
-                    log(&format!("   hangar: {loot} çıkmaz: ekstra yuvaları dolu"));
+                if extra.contains(iid)
+                    && rest.len() as i64
+                        > crate::stats::capacity(items, modules, p, "extra", s, c, Some(&rest))
+                {
+                    fail(format!("{loot} çıkmaz: ekstra yuvaları dolu"), None);
                     err = Some("drone_slotCPUinUse");
-                    continue;
-                }
-                if Shop::detach(p, iid, &cid, &sid) {
+                } else if Shop::detach(p, iid, &cid, &sid) {
                     moved.push((*iid, loot));
                 }
-            } else if items.e["drone_designs"].get(&loot).is_some() {
-                // a drone design: the drone's design or appearance slot
-                let drone = p.drone(drone_id).cloned()?;
-                let slot_key = if items.e["drone_designs"][&loot]["slot"].as_str() == Some("design")
+            } else if self.resonator.is_item(&loot) {
+                // one Xeno Resonator per type: the old one returns to the inventory
+                let on = listed(p, RESONATORS);
+                if Shop::panel_of(&dst).is_none()
+                    || !(slot_set.is_empty() || slot_set == RESONATORS)
                 {
-                    "design"
-                } else {
-                    "visual"
+                    fail(
+                        format!(
+                            "{loot} only fits the resonator slots of the ship ('{dst}' '{slot_set}')"
+                        ),
+                        None,
+                    );
+                } else if elsewhere(iid) {
+                    fail(
+                        format!("{loot} is fitted on another ship"),
+                        Some("other_ship"),
+                    );
+                } else if !on.contains(iid) {
+                    let kind = self.resonator.kind_of(&loot);
+                    let (old, mut keep): (Vec<i64>, Vec<i64>) = on
+                        .into_iter()
+                        .partition(|i| self.resonator.kind_of(&loot_of(p, *i)) == kind);
+                    keep.push(*iid);
+                    p.config_mut(c, s).insert(RESONATORS.into(), json!(keep));
+                    p.mark_dirty();
+                    moved.extend(old.into_iter().map(|o| (o, loot_of(p, o))));
+                    moved.push((*iid, loot));
+                }
+            } else if Shop::pet_only(items, &loot) && dst != "pet" {
+                fail(format!("{loot} yalnız P.E.T.'e takılır"), None);
+            } else if let Some(design) = items.e["drone_designs"].get(&loot) {
+                // a drone design: the drone's design or appearance slot, only in this config of this ship
+                let Some(drone) = &drone else {
+                    fail(format!("{loot} yalnız drona takılır ('{dst}')"), None);
+                    continue;
                 };
-                let old = p.drone_design_iid(&drone, slot_key, Some(&cid), Some(&sid));
+                let slot_key = design["slot"].as_str().unwrap_or("design");
+                let old = p.drone_design_iid(drone, slot_key, c, s);
                 if old == Some(*iid) {
                     continue;
                 }
+                if elsewhere(iid) {
+                    fail(format!("{loot} başka gemide takılı"), Some("other_ship"));
+                    continue;
+                }
                 Shop::detach(p, iid, &cid, &sid);
-                p.set_drone_design(&drone, slot_key, Some(*iid), Some(&cid), Some(&sid));
+                p.section_mut("drone_design", c, s);
+                p.set_drone_design(drone, slot_key, Some(*iid), c, s);
                 moved.push((*iid, loot));
                 if let Some(old) = old {
-                    moved.push((
-                        old,
-                        p.d["items"]
-                            .get(old.to_string())
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string(),
-                    ));
+                    moved.push((old, loot_of(p, old)));
                 }
-            } else if dst == "drone" {
-                let drone = p.drone(drone_id).cloned()?;
-                let fits_drone = loot.starts_with("equipment_weapon_laser_")
-                    || loot.starts_with("equipment_generator_shield_")
-                    || items.client_items["items"][&loot]
-                        .get("equippable")
-                        .is_some_and(|e| format!("{e:?}").contains("DRONE"));
-                let lst: Vec<i64> = p
-                    .drone_config(Some(&cid), Some(&sid))
-                    .get(&py_str(&drone["uid"]))
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_i64)
-                    .collect();
-                let cap = items.e["drones"][drone["lootId"].as_str().unwrap_or("")]["slot"]
-                    .as_i64()
-                    .unwrap_or(0);
-                let busy_elsewhere = p
-                    .hangar_map()
-                    .get(iid)
-                    .is_some_and(|h| *h != ship["hangarId"].as_i64().unwrap_or(0));
-                if !fits_drone || busy_elsewhere || lst.len() as i64 >= cap {
-                    log(&format!(
-                        "   hangar: {loot} drona takılamaz (dron {drone_id})"
-                    ));
-                    err = Some("error_can_not_equip_to_slot");
+            } else if dst == "pet" {
+                let mut pslot = pet_slot_for(&loot);
+                if slot_set.eq_ignore_ascii_case("heat")
+                    && matches!(pslot, Some("lasers" | "generators"))
+                {
+                    pslot = Some("heat");
+                }
+                let Some(pslot) = pslot.filter(|_| pet_owned) else {
+                    fail(format!("{loot} P.E.T.'e takılamaz"), None);
+                    continue;
+                };
+                let mut on = Shop::group_of(p.pet_config(c, s).get(pslot));
+                if on.contains(iid) {
+                    continue;
+                }
+                if pslot == "visual"
+                    && let Some(old) = on.pop()
+                {
+                    p.pet_config_mut(c, s).insert(pslot.into(), json!(on));
+                    p.mark_dirty();
+                    moved.push((old, loot_of(p, old)));
+                }
+                let open = crate::pet::open_slots(items, p, pslot);
+                let level = profile_item_level(p, *iid).max(1);
+                let need = level_need(items, level);
+                if elsewhere(iid) {
+                    fail(format!("{loot} başka gemide takılı"), Some("other_ship"));
+                } else if on.len() as i64 >= open {
+                    fail(
+                        format!("P.E.T. {pslot} yuvaları dolu ({open})"),
+                        Some("pet_full"),
+                    );
+                } else if pslot == "gears" && on.iter().any(|i| loot_of(p, *i) == loot) {
+                    fail(format!("{loot} zaten takılı"), Some("pet_already"));
+                } else if p.d["pet"]["level"].as_i64().unwrap_or(0) < need {
+                    fail(
+                        format!("{loot} seviye {level}: P.E.T. seviyesi {need} gerekir"),
+                        None,
+                    );
+                    err = Some("pet_gear_requirement");
+                    need_level = Some(need);
                 } else {
                     Shop::detach(p, iid, &cid, &sid);
-                    p.drone_config_mut(Some(&cid), Some(&sid))
-                        .entry(py_str(&drone["uid"]))
-                        .or_insert_with(|| json!([]))
-                        .as_array_mut()
-                        .expect("drone config")
-                        .push(json!(iid));
+                    Shop::push_id(p.pet_config_mut(c, s), pslot, *iid);
+                    p.mark_dirty();
+                    moved.push((*iid, loot));
+                }
+            } else if slot.is_none() {
+                fail(format!("{loot} buraya takılamaz ('{dst}')"), None);
+            } else if dst == "drone" {
+                let uid = drone.as_ref().map(|d| py_str(&d["uid"]));
+                let on = uid
+                    .as_ref()
+                    .map(|u| Shop::group_of(p.drone_config(c, s).get(u)))
+                    .unwrap_or_default();
+                if on.contains(iid) {
+                    continue;
+                }
+                let held: Vec<String> = if drone_extra(items, &loot) {
+                    let mut held: Vec<String> = listed(p, "extra")
+                        .into_iter()
+                        .filter(|i| i != iid)
+                        .map(|i| loot_of(p, i))
+                        .collect();
+                    held.extend(extras_on_drones(p));
+                    held
+                } else {
+                    Vec::new()
+                };
+                let room = drone.as_ref().map_or(0, |d| {
+                    items.e["drones"][d["lootId"].as_str().unwrap_or("")]["slot"]
+                        .as_i64()
+                        .unwrap_or(0)
+                });
+                match uid.filter(|_| drone_ok(items, &loot)) {
+                    None => fail(format!("{loot} drona takılamaz (dron {drone_id})"), None),
+                    Some(_) if elsewhere(iid) || on.len() as i64 >= room => fail(
+                        format!("dron {drone_id} dolu ya da eşya başka gemide"),
+                        None,
+                    ),
+                    Some(_)
+                        if held.contains(&loot)
+                            || (loot.starts_with(REPBOT)
+                                && held.iter().any(|l| l.starts_with(REPBOT))) =>
+                    {
+                        // one of each extra per config, ship and drones together
+                        fail(
+                            format!("{loot}: already in the config (ship or drone)"),
+                            None,
+                        );
+                        err = Some("special_generic_hint");
+                    }
+                    Some(uid) => {
+                        Shop::detach(p, iid, &cid, &sid);
+                        Shop::push_id(p.drone_config_mut(c, s), &uid, *iid);
+                        p.mark_dirty();
+                        moved.push((*iid, loot));
+                    }
+                }
+            } else if let Some(slot) =
+                slot.filter(|sl| Shop::panel_of(&dst).is_some_and(|x| x.is_none_or(|x| x == *sl)))
+            {
+                p.config_mut(c, s).entry(slot).or_insert_with(|| json!([]));
+                let on = listed(p, slot);
+                if on.contains(iid) {
+                    continue;
+                }
+                let on_loots: Vec<String> = on.iter().map(|i| loot_of(p, *i)).collect();
+                let extras: Vec<String> = listed(p, "extra")
+                    .into_iter()
+                    .map(|i| loot_of(p, i))
+                    .collect();
+                let mut extra_rule = false;
+                if slot == "extra" {
+                    let drones = extras_on_drones(p);
+                    extra_rule = drones.contains(&loot)
+                        || on_loots.contains(&loot)
+                        || (loot.starts_with(REPBOT)
+                            && on_loots
+                                .iter()
+                                .chain(&drones)
+                                .any(|l| l.starts_with(REPBOT)));
+                }
+                let key = iid.to_string();
+                let core = (slot == "QuantumFluidCore")
+                    .then(|| self.qfc.equip_allowed(p, *iid, &ship_loot, &on))
+                    .flatten();
+                let heavy = matches!(slot, "cannon" | "cannonShield" | "drive" | "lens")
+                    .then(|| self.particle.equip_allowed(p, *iid, slot, &on))
+                    .flatten();
+                if elsewhere(iid) {
+                    fail(format!("{loot} başka gemide takılı"), Some("other_ship"));
+                } else if slot == "upgrades"
+                    && !modules.equip_allowed(p, &key, &ship_loot, rng)
+                    && !modules.adapt(items, p, &key, &ship_loot, rng)
+                {
+                    fail(format!("{loot} bu gemiye takılmaz ({ship_loot})"), None);
+                } else if slot == "upgrades" && modules.type_taken(p, *iid, &on) {
+                    fail(
+                        format!(
+                            "{loot}: gemide {} türünden modül var",
+                            modules.kind(&loot).unwrap_or("None")
+                        ),
+                        Some("same_module"),
+                    );
+                } else if let Some(why) = core {
+                    let bound = p.d["qfc"][&key]["ship"].as_str() == Some(&ship_loot);
+                    fail(
+                        format!("{loot}: {why}"),
+                        Some(if bound { "same_qfc" } else { "qfc_ship" }),
+                    );
+                } else if let Some(why) = heavy {
+                    fail(format!("{loot}: {why}"), Some("same_cannon"));
+                } else if slot == "extra"
+                    && crate::extras::slot_bonus_of(items, std::slice::from_ref(&loot)) != 0.0
+                    && crate::extras::slot_bonus_of(items, &on_loots) != 0.0
+                {
+                    fail(
+                        format!("{loot}: the config already has a slot CPU"),
+                        Some("single_slot_cpu"),
+                    );
+                } else if extra_rule {
+                    fail(
+                        format!("{loot}: config'te onarım robotu ya da dronda aynı ekstra var"),
+                        None,
+                    );
+                    err = Some("special_generic_hint");
+                } else if on.len() as i64
+                    >= crate::stats::capacity(items, modules, p, slot, s, c, Some(&extras))
+                {
+                    fail(format!("{slot} yuvaları dolu"), None);
+                } else {
+                    // on a drone or the P.E.T. it is taken from there
+                    Shop::detach(p, iid, &cid, &sid);
+                    Shop::push_id(p.config_mut(c, s), slot, *iid);
                     p.mark_dirty();
                     moved.push((*iid, loot));
                 }
             } else {
-                let panel = Shop::panel_slot(&dst, slot)?;
-                let lst: Vec<i64> = p
-                    .config(Some(&cid), Some(&sid))
-                    .get(panel)
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_i64)
-                    .collect();
-                if lst.contains(iid) {
-                    continue;
-                }
-                let busy_elsewhere = p
-                    .hangar_map()
-                    .get(iid)
-                    .is_some_and(|h| *h != ship["hangarId"].as_i64().unwrap_or(0));
-                let loots: Vec<String> = lst
-                    .iter()
-                    .filter_map(|i| p.d["items"].get(i.to_string()).and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect();
-                let dcfg: Vec<Vec<i64>> = p
-                    .drone_config(Some(&cid), Some(&sid))
-                    .values()
-                    .filter_map(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_i64).collect())
-                    .collect();
-                let cap = crate::stats::capacity(
-                    items,
-                    modules,
-                    p,
-                    panel,
-                    Some(&sid),
-                    Some(&cid),
-                    Some(&loots),
-                );
-                let drone_loots: Vec<String> = dcfg
-                    .iter()
-                    .flatten()
-                    .filter_map(|i| p.d["items"].get(i.to_string()).and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect();
-                const REPBOT: &str = "equipment_extra_repbot_";
-                let extra_rule = panel == "extra"
-                    && ((crate::extras::slot_bonus_of(items, std::slice::from_ref(&loot)) > 0.0
-                        && crate::extras::slot_bonus_of(items, &loots) > 0.0)
-                        || loots.iter().chain(drone_loots.iter()).any(|l| l == &loot)
-                        || (loot.starts_with(REPBOT)
-                            && loots
-                                .iter()
-                                .chain(drone_loots.iter())
-                                .any(|l| l.starts_with(REPBOT))));
-                if busy_elsewhere {
-                    log(&format!("   hangar: {loot} başka gemide takılı"));
-                    err = Some("other_ship");
-                } else if panel == "upgrades"
-                    && !modules.equip_allowed(
-                        p,
-                        &iid.to_string(),
-                        ship["lootId"].as_str().unwrap_or(""),
-                        rng,
-                    )
-                    && !modules.adapt(
-                        items,
-                        p,
-                        &iid.to_string(),
-                        ship["lootId"].as_str().unwrap_or(""),
-                        rng,
-                    )
-                {
-                    log(&format!("   hangar: {loot} bu gemiye takılmaz"));
-                    err = Some("error_can_not_equip_to_slot");
-                } else if panel == "upgrades" && modules.type_taken(p, *iid, &lst) {
-                    log(&format!("   hangar: {loot}: aynı türden modül var"));
-                    err = Some("same_module");
-                } else if extra_rule {
-                    log(&format!("   hangar: {loot}: ekstra kuralı"));
-                    err = Some("special_generic_hint");
-                } else if lst.len() as i64 >= cap {
-                    log(&format!("   hangar: {panel} yuvaları dolu"));
-                    err = Some("error_can_not_equip_to_slot");
-                } else {
-                    Shop::detach(p, iid, &cid, &sid);
-                    p.config_mut(Some(&cid), Some(&sid))
-                        .entry(panel.to_string())
-                        .or_insert_with(|| json!([]))
-                        .as_array_mut()
-                        .expect("slot")
-                        .push(json!(iid));
-                    p.mark_dirty();
-                    moved.push((*iid, loot));
-                }
+                fail(format!("unknown panel '{src}' -> '{dst}'"), None);
             }
         }
-        p.sync_equipment();
-        let where_ = if src == "drone" || (dst == "drone" && !to_inv) {
-            format!(" (dron {drone_id})")
+        if !moved.is_empty() {
+            p.sync_equipment();
+        }
+        let ship = p.ship(Some(&sid)).clone();
+        let where_ = if src == "drone" || dst == "drone" {
+            let set = if slot_set.is_empty() {
+                String::new()
+            } else {
+                format!(" {slot_set}")
+            };
+            format!(" (dron {}{set})", py_str(&f["droneId"]))
         } else {
             String::new()
         };
@@ -2736,7 +2816,13 @@ impl Shop {
                 "errorMessage": if ok {
                     Value::Null
                 } else {
-                    self.stack_msg(err.unwrap_or("error_can_not_equip_to_slot"))
+                    match (cause, err.unwrap_or(REFUSED)) {
+                        (Some(cause), REFUSED) => self.reason(cause),
+                        (_, key) => match need_level {
+                            Some(n) => self.stack_msg_args(key, &[("_level_", &n.to_string())]),
+                            None => self.stack_msg(key),
+                        },
+                    }
                 },
             }),
         )];
@@ -2814,6 +2900,10 @@ impl Shop {
                 })
                 .collect();
             msgs.push(Shop::pack(items_pack));
+            if moved.iter().any(|(_, l)| modules.unstable(l)) {
+                // an unstable module may have taken this ship (`adapt`): its tooltip's ships
+                msgs.push(modules.list_cmd(items, settings, &self.particle, p, rng));
+            }
             if active {
                 msgs.extend(crate::stats::apply_stats(
                     items, modules, skills, settings, p, rng, now, cal,
@@ -2827,7 +2917,14 @@ impl Shop {
                 msgs.extend(self.drone_msgs(items, p));
             }
         }
-        Some(msgs)
+        msgs
+    }
+
+    /// Adds an item to a slot's list.
+    fn push_id(cfg: &mut Map<String, Value>, slot: &str, iid: i64) {
+        if let Some(a) = cfg.entry(slot).or_insert_with(|| json!([])).as_array_mut() {
+            a.push(json!(iid));
+        }
     }
 
     /// `reason`: the raw text of a refusal that has no client key (`REASONS`), in the client's language.
@@ -3001,7 +3098,7 @@ impl Shop {
         f: &Value,
         now: f64,
         log: &dyn Fn(&str),
-    ) -> Option<Vec<Msg>> {
+    ) -> Vec<Msg> {
         let src = py_str(&f["originShipId"]);
         let dst = py_str(&f["targetShipId"]);
         let fail = |dst: &str| {
@@ -3015,11 +3112,7 @@ impl Shop {
             )]
         };
         if src == dst || p.d["ships"].get(&src).is_none() || p.d["ships"].get(&dst).is_none() {
-            return Some(fail(&dst));
-        }
-        if p.d.get("pet").is_some_and(truthy) {
-            // the P.E.T. configs would move too, and `pet.refresh()` is not ported
-            return None;
+            return fail(&dst);
         }
         let a = p.ship(Some(&src)).clone();
         let b = p.ship(Some(&dst)).clone();
@@ -3032,22 +3125,18 @@ impl Shop {
                 let mut keep: Vec<Value> = Vec::new();
                 for i in ids.as_array().into_iter().flatten() {
                     let iid = i.as_i64().unwrap_or(0);
-                    let loot = es.get(py_str(i)).and_then(Value::as_str).unwrap_or("");
-                    if loot.starts_with("equipment_core_")
-                        || matches!(
-                            slot_of(loot),
-                            Some("QuantumFluidCore" | "cannon" | "cannonShield" | "drive" | "lens")
-                        )
-                    {
-                        return None;
-                    }
                     let drop = s == "upgrades"
                         && !modules.equip_allowed(
                             p,
                             &iid.to_string(),
                             b["lootId"].as_str().unwrap_or(""),
                             rng,
-                        );
+                        )
+                        || s == "QuantumFluidCore"
+                            && self
+                                .qfc
+                                .equip_allowed(p, iid, b["lootId"].as_str().unwrap_or(""), &[])
+                                .is_some();
                     if drop {
                         dropped += 1;
                     } else {
@@ -3082,7 +3171,7 @@ impl Shop {
                         "   hangar: no transfer: {} {s} slots {n} > {cap}",
                         b["lootId"].as_str().unwrap_or("")
                     ));
-                    return Some(fail(&dst));
+                    return fail(&dst);
                 }
             }
         }
@@ -3091,6 +3180,7 @@ impl Shop {
         // apply: the target takes the source's configs, the source is emptied
         let a_drone = a.get("drone_config").cloned().unwrap_or(json!({}));
         let a_design = a.get("drone_design").cloned().unwrap_or(json!({}));
+        let a_pet = a.get("pet_config").cloned().unwrap_or(json!({}));
         let empty_cfg: Map<String, Value> = a["configs"]
             .as_object()
             .into_iter()
@@ -3109,7 +3199,7 @@ impl Shop {
                 ship.insert("configs".into(), Value::Object(go.clone()));
                 ship.insert("drone_config".into(), a_drone.clone());
                 ship.insert("drone_design".into(), a_design.clone());
-                ship.insert("pet_config".into(), json!({}));
+                ship.insert("pet_config".into(), a_pet.clone());
             } else {
                 ship.insert("configs".into(), Value::Object(empty_cfg.clone()));
                 ship.insert("drone_config".into(), Value::Object(empty_cfg.clone()));
@@ -3155,7 +3245,142 @@ impl Shop {
             ));
             msgs.extend(self.drone_msgs(items, p));
         }
-        Some(msgs)
+        msgs
+    }
+
+    /// `activate`: another ship becomes the active one, at the station only (`HangarShipActivateShipRequest`). Each ship
+    /// stays where it was left, with its own hull and shortcut bars. `true`: the session reloads the ship.
+    #[allow(clippy::too_many_arguments)]
+    pub fn activate(
+        &self,
+        items: &ItemData,
+        modules: &ShipModules,
+        skills: &crate::skill_tree::SkillTree,
+        settings: &Settings,
+        cal: Option<&EventCalendar>,
+        links: &crate::map_links::MapLinks,
+        p: &mut Profile,
+        rng: &mut Random,
+        sid: &str,
+        in_station: bool,
+        now: f64,
+        log: &dyn Fn(&str),
+    ) -> (Vec<Msg>, bool) {
+        const DONE: &str = "info_text_switch_active_hangar_success";
+        let reply = |p: &Profile, res: i64, key: &str| {
+            let text = self.stack_msg(key);
+            let (err, ok) = if res == 1 {
+                (Value::Null, text)
+            } else {
+                (text, Value::Null)
+            };
+            (
+                "HangarShipActivateShipCommand".to_string(),
+                json!({"errorMessage": err, "successMessage": ok,
+                       "currentShipLootId": p.ship(None)["lootId"], "result": res}),
+            )
+        };
+        if p.d["ships"].get(sid).is_none() {
+            return (vec![reply(p, 0, "eqt_error_generic")], false);
+        }
+        let old_sid = py_str(&p.d["active_ship"]);
+        if sid == old_sid {
+            return (vec![reply(p, 1, DONE)], false);
+        }
+        let loot = p.ship(Some(sid))["lootId"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if !crate::admin_mode::ship_allowed(settings, &loot) {
+            log(&format!(
+                "   moderator ship not allowed: {loot} (setting mod_ships_players)"
+            ));
+            return (vec![reply(p, 0, "eqt_error_generic")], false);
+        }
+        if !in_station {
+            log("   ship not changed: not at the station");
+            return (
+                vec![reply(p, 0, "info_text_switch_hangar_station_only")],
+                false,
+            );
+        }
+        let old_loot = p.ship(None)["lootId"].as_str().unwrap_or("").to_string();
+        let whole = |v: Option<&Value>, none: i64| v.and_then(num).map_or(none, |n| n as i64);
+        let g = p.d["ship"].clone();
+        let at = p.d["position"].clone();
+        let shortcuts = p.d.get("shortcuts").cloned();
+        let ship = &mut p.d["ships"][&old_sid];
+        ship["hull"] = json!({"hitPoints": whole(g.get("hitPoints"), 0), "nanoHull": whole(g.get("nanoHull"), 0)});
+        if links.parked(whole(at.get("mapId"), 0)) {
+            ship["position"] = json!({"mapId": at["mapId"], "x": whole(at.get("x"), 0), "y": whole(at.get("y"), 0)});
+        }
+        if let Some(bars) = shortcuts {
+            ship["shortcuts"] = bars;
+        }
+        p.d["active_ship"] = json!(sid);
+        let new = p.d["ships"][sid].clone();
+        if let Some(bars) = new.get("shortcuts") {
+            p.d["shortcuts"] = bars.clone();
+        }
+        if let Some(dest) = new
+            .get("position")
+            .filter(|d| links.parked(whole(d.get("mapId"), 0)))
+        {
+            p.d["position"] = dest.clone();
+        }
+        let row = crate::stats::ship_row(items, p, Some(sid));
+        let hp = whole(row.get("hp"), whole(g.get("hitMax"), 0));
+        let cargo = whole(row.get("cargo"), whole(g.get("cargoSpaceMax"), 0));
+        let hull = new
+            .get("hull")
+            .filter(|h| truthy(h))
+            .cloned()
+            .unwrap_or_else(|| json!({"hitPoints": hp, "nanoHull": 0}));
+        let look = p.ship_look(Some(sid));
+        let state = &mut p.d["ship"];
+        state["typeId"] = json!(look);
+        state["hitMax"] = json!(hp);
+        state["maxNanoHull"] = json!(hp);
+        state["hitPoints"] = json!(whole(hull.get("hitPoints"), hp).min(hp));
+        state["nanoHull"] = hull["nanoHull"].clone();
+        state["cargoSpaceMax"] = json!(cargo);
+        p.sync_cargo(settings);
+        p.sync_equipment();
+        p.mark_dirty();
+        let stats = crate::stats::apply_stats(items, modules, skills, settings, p, rng, now, cal);
+        log(&format!(
+            "   ship changed: {old_loot} -> {loot} (shipId {sid})"
+        ));
+        let mut msgs = vec![reply(p, 1, DONE)];
+        msgs.extend(stats);
+        (msgs, true)
+    }
+
+    /// The key of a refusal's text: its `REASONS` key (raw text) or the client's key.
+    pub fn refusal_key(&self, e: &Value) -> Option<String> {
+        if e["type"] == 1 {
+            let text = e["stringBasekey"].as_str()?;
+            if text == "XXX" {
+                let alias = e["argsList"].as_array()?.last()?["value"].as_str()?;
+                let alias = alias.strip_prefix(":res:")?;
+                return RES_REPLACEMENT
+                    .iter()
+                    .find(|(_, a)| *a == alias)
+                    .map(|(k, _)| k.to_string());
+            }
+            return Some(
+                REASONS
+                    .iter()
+                    .find(|(_, (en, tr))| *en == text || *tr == text)
+                    .map_or(text, |(k, _)| *k)
+                    .to_string(),
+            );
+        }
+        let id = e.get("enumBaseKey")?;
+        self.basekeys
+            .iter()
+            .rfind(|(_, v)| *v == id)
+            .map(|(k, _)| k.clone())
     }
 
     /// `switch_config`: the client's `S|CFG|n` (save: t~591 and 598). The shield belongs to each config, the interface and the
@@ -3438,7 +3663,7 @@ impl Shop {
         f: &Value,
         now: f64,
         log: &dyn Fn(&str),
-    ) -> Option<Vec<Msg>> {
+    ) -> Vec<Msg> {
         let sid = f["shipId"]
             .as_i64()
             .map(|s| s.to_string())
@@ -3465,7 +3690,7 @@ impl Shop {
                 "configId": cid,
             });
             let moved =
-                self.move_items(items, modules, skills, settings, cal, p, rng, &mf, now, log)?;
+                self.move_items(items, modules, skills, settings, cal, p, rng, &mf, now, log);
             msgs.extend(
                 moved
                     .into_iter()
@@ -3476,7 +3701,7 @@ impl Shop {
             "   hangar: {} config {cid} cleared ({n} items)",
             ship["lootId"].as_str().unwrap_or("")
         ));
-        Some(msgs)
+        msgs
     }
 
     /// `save_config`: the ship's fitted equipment is recorded (`HangarShipSaveConfigRequest`).
@@ -3949,7 +4174,20 @@ impl Shop {
     ) -> Option<Vec<Msg>> {
         ranks::note(p, "received_item", loot, n, Some(now));
         let pet_loot = items.e["pet"]["loot"].as_str().unwrap_or("");
-        if loot == pet_loot || PASS_ITEMS.contains(&loot) || loot == "resource_wordpuzzle-letter" {
+        if loot == pet_loot {
+            // the P.E.T. icon on the bar (`UILayoutCommand`) comes with the next interface bundle
+            if !crate::pet::grant(items, p, "") {
+                return Some(Vec::new());
+            }
+            log(&format!("   new P.E.T.: {loot}"));
+            let (name, line) = items.legacy(&format!("0|LM|ST|LOT|{loot}|1"));
+            return Some(vec![
+                ("PetPurchasedCommand".to_string(), json!({})),
+                crate::pet::init_msg(p),
+                (name.to_string(), line),
+            ]);
+        }
+        if PASS_ITEMS.contains(&loot) || loot == "resource_wordpuzzle-letter" {
             return None;
         }
         if let Some(msgs) = self.reward_counter(items, p, menu, loot, n, now) {
@@ -5890,7 +6128,7 @@ impl Shop {
 }
 
 /// `has_levels`: a P.E.T. gear or protocol (its level is chosen in the shop).
-fn has_levels(items: &ItemData, loot: &str) -> bool {
+pub fn has_levels(items: &ItemData, loot: &str) -> bool {
     let pet = &items.e["pet"];
     pet["gears"].get(loot).is_some() || pet["protocols"].get(loot).is_some()
 }
@@ -6044,6 +6282,36 @@ const PET_SLOT_PREFIXES: [(&str, &str); 5] = [
     ("equipment_petgear_", "gears"),
     ("equipment_aiprotocol_", "protocols"),
     ("pet_designs_", "visual"),
+];
+
+/// `DRONE_EXTRAS`: the extras a drone can carry (slot CPUs and the trade drone left out).
+fn drone_extra(items: &ItemData, loot: &str) -> bool {
+    let e = &items.client_items["items"][loot];
+    loot.starts_with("equipment_extra_")
+        && e["equippable"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x == "DRONE"))
+        && e["type"] != "MERCHANT_DRONE"
+        && crate::extras::slot_bonus_of(items, &[loot.to_string()]) == 0.0
+}
+
+/// `drone_ok`: lasers, shield generators and the drone extras fit on a drone.
+pub fn drone_ok(items: &ItemData, loot: &str) -> bool {
+    loot.starts_with("equipment_weapon_laser_")
+        || loot.starts_with("equipment_generator_shield_")
+        || drone_extra(items, loot)
+}
+
+/// `RES_REPLACEMENT`: the keys the client finds no text for -> the same text's key in a resource it loads.
+const RES_REPLACEMENT: [(&str, &str); 5] = [
+    ("drone_have_max", "items_drone_have_max"),
+    ("drone_slotCPUinUse", "drone_slotCPUinUse"),
+    ("special_generic_hint", "items_special_generic_hint"),
+    (
+        "tf_message_not_enough_seprom",
+        "tf_message_not_enough_seprom",
+    ),
+    ("clan_errmsg_desc_to_long", "clan_errmsg_to_long"),
 ];
 
 /// `design_base`: ship design -> the ship it belongs to.
@@ -6215,7 +6483,49 @@ fn formation_menu_status(
 }
 
 /// The refusal texts that have no key in the client (`REASONS`): English and Turkish.
-pub static REASONS: [(&str, (&str, &str)); 15] = [
+pub static REASONS: [(&str, (&str, &str)); 21] = [
+    (
+        "other_ship",
+        (
+            "This item is equipped on another ship. Unequip it there first.",
+            "Bu eşya başka bir gemide takılı; önce oradan çıkar.",
+        ),
+    ),
+    (
+        "same_cannon",
+        (
+            "Your ship already has a cannon of this type.",
+            "Gemide bu türden bir top zaten takılı.",
+        ),
+    ),
+    (
+        "qfc_ship",
+        (
+            "This Quantum Fluid Core is bound to another ship.",
+            "Bu Quantum Fluid Core başka bir gemiye bağlı.",
+        ),
+    ),
+    (
+        "same_qfc",
+        (
+            "Your ship already has a Quantum Fluid Core of this type.",
+            "Gemide bu türden bir Quantum Fluid Core zaten takılı.",
+        ),
+    ),
+    (
+        "single_slot_cpu",
+        (
+            "Only one Slot CPU is allowed per configuration.",
+            "Bir config'e yalnız bir Slot CPU takılabilir.",
+        ),
+    ),
+    (
+        "same_module",
+        (
+            "Only one module of each type (Damage, HP, Shield, Special) can be equipped on a ship.",
+            "Bir gemiye her türden (hasar, can, kalkan, özel) yalnız bir modül takılabilir.",
+        ),
+    ),
     (
         "equipped_sale",
         (

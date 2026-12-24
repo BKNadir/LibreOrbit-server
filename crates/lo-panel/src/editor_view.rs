@@ -1,6 +1,7 @@
 //! `panel.py`'s `/api/editor`: the character editor's view (`save_editor.appearance`), built from the ported bricks
 //! (profile, shop capacities, P.E.T., stats, pilot points, rng pools).
 
+use crate::editor_ops::Editor;
 use crate::{saves_api, settings_api};
 use lo_core::Layout;
 use lo_core::pyrandom::Random;
@@ -12,7 +13,7 @@ use lo_game::map_links::MapLinks;
 use lo_game::pet;
 use lo_game::ranks::Ranks;
 use lo_game::ship_module::ShipModules;
-use lo_game::shop::Shop;
+use lo_game::shop::{Shop, drone_ok};
 use lo_game::skill_tree::SkillTree;
 use lo_game::stats::{capacity, ship_row, stats as ship_stats};
 use lo_save::Profile;
@@ -55,25 +56,6 @@ fn heat_slot_ok(loot: &str) -> bool {
     )
 }
 
-/// `shop.drone_ok`: lasers, shield generators and the drone extras (slot CPUs and the trade drone left out).
-fn drone_ok(data: &GameData, items: &ItemData, loot: &str) -> bool {
-    if loot.starts_with("equipment_weapon_laser_")
-        || loot.starts_with("equipment_generator_shield_")
-    {
-        return true;
-    }
-    if !loot.starts_with("equipment_extra_") {
-        return false;
-    }
-    let client = data.raw("client_items.json").unwrap_or(Value::Null);
-    let e = &client["items"][loot];
-    e.get("equippable")
-        .and_then(Value::as_array)
-        .is_some_and(|a| a.iter().any(|x| x.as_str() == Some("DRONE")))
-        && e.get("type").and_then(Value::as_str) != Some("MERCHANT_DRONE")
-        && lo_game::extras::slot_bonus_of(items, &[loot.to_string()]) == 0.0
-}
-
 /// `_item`: id, lootId, P.E.T. level (gear/protocol), upgrade level and random attributes.
 fn item(data: &GameData, items: &ItemData, p: &Profile, iid: i64) -> Option<Value> {
     let loot = p.d["items"].get(iid.to_string())?.as_str()?;
@@ -111,7 +93,13 @@ fn count_by(
     f: impl Fn(&Value) -> Option<String>,
 ) -> std::collections::BTreeMap<String, i64> {
     let mut out = std::collections::BTreeMap::new();
-    for x in v.as_object().into_iter().flatten().map(|(_, v)| v) {
+    let list = v.as_array().into_iter().flatten();
+    for x in v
+        .as_object()
+        .into_iter()
+        .flat_map(|m| m.values())
+        .chain(list)
+    {
         if let Some(l) = f(x) {
             *out.entry(l).or_insert(0) += 1;
         }
@@ -271,12 +259,23 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
             links.name(int(b["position"].get("mapId")))
         ]));
     }
-    if int(a["ship"].get("hitPoints")) != int(b["ship"].get("hitPoints")) {
-        fields.push(json!([
-            "hp",
-            int(a["ship"].get("hitPoints")),
-            int(b["ship"].get("hitPoints"))
-        ]));
+    // the ship's chosen design
+    let look = |s: &Value| {
+        Some(&s["design"])
+            .filter(|d| lo_core::settings::truthy(d))
+            .unwrap_or(&s["lootId"])
+            .clone()
+    };
+    for (sid, s) in object_rows(&b["ships"]) {
+        if let Some(old) = a["ships"].get(sid).map(look).filter(|l| *l != look(s)) {
+            fields.push(json!(["look", old, look(s)]));
+        }
+    }
+    for (name, key) in [("hp", "hitPoints"), ("shield", "shield")] {
+        let (x, y) = (int(a["ship"].get(key)), int(b["ship"].get(key)));
+        if x != y {
+            fields.push(json!([name, x, y]));
+        }
     }
     let items_a = say(a.get("items").unwrap_or(&Value::Null));
     let items_b = say(b.get("items").unwrap_or(&Value::Null));
@@ -292,9 +291,21 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
     let db = count_by(b.get("drones").unwrap_or(&Value::Null), |x| {
         x.get("lootId").and_then(Value::as_str).map(str::to_string)
     });
+    // ship designs are kept on the ship, not in the items
+    let designs = |d: &Value| {
+        let mut out = std::collections::BTreeMap::new();
+        for l in object_rows(&d["ships"])
+            .flat_map(|(_, s)| s["designs"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+        {
+            *out.entry(l.to_string()).or_insert(0) += 1;
+        }
+        out
+    };
+    let (sa, sb) = (designs(a), designs(b));
     let mut added = Map::new();
     let mut leaving = Map::new();
-    for (x, y) in [(&items_a, &items_b), (&ga, &gb), (&da, &db)] {
+    for (x, y) in [(&items_a, &items_b), (&ga, &gb), (&da, &db), (&sa, &sb)] {
         let mut keys: std::collections::BTreeSet<&String> = x.keys().collect();
         keys.extend(y.keys());
         for l in keys {
@@ -515,80 +526,23 @@ pub fn editor_diff(data: &GameData, links: &MapLinks, a: &Value, b: &Value) -> V
            "levels": level, "hardware": hardware, "other": other, "number": number})
 }
 
+/// The game data with the save's world.
+fn world_data(layout: &Layout, slot: &str) -> GameData {
+    let world = saves_api::world_of(layout, slot);
+    let file = (world != "standard")
+        .then(|| layout.save.join("worlds").join(format!("{world}.json")))
+        .filter(|p| p.is_file());
+    GameData::new(layout.data.clone(), file)
+}
+
 fn ensure_gates(p: &mut Profile) {
     if !p.d.get("gates").is_some_and(Value::is_object) {
         p.d["gates"] = json!({"energy": 0, "multiplier": 0, "spin": 1, "log_disk": 0, "voucher": 0, "gates": {}});
     }
 }
 
-fn level_of(levels: &[Value], ep: i64) -> i64 {
-    let mut lv = levels.first().map_or(1, |r| int(r.get(0)));
-    for r in levels {
-        if ep >= int(r.get(1)) {
-            lv = int(r.get(0));
-        }
-    }
-    lv
-}
-
 fn object_rows(v: &Value) -> impl Iterator<Item = (&String, &Value)> {
     v.as_object().into_iter().flatten()
-}
-
-/// `op_pilot`: name, credits, uridium, honour, level/EP and premium (the company change comes with `home_base`).
-fn op_pilot(p: &mut Profile, levels: &[Value], o: &Value) -> Result<(), String> {
-    let pl = p.d["pilot"]
-        .as_object_mut()
-        .ok_or("The profile is corrupt.")?;
-    if let Some(name) = o.get("name").and_then(Value::as_str) {
-        let re = regex::Regex::new(r"^[\w\-\.\[\]\(\) ]{3,20}$").expect("regex");
-        if !re.is_match(name) {
-            return Err("The pilot name must be 3-20 characters.".into());
-        }
-        pl.insert("userName".into(), json!(name));
-    }
-    for (key, field, lo, hi) in [
-        ("credits", "credits", 0, 1_000_000_000_000i64),
-        ("uridium", "uridium", 0, 1_000_000_000_000),
-        (
-            "honor",
-            "honourPoints",
-            -1_000_000_000_000,
-            1_000_000_000_000,
-        ),
-    ] {
-        if let Some(v) = o.get(key) {
-            pl.insert(field.into(), json!(int(Some(v)).clamp(lo, hi)));
-        }
-    }
-    if let Some(lv) = o.get("level") {
-        let first = levels.first().map_or(1, |r| int(r.get(0)));
-        let last = levels.last().map_or(1, |r| int(r.get(0)));
-        let lv = int(Some(lv)).clamp(first, last);
-        pl.insert("level".into(), json!(lv));
-        let need = levels
-            .iter()
-            .find(|r| int(r.get(0)) == lv)
-            .map_or(0, |r| int(r.get(1)));
-        pl.insert("ep".into(), json!(need));
-    }
-    if let Some(ep) = o.get("ep") {
-        let ep = int(Some(ep)).clamp(0, 1 << 62);
-        pl.insert("ep".into(), json!(ep));
-        pl.insert("level".into(), json!(level_of(levels, ep)));
-    }
-    if let Some(v) = o.get("premium") {
-        pl.insert("premium".into(), json!(lo_core::settings::truthy(v)));
-    }
-    if let Some(c) = o.get("company") {
-        let f = int(Some(c));
-        if ![1, 2, 3].contains(&f) {
-            return Err("Choose a company (MMO, EIC or VRU).".into());
-        }
-        return Err("The company change is not ported yet.".into());
-    }
-    p.mark_dirty();
-    Ok(())
 }
 
 /// `/api/editor/apply`: the operations applied to the draft (`save_editor.apply`).
@@ -615,34 +569,29 @@ pub fn apply(layout: &Layout, slot: &str, ops: &Value) -> Result<Value, String> 
         .unwrap_or(Value::Null);
     ensure_draft(layout, slot)?;
     let vals = settings_api::game_values(layout);
-    let settings = Settings::fixed(lo_core::settings::Values::clean(&vals));
-    let world = saves_api::world_of(layout, slot);
-    let world_file = (world != "standard")
-        .then(|| layout.save.join("worlds").join(format!("{world}.json")))
-        .filter(|p| p.is_file());
-    let data = GameData::new(layout.data.clone(), world_file);
-    let levels = data.load("levels.json").map_err(|e| e.to_string())?["levels"]
-        .as_array()
-        .cloned()
-        .unwrap_or_else(|| vec![json!([1, 0])]);
-    let seed = data.raw("defaults/login.json").unwrap_or(Value::Null);
+    let settings = Arc::new(Settings::fixed(lo_core::settings::Values::clean(&vals)));
+    let data = world_data(layout, slot);
+    let seed = saves_api::template_json(layout, "login.json")["seed"].clone();
     let draft = draft_path(layout, slot);
     let mut p = Profile::load(&draft, &seed, &settings).map_err(|e| e.to_string())?;
     ensure_gates(&mut p);
     let stations = crate::stations_api::Stations::load(&data, &settings)?;
-    let mut notes: Vec<Value> = Vec::new();
+    let links = MapLinks::load(&data)?;
+    let mut e = Editor::new(layout, slot, data, settings, seed, p)?;
     for o in ops {
         match o.get("operation").and_then(Value::as_str).unwrap_or("") {
-            "pilot" => op_pilot(&mut p, &levels, &o)?,
             op if crate::stations_api::OPS.contains(&op) => {
-                notes.extend(stations.apply(&mut p, op, &o, lo_core::pytime::now())?);
+                let notes = stations.apply(&mut e.p, op, &o, lo_core::pytime::now())?;
+                e.notes.extend(notes);
             }
-            other => return Err(format!("Unknown operation: {other}")),
+            op => e.run(op, &o)?,
         }
     }
+    let Editor { mut p, notes, .. } = e;
+    p.sync_equipment();
     std::fs::write(&draft, lo_core::pyjson::dumps_with(&p.d, false, Some(1)))
         .map_err(|e| e.to_string())?;
-    let links = MapLinks::load(&data)?;
+    let data = world_data(layout, slot);
     let (mut v, doc) = view_with_doc(layout, slot)?;
     if let Some(m) = v.as_object_mut() {
         m.insert("ok".into(), json!(true));
@@ -666,11 +615,7 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
     }
     let vals = settings_api::game_values(layout);
     let settings = Settings::fixed(lo_core::settings::Values::clean(&vals));
-    let world = saves_api::world_of(layout, slot);
-    let world_file = (world != "standard")
-        .then(|| layout.save.join("worlds").join(format!("{world}.json")))
-        .filter(|p| p.is_file());
-    let data = GameData::new(layout.data.clone(), world_file);
+    let data = world_data(layout, slot);
     let items = ItemData::load(&data)?;
     let modules = ShipModules::load(&data)?;
     let shop = Shop::load(&data)?;
@@ -681,7 +626,7 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
         &data,
         Arc::new(Settings::fixed(lo_core::settings::Values::clean(&vals))),
     )?;
-    let seed = data.raw("defaults/login.json").unwrap_or(Value::Null);
+    let seed = saves_api::template_json(layout, "login.json")["seed"].clone();
     if draft_path(layout, slot).is_file() && !draft_valid(layout, slot) {
         discard(layout, slot);
     }
@@ -887,7 +832,7 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
         if lo_game::shop::slot_of(l).is_some() {
             out.push("ship");
         }
-        if drone_ok(&data, &items, l) || items.e["drone_designs"].get(l).is_some() {
+        if drone_ok(&items, l) || items.e["drone_designs"].get(l).is_some() {
             out.push("drone");
         }
         if lo_game::shop::pet_slot_for(l).is_some() {
@@ -914,10 +859,10 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
         };
         let slot = lo_game::shop::slot_of(loot)
             .or_else(|| lo_game::shop::pet_slot_for(loot))
-            .unwrap_or(if items.e["drone_designs"].get(loot).is_some() {
-                "_design"
-            } else {
-                "other"
+            .unwrap_or_else(|| {
+                items.e["drone_designs"]
+                    .get(loot)
+                    .map_or("other", |d| d["slot"].as_str().unwrap_or("design"))
             });
         if let Some(m) = e.as_object_mut() {
             m.insert("targets".into(), json!(t));
@@ -933,21 +878,23 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
         }
         inventory.push(e);
     }
+    // the highest upgrade level of what the ship slots and the drones carry
+    let top = |list: &mut Value| {
+        for e in list.as_array_mut().into_iter().flatten() {
+            let n = maximum(&items, e["lootId"].as_str().unwrap_or(""));
+            e["maximum"] = json!(n);
+        }
+    };
     for g in ships.iter_mut() {
-        if let Some(cfgs) = g.get_mut("configs").and_then(Value::as_object_mut) {
-            for c in cfgs.values_mut() {
-                for slot in c.as_object_mut().into_iter().flatten().map(|(_, v)| v) {
-                    for e in slot["items"].as_array_mut().into_iter().flatten() {
-                        if let Some(id) = e.get("id").and_then(Value::as_i64) {
-                            let loot = p.d["items"]
-                                .get(id.to_string())
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            e["maximum"] = json!(maximum(&items, &loot));
-                        }
-                    }
-                }
+        for key in ["configs", "drones"] {
+            for slot in g[key]
+                .as_object_mut()
+                .into_iter()
+                .flat_map(|m| m.values_mut())
+                .filter_map(Value::as_object_mut)
+                .flat_map(|c| c.values_mut())
+            {
+                top(&mut slot["items"]);
             }
         }
     }
@@ -974,7 +921,7 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
             "max_fuel": items.e["pet"]["max_fuel"],
             "max_level": items.e["pet"]["levels"].as_array().map_or(0, Vec::len) as i64 - 1,
             "destroyed": d.get("destroyed").is_some_and(lo_core::settings::truthy),
-            "slot": PET_SLOTS.iter().map(|s| ((*s).to_string(), json!(pet::open_slots(&items, &mut p, s)))).collect::<Map<String, Value>>(),
+            "slot": object_rows(&items.e["pet"]["max_slots"]).map(|(s, _)| (s.clone(), json!(pet::open_slots(&items, &mut p, s)))).collect::<Map<String, Value>>(),
             "max_slots": items.e["pet"]["max_slots"],
             "heat": pet::heat_lv(&items, &mut p, now),
         });
@@ -1129,7 +1076,8 @@ pub fn view_with_doc(layout: &Layout, slot: &str) -> Result<(Value, Value), Stri
     all_ships.sort();
     let mut p2 = p;
     let stats_view = stats(&ranks, &data, &mut p2, now);
-    let cap = vals.get("skill_points_max").map_or(50, |v| int(Some(v)));
+    let own = settings_api::values(&layout.settings_path(Some(slot)));
+    let cap = own.get("skill_points_max").map_or(50, |v| int(Some(v)));
     let points = skills.pilot_points(&mut p2, Some(cap));
     let stations = crate::stations_api::Stations::load(&data, &settings)?;
     let unstable: Vec<&String> = object_rows(&p2.d["items"])
@@ -1246,8 +1194,11 @@ pub fn discard(layout: &Layout, slot: &str) {
     }
 }
 
-/// `_ensure_draft`: the profile copied to the draft, with its mark.
+/// `_ensure_draft`: the profile copied to the draft, with its mark, when there is no valid draft yet.
 pub fn ensure_draft(layout: &Layout, slot: &str) -> Result<(), String> {
+    if draft_valid(layout, slot) {
+        return Ok(());
+    }
     let profile = layout.slot_dir(slot).join("profile.json");
     let draft = draft_path(layout, slot);
     let ns = mtime_ns(&profile).ok_or_else(|| "Save not found.".to_string())?;

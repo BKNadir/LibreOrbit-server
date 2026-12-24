@@ -37,7 +37,7 @@ impl Resonator {
         self.d["items"].get(loot).is_some()
     }
 
-    fn kind_of(&self, loot: &str) -> Option<&str> {
+    pub(crate) fn kind_of(&self, loot: &str) -> Option<&str> {
         self.d["items"].get(loot)?.get("type")?.as_str()
     }
 

@@ -4,7 +4,8 @@
 use crate::item_info::py_str;
 use crate::saves_api;
 use lo_core::Layout;
-use lo_core::settings::{Settings, truthy};
+use lo_core::settings::Settings;
+pub(crate) use lo_core::settings::truthy;
 use lo_data::GameData;
 use lo_game::map_links::MapLinks;
 use lo_save::Profile;
@@ -45,7 +46,7 @@ fn whole(v: &Value) -> i64 {
 }
 
 /// `_int`: truncated and clamped.
-fn int(v: Option<&Value>, lo: i64, hi: i64) -> Result<i64, String> {
+pub(crate) fn int(v: Option<&Value>, lo: i64, hi: i64) -> Result<i64, String> {
     let shown = v.map_or_else(|| "None".into(), py_str);
     v.and_then(lo_core::settings::py_float)
         .filter(|f| f.is_finite())

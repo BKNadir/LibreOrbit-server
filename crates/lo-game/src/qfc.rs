@@ -92,7 +92,11 @@ impl Qfc {
     }
 
     /// `state`: the QFC's record in the profile.
-    fn state<'a>(&self, p: &'a Profile, iid: i64) -> Option<&'a serde_json::Map<String, Value>> {
+    pub fn state<'a>(
+        &self,
+        p: &'a Profile,
+        iid: i64,
+    ) -> Option<&'a serde_json::Map<String, Value>> {
         p.d.get("qfc")?.get(iid.to_string())?.as_object()
     }
 

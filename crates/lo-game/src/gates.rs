@@ -54,7 +54,7 @@ impl Gates {
     }
 
     /// `fresh`: a gate's record in the profile.
-    pub(crate) fn fresh(&self, key: &str, old: Option<&Value>) -> Value {
+    pub fn fresh(&self, key: &str, old: Option<&Value>) -> Value {
         let g = &self.d["gates"][key];
         let next: Vec<Value> = old
             .and_then(|o| o.get("next"))

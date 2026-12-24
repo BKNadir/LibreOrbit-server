@@ -5183,7 +5183,7 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let log = |s: &str| game.log(s);
-                    game.shop.import_config(
+                    let mut msgs = game.shop.import_config(
                         &game.items,
                         &game.ship_modules,
                         &game.skill_tree,
@@ -5194,19 +5194,12 @@ impl Session {
                         &f,
                         lo_core::pytime::now(),
                         &log,
-                    )
+                    );
+                    msgs.extend(self.after_fitting(&mut p, true));
+                    msgs
                 };
-                match msgs {
-                    Some(msgs) => {
-                        self.send_bundle(msgs, "shop/hangar: HangarShipImportConfigRequest")
-                            .await
-                    }
-                    None => {
-                        self.game
-                            .log("   LibreOrbit: this config import is not ported yet, no reply");
-                        Ok(())
-                    }
-                }
+                self.send_bundle(msgs, "shop/hangar: HangarShipImportConfigRequest")
+                    .await
             }
             "HangarShipLoadConfigRequest" => {
                 let docked = self.docked();
@@ -5230,7 +5223,8 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let log = |s: &str| game.log(s);
-                    game.shop.load_config(
+                    let pet = Self::pet_fit(&p);
+                    let mut msgs = game.shop.load_config(
                         &game.items,
                         &game.ship_modules,
                         &game.skill_tree,
@@ -5241,7 +5235,10 @@ impl Session {
                         &f,
                         lo_core::pytime::now(),
                         &log,
-                    )
+                    );
+                    let changed = Self::pet_fit(&p) != pet;
+                    msgs.extend(self.after_fitting(&mut p, changed));
+                    msgs
                 };
                 self.send_bundle(msgs, "shop/hangar: HangarShipLoadConfigRequest")
                     .await
@@ -5264,7 +5261,8 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let log = |s: &str| game.log(s);
-                    game.shop.clear_config(
+                    let pet = Self::pet_fit(&p);
+                    let mut msgs = game.shop.clear_config(
                         &game.items,
                         &game.ship_modules,
                         &game.skill_tree,
@@ -5275,19 +5273,13 @@ impl Session {
                         &f,
                         lo_core::pytime::now(),
                         &log,
-                    )
+                    );
+                    let changed = Self::pet_fit(&p) != pet;
+                    msgs.extend(self.after_fitting(&mut p, changed));
+                    msgs
                 };
-                match msgs {
-                    Some(msgs) => {
-                        self.send_bundle(msgs, "shop/hangar: HangarShipClearConfigRequest")
-                            .await
-                    }
-                    None => {
-                        self.game
-                            .log("   LibreOrbit: this config clear is not ported yet, no reply");
-                        Ok(())
-                    }
-                }
+                self.send_bundle(msgs, "shop/hangar: HangarShipClearConfigRequest")
+                    .await
             }
             "HangarShipSaveConfigRequest" => {
                 let msgs = {
@@ -5413,7 +5405,8 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let log = |s: &str| game.log(s);
-                    game.shop.move_items(
+                    let pet = Self::pet_fit(&p);
+                    let mut msgs = game.shop.move_items(
                         &game.items,
                         &game.ship_modules,
                         &game.skill_tree,
@@ -5424,20 +5417,13 @@ impl Session {
                         &f,
                         lo_core::pytime::now(),
                         &log,
-                    )
+                    );
+                    let changed = Self::pet_fit(&p) != pet;
+                    msgs.extend(self.after_fitting(&mut p, changed));
+                    msgs
                 };
-                match msgs {
-                    Some(msgs) if !msgs.is_empty() => {
-                        self.send_bundle(msgs, "shop/hangar: HangarShipMoveItemsRequest")
-                            .await
-                    }
-                    Some(_) => Ok(()),
-                    None => {
-                        self.game
-                            .log("   LibreOrbit: this hangar move is not ported yet, no reply");
-                        Ok(())
-                    }
-                }
+                self.send_bundle(msgs, "shop/hangar: HangarShipMoveItemsRequest")
+                    .await
             }
             "HangarShipEquipmentRequest" => {
                 let msgs = {
@@ -5457,19 +5443,6 @@ impl Session {
                     Some(m) => {
                         self.send_bundle(vec![m], "shop/hangar: HangarShipEquipmentRequest")
                             .await?;
-                        // `pet.refresh`: equipment changed while the P.E.T. is in space
-                        if self.pet_active.load(std::sync::atomic::Ordering::SeqCst) {
-                            let msgs = {
-                                let mut p =
-                                    self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                lo_game::pet::refresh_msgs(
-                                    &self.game.items,
-                                    &mut p,
-                                    lo_core::pytime::now(),
-                                )
-                            };
-                            self.write(self.game.encode_msgs(msgs))?;
-                        }
                         Ok(())
                     }
                     None => {
@@ -7536,7 +7509,7 @@ impl Session {
                 self.send_bundle(msgs, "pilot card").await
             }
             "InternalPilotBioUpdateUserNameRequest" => {
-                // the pilot's name (game.rename): 4-20 characters, printable, no banned names, 48 h apart with the setting on
+                // the pilot's name (game.rename): 3-20 characters, printable, no banned names, 48 h apart with the setting on
                 let name = d.msg.str("userName").unwrap_or("").trim().to_string();
                 let now = lo_core::pytime::now();
                 let (reply, changed) = {
@@ -7546,10 +7519,10 @@ impl Session {
                         p.d.get("name_change")
                             .and_then(lo_save::hangar::num)
                             .unwrap_or(0.0);
-                    let illegal = name.chars().any(|c| lo_game::NAME_ILLEGAL.contains(c));
-                    let why = if !(4..=20).contains(&name.chars().count()) {
+                    let problem = lo_game::name_problem(&name);
+                    let why = if problem == Some("length") {
                         Some("change_pilotname_error_signs_number")
-                    } else if illegal || name.contains("--") || name.chars().any(char::is_control) {
+                    } else if problem.is_some() {
                         Some("change_pilotname_error_signs_illegal")
                     } else if lo_game::name_banned(&name) {
                         Some("name_banned")
@@ -7979,191 +7952,25 @@ impl Session {
                 let (msgs, reload) = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let current_loot = p.ship(None)["lootId"].clone();
-                    let reply = |res: i64, err: Value, ok: Value| {
-                        (
-                            "HangarShipActivateShipCommand".to_string(),
-                            json!({"errorMessage": err, "successMessage": ok,
-                                   "currentShipLootId": current_loot, "result": res}),
-                        )
-                    };
-                    if p.d["ships"].get(&sid).is_none() {
-                        (
-                            vec![reply(
-                                0,
-                                game.shop.stack_msg("eqt_error_generic"),
-                                Value::Null,
-                            )],
-                            false,
-                        )
-                    } else if sid == py_str(&p.d["active_ship"]) {
-                        (
-                            vec![reply(
-                                1,
-                                Value::Null,
-                                game.shop
-                                    .stack_msg("info_text_switch_active_hangar_success"),
-                            )],
-                            false,
-                        )
-                    } else {
-                        let loot = p.ship(Some(&sid))["lootId"]
-                            .as_str()
-                            .unwrap_or("")
-                            .to_string();
-                        if !admin_mode::ship_allowed(&game.settings, &loot) {
-                            game.log(&format!(
-                                "   moderator ship not allowed: {loot} (setting mod_ships_players)"
-                            ));
-                            (
-                                vec![reply(
-                                    0,
-                                    game.shop.stack_msg("eqt_error_generic"),
-                                    Value::Null,
-                                )],
-                                false,
-                            )
-                        } else {
-                            let now = lo_core::pytime::now();
-                            let at_station = self.at_station(&p);
-                            if !at_station {
-                                game.log("   ship not changed: not at the station");
-                                (
-                                    vec![reply(
-                                        0,
-                                        game.shop.stack_msg("info_text_switch_hangar_station_only"),
-                                        Value::Null,
-                                    )],
-                                    false,
-                                )
-                            } else {
-                                let old_sid = py_str(&p.d["active_ship"]);
-                                let old_loot =
-                                    p.ship(None)["lootId"].as_str().unwrap_or("").to_string();
-                                let g = p.d["ship"].clone();
-                                let hp0 =
-                                    g.get("hitPoints")
-                                        .and_then(lo_save::hangar::num)
-                                        .unwrap_or(0.0) as i64;
-                                let nano0 =
-                                    g.get("nanoHull")
-                                        .and_then(lo_save::hangar::num)
-                                        .unwrap_or(0.0) as i64;
-                                let hitmax0 =
-                                    g.get("hitMax")
-                                        .and_then(lo_save::hangar::num)
-                                        .unwrap_or(0.0) as i64;
-                                let cargo0 =
-                                    g.get("cargoSpaceMax")
-                                        .and_then(lo_save::hangar::num)
-                                        .unwrap_or(0.0) as i64;
-                                let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(0);
-                                if let Some(ship) = p.d["ships"]
-                                    .get_mut(&old_sid)
-                                    .and_then(Value::as_object_mut)
-                                {
-                                    ship.insert(
-                                        "hull".into(),
-                                        json!({"hitPoints": hp0, "nanoHull": nano0}),
-                                    );
-                                }
-                                if game.links.parked(map_id) {
-                                    let pos = p.d["position"].clone();
-                                    if let Some(ship) = p.d["ships"]
-                                        .get_mut(&old_sid)
-                                        .and_then(Value::as_object_mut)
-                                    {
-                                        ship.insert("position".into(), pos);
-                                    }
-                                }
-                                if p.d.get("shortcuts").is_some() {
-                                    let sc = p.d["shortcuts"].clone();
-                                    if let Some(ship) = p.d["ships"]
-                                        .get_mut(&old_sid)
-                                        .and_then(Value::as_object_mut)
-                                    {
-                                        ship.insert("shortcuts".into(), sc);
-                                    }
-                                }
-                                p.d["active_ship"] = json!(sid);
-                                let new_sc = p.d["ships"][&sid].get("shortcuts").cloned();
-                                if let Some(sc) = new_sc {
-                                    p.d["shortcuts"] = sc;
-                                }
-                                let dest = p.d["ships"][&sid].get("position").cloned();
-                                if let Some(dest) = dest.filter(|d| {
-                                    d.get("mapId")
-                                        .and_then(Value::as_i64)
-                                        .is_some_and(|m| game.links.parked(m))
-                                }) {
-                                    p.d["position"] = dest;
-                                }
-                                let row = lo_game::stats::ship_row(&game.items, &p, Some(&sid));
-                                let hp = row
-                                    .get("hp")
-                                    .and_then(lo_save::hangar::num)
-                                    .unwrap_or(hitmax0 as f64)
-                                    as i64;
-                                let hull = p.d["ships"][&sid]
-                                    .get("hull")
-                                    .cloned()
-                                    .unwrap_or_else(|| json!({"hitPoints": hp, "nanoHull": 0}));
-                                let cargo = row
-                                    .get("cargo")
-                                    .and_then(lo_save::hangar::num)
-                                    .unwrap_or(cargo0 as f64)
-                                    as i64;
-                                let look = p.ship_look(Some(&sid));
-                                let hit = hull
-                                    .get("hitPoints")
-                                    .and_then(lo_save::hangar::num)
-                                    .unwrap_or(hp as f64)
-                                    as i64;
-                                if let Some(g) = p.d["ship"].as_object_mut() {
-                                    g.insert("typeId".into(), json!(look));
-                                    g.insert("hitMax".into(), json!(hp));
-                                    g.insert("maxNanoHull".into(), json!(hp));
-                                    g.insert("hitPoints".into(), json!(hit.min(hp)));
-                                    g.insert(
-                                        "nanoHull".into(),
-                                        hull.get("nanoHull").cloned().unwrap_or(json!(0)),
-                                    );
-                                    g.insert("cargoSpaceMax".into(), json!(cargo));
-                                }
-                                p.sync_cargo(&game.settings);
-                                p.sync_equipment();
-                                p.mark_dirty();
-                                let new_loot = p.ship(Some(&sid))["lootId"]
-                                    .as_str()
-                                    .unwrap_or("")
-                                    .to_string();
-                                let stats_msgs = lo_game::stats::apply_stats(
-                                    &game.items,
-                                    &game.ship_modules,
-                                    &game.skill_tree,
-                                    &game.settings,
-                                    &mut p,
-                                    &mut self.rng,
-                                    now,
-                                    Some(&game.cal),
-                                );
-                                game.log(&format!(
-                                    "   ship changed: {old_loot} -> {new_loot} (shipId {sid})"
-                                ));
-                                // the reply names the ship that is active now
-                                let now_loot = p.ship(None)["lootId"].clone();
-                                let mut out = vec![(
-                                    "HangarShipActivateShipCommand".to_string(),
-                                    json!({"errorMessage": Value::Null,
-                                           "successMessage": game.shop.stack_msg(
-                                               "info_text_switch_active_hangar_success"),
-                                           "currentShipLootId": now_loot, "result": 1}),
-                                )];
-                                out.extend(stats_msgs);
-                                (out, true)
-                            }
-                        }
+                    let in_station = self.at_station(&p);
+                    let (mut msgs, reload) = game.shop.activate(
+                        &game.items,
+                        &game.ship_modules,
+                        &game.skill_tree,
+                        &game.settings,
+                        Some(&game.cal),
+                        &game.links,
+                        &mut p,
+                        &mut self.rng,
+                        &sid,
+                        in_station,
+                        lo_core::pytime::now(),
+                        &|s| game.log(s),
+                    );
+                    if reload {
+                        msgs.extend(self.after_fitting(&mut p, false));
                     }
+                    (msgs, reload)
                 };
                 self.send_bundle(msgs, "hangar: activate ship").await?;
                 if reload {
@@ -8356,7 +8163,7 @@ impl Session {
                         let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                         let now = lo_core::pytime::now();
                         let log = |s: &str| game.log(s);
-                        game.shop.switch_config(
+                        let mut msgs = game.shop.switch_config(
                             &game.items,
                             &game.ship_modules,
                             &game.skill_tree,
@@ -8368,7 +8175,11 @@ impl Session {
                             now,
                             &mut self.last_config,
                             &log,
-                        )
+                        );
+                        if !msgs.is_empty() {
+                            msgs.extend(self.after_fitting(&mut p, true));
+                        }
+                        msgs
                     };
                     if !msgs.is_empty() {
                         self.send_bundle(msgs, "config switch").await?;
@@ -10577,6 +10388,33 @@ impl Session {
         Ok(())
     }
 
+    /// The P.E.T. equipment of the active ship, to see whether a move changed it.
+    fn pet_fit(p: &Profile) -> serde_json::Value {
+        p.d["ships"][p.ship_id(None).as_str()]["pet_config"].clone()
+    }
+
+    /// What follows a change of the active ship's equipment: the shortcut items whose state changed (`menu_changes`) and, when
+    /// `pet_changed`, the P.E.T. in space (`pet.refresh`).
+    fn after_fitting(&mut self, p: &mut Profile, pet_changed: bool) -> Vec<Msg> {
+        let game = self.game.clone();
+        let now = lo_core::pytime::now();
+        let ctx = templates::Ctx {
+            items: &game.items,
+            maps: &game.links,
+            markers: &game.markers,
+            cal: &game.cal,
+            settings: &game.settings,
+            now,
+            hook: &|_| None,
+            daily: None,
+        };
+        let mut msgs = templates::menu_changes(&ctx, p, &mut self.menu);
+        if pet_changed && self.pet_active.load(std::sync::atomic::Ordering::SeqCst) {
+            msgs.extend(lo_game::pet::refresh_msgs(&game.items, p, now));
+        }
+        msgs
+    }
+
     /// Sends without a log line (`send(msgs, quiet=True)`).
     fn send_quiet(&mut self, msgs: Vec<Msg>) -> std::io::Result<()> {
         if msgs.is_empty() {
@@ -10587,7 +10425,14 @@ impl Session {
     }
 
     /// Sends a bundle and logs it as one line (`send(msgs, note)`).
-    async fn send_bundle(&mut self, msgs: Vec<Msg>, note: &str) -> std::io::Result<()> {
+    async fn send_bundle(&mut self, mut msgs: Vec<Msg>, note: &str) -> std::io::Result<()> {
+        if self
+            .game
+            .hangar_closed
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            msgs.retain(|(name, _)| name != "InventoryItemPack"); // `encode_msgs` leaves it out: not counted either
+        }
         let n = msgs.len();
         let data = self.game.encode_msgs(msgs);
         let len = data.len();

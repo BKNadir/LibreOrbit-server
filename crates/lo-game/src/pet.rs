@@ -713,6 +713,35 @@ fn record(p: &Profile) -> &Value {
     &p.d["pet"]
 }
 
+/// `grant_pet`: a new P.E.T. when there is none (`new_pet`), with its name and the fuel that waited in storage.
+/// Whether one was given.
+pub fn grant(items: &ItemData, p: &mut Profile, name: &str) -> bool {
+    if owned(p) {
+        return false;
+    }
+    let d = pet(items);
+    let name = name.trim();
+    let shown = if name.chars().count() >= 3 {
+        json!(name.chars().take(20).collect::<String>())
+    } else {
+        d["name"].clone()
+    };
+    p.d["pet"] = json!({
+        "uid": 7001, "name": shown, "level": 0, "ep": 0, "hp": d["hp"], "shield": 0,
+        "fuel": d["start_fuel"], "destroyed": false, "gear": 1, "slot": d["start_slots"], "heat": 0.0,
+        "hp_upgrade": 0,
+    });
+    let stored = p.resource("resource_pet-fuel") as i64;
+    if stored > 0 {
+        let room = (max_fuel(items) - fuel(p)) as i64;
+        let add = stored.min(room).max(0);
+        p.d["pet"]["fuel"] = json!(fuel(p) as i64 + add);
+        p.add_resource("resource_pet-fuel", -add);
+    }
+    p.mark_dirty();
+    true
+}
+
 /// `pid`: the P.E.T.'s entity id in space (7001; the per-player id is for friend servers only).
 pub fn uid(p: &Profile) -> i64 {
     record(p)["uid"].as_i64().unwrap_or(7001)

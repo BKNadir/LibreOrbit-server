@@ -3,7 +3,7 @@
 Inventaire de tout ce que fait OpenOrbit. Généré par `tools/parity/gen.py` (ne pas éditer à la main :
 cocher dans la table `DONE` / `DONE_MODULES` du script puis régénérer).
 
-Référence : `BKNadir/OpenOrbit-patch`, commit `b376ca5`. Chaque case cochée s'appuie sur
+Référence : `BKNadir/OpenOrbit-patch`, commit `3dfda7f`. Chaque case cochée s'appuie sur
 un outil de comparaison à **zéro différence** et `cargo test` sans échec, comme demandé par
 `docs/portage-jeu.md`.
 
@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **40 complets**, 38 partiels,
-  37 à faire.
+- Modules Python : **41 complets**, 38 partiels,
+  42 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -468,33 +468,33 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | Case | Module | Lignes | État |
 | --- | --- | ---: | --- |
 | [~] | `achievement.py` | 434 | état, synchronisation (niveau, P.E.T., vue 3D, équipement), niveaux, titres et liste ; les autres événements de jeu (combat, boîtes, portes, quêtes) viendront avec le monde |
-| [~] | `admin_mode.py` | 120 | rang admin, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire |
+| [~] | `admin_mode.py` | 125 | rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire |
 | [~] | `alien.py` | 956 | lo-game::abilities : invocations (`summon_on_hit` avec premier délai/calme, groupe et intervalle, `summon_at_hp_threshold`, `periodic_summon`, `spawn_on_death`), kamikaze à seuil (attente, approche, explosion sur les PV restants), fuite à bas PV avec régénération et retour ; tests `crates/lo-world/tests/abilities.rs` ; restent capsules, effets visuels (lueur rouge), rocket/singularité, disparition, mines, EMP, rayon de mort, vitesse, soins, `explode_on_contact`, `flee_repair` |
 | [ ] | `apotheosis.py` | 632 | à porter |
 | [~] | `arena.py` | 442 | portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`) ; fenêtres, entrées et runs à faire |
 | [x] | `armory.py` | 200 | lo-game::armory (`tools/game_diff` armory_*) |
-| [x] | `assembly.py` | 431 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
+| [x] | `assembly.py` | 456 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
 | [ ] | `astral.py` | 511 | à porter |
 | [~] | `auction.py` | 487 | listes, offres, achat immédiat, drapeau de courrier, rivaux virtuels, règlement de fin de période (gagné, perdu, déjà possédé, lot retiré), remboursement d'offre dépassée, courrier de confirmation, auto-enchères et alarmes (fixture `auction_settle`) ; reste `refresh` (rechargement par l'éditeur de monde) et les offres des autres joueurs (serveur mono-joueur) |
 | [~] | `autopilot.py` | 181 | info et sauvegarde du pilote automatique ; vol automatique à faire |
-| [x] | `bank.py` | 48 | lo-game::bank (`tools/game_diff` bank_claim ; l'accumulation des gains d'uridium de la boutique est portée) |
+| [x] | `bank.py` | 56 | lo-game::bank (`tools/game_diff` bank_claim ; l'accumulation des gains d'uridium de la boutique est portée) |
 | [~] | `battle_pass.py` | 309 | connexion (fenêtres de la passe, état et quêtes, échange de clés), collecte et paiement des récompenses, échange de clés, filtres et progression des quêtes (`event`, mesures type 7/89 et Cloak identiques au fork) ; les appels par les événements du monde, `p.ach`, l'achat dans la boutique et la condition de la Passe Saison restent à brancher |
 | [~] | `booster.py` | 136 | partie profil |
 | [~] | `capture_beacon.py` | 306 | lo-game::ctb : balises au repos, zones et score à l'entrée d'une X-2, collecte (niveau 13, couleur), livraison dans la zone, perte à la mort, livraisons simulées de l'heure ; tests unitaires ; la lenteur du porteur et les raids de bots restent à faire |
-| [~] | `cbs.py` | 2101 | refus des requêtes ; astéroïdes vacants annoncés sur leur carte (`AssetCreateCommand` type 35, `tools/game_diff --map=16` : 0 différence) ; stations construites, modules, déflecteur, clans et combats à faire |
-| [x] | `chat.py` | 633 | lo-chat (`crates/lo-chat/tests/against_openorbit.rs`, fixture de `tools/chat_diff/gen_fixture.py` : poignée de main, InitConnector, enregistrements, authentification, message de salon, chuchotement ; salons privés, annonces et rapports couverts par les tests de socket) — le serveur est lancé par le serveur de jeu |
+| [~] | `cbs.py` | 2128 | refus des requêtes ; astéroïdes vacants annoncés sur leur carte (`AssetCreateCommand` type 35, `tools/game_diff --map=16` : 0 différence) ; stations construites, modules, déflecteur, clans et combats à faire |
+| [x] | `chat.py` | 652 | lo-chat (`crates/lo-chat/tests/against_openorbit.rs`, fixture de `tools/chat_diff/gen_fixture.py` : poignée de main, InitConnector, enregistrements, authentification, message de salon, chuchotement ; salons privés, annonces et rapports couverts par les tests de socket) — le serveur est lancé par le serveur de jeu |
 | [~] | `chromin.py` | 123 | compteur de connexion, gain avec plafond (excédent -> crédits pendant l'événement), fin d'événement -> honneur, tick d'une seconde (`tools/game_diff` `--chromin-old`) ; boîtes lâchées par les aliens des portes à faire avec le monde |
-| [ ] | `clan.py` | 1598 | à porter |
-| [~] | `combat_items.py` | 1443 | partie profil |
+| [ ] | `clan.py` | 1599 | à porter |
+| [~] | `combat_items.py` | 1455 | partie profil |
 | [ ] | `community.py` | 111 | à porter |
-| [x] | `contacts.py` | 269 | lo-game::contacts (`tools/game_diff` contact_list/contact_request) — en solo ; le serveur d'amis reste à faire |
+| [x] | `contacts.py` | 270 | lo-game::contacts (`tools/game_diff` contact_list/contact_request) — en solo ; le serveur d'amis reste à faire |
 | [ ] | `control.py` | 310 | à porter |
 | [~] | `daily_rewards.py` | 266 | fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire |
 | [x] | `dispatch.py` | 308 | lo-game::dispatch (`tools/game_diff` dispatch_*, liste, envoi, accélération, coupon, slot, collecte et paquet, portes) ; `slot_info` remplace le message enregistré de la connexion |
 | [ ] | `ebl.py` | 302 | à porter |
 | [~] | `echoes.py` | 482 | portail d'entrée en X-1 et portails du hall ; roster, run et niveaux à faire |
 | [x] | `event_appearances.py` | 92 | lo-game::event_appearances (`tools/calendar_diff`) |
-| [x] | `event_calendar.py` | 597 | lo-game::event_calendar (`tools/calendar_diff`) |
+| [x] | `event_calendar.py` | 640 | lo-game::event_calendar (`tools/calendar_diff`) |
 | [x] | `event_end.py` | 127 | lo-game::event_end (`crates/lo-game/tests/event_end.rs`, fixture de `tools/eventend_diff/gen_fixture.py` : conversions en honneur, processeurs supprimés, Byte Remnant différé, titre du Labyrinthe) ; le tick d'une seconde est lancé au démarrage du monde |
 | [~] | `event_gate.py` | 644 | portails d'entrée des portes d'événement (`entry_portals`, règles de disponibilité) et de Fiesta, Mimesis, World Boss ; fenêtres et vagues à faire |
 | [ ] | `event_maps.py` | 449 | à porter |
@@ -503,18 +503,19 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `extra_events.py` | 186 | Fiesta, Vortex (fenêtre, boutique, portail), World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire |
 | [x] | `extras.py` | 127 | lo-game::extras (équipement, propriétés, bonus, facteurs cargo/roquettes/mines, utilisations et charges, munitions attachées, usage) |
 | [x] | `fever.py` | 177 | lo-game::fever (créneaux hebdomadaires, fenêtre et compte à rebours, vaisseau et carte, effets lus par `stats`, commandes et tick ; fixture `fever`, 336 instants) |
-| [~] | `fiesta.py` | 180 | points et fenêtre d'entrée, portail X-1 ; niveaux et run à faire |
+| [~] | `fiesta.py` | 210 | points et fenêtre d'entrée, portail X-1 ; niveaux et run à faire |
 | [ ] | `galactic_strife.py` | 510 | à porter |
 | [ ] | `galaxy_gates.py` | 1352 | à porter |
 | [ ] | `galaxy_trek.py` | 284 | à porter |
-| [~] | `game.py` | 1669 | boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore |
-| [~] | `game_data.py` | 150 | chargement des JSON et des patches du monde par `lo_core::GameData` |
+| [~] | `game.py` | 1716 | boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore |
+| [~] | `game_data.py` | 152 | chargement des JSON et des patches du monde par `lo_core::GameData` |
+| [ ] | `game_images.py` | 98 | à porter |
 | [ ] | `gm_console.py` | 396 | à porter |
-| [ ] | `group.py` | 520 | à porter |
+| [ ] | `group.py` | 541 | à porter |
 | [ ] | `hitac_lottery.py` | 207 | à porter |
 | [ ] | `infiltration.py` | 190 | à porter |
 | [ ] | `invasion.py` | 126 | à porter |
-| [x] | `inventory.py` | 182 | lo-game::inventory (filtre client, objets libres et prêtés, comptes par réserve, vaisseaux de rechange, dépenses tout-ou-rien, mises à jour d'interface ; tests `cargo test -p lo-game inventory`) |
+| [x] | `inventory.py` | 204 | lo-game::inventory (filtre client, objets libres et prêtés, comptes par réserve, vaisseaux de rechange, dépenses tout-ou-rien, mises à jour d'interface ; tests `cargo test -p lo-game inventory`) |
 | [ ] | `labyrinth.py` | 321 | à porter |
 | [x] | `lasers.py` | 151 | lo-game::lasers (`crates/lo-game/tests/lasers.rs`, fixture de `tools/lasers_diff/gen_fixture.py` : tirs semés, bonus, critiques, overdrive, portée, PV, ralentissement, munitions d'événement, Fervor) |
 | [ ] | `launcher.py` | 115 | à porter |
@@ -522,84 +523,90 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `live_status.py` | 105 | à porter |
 | [x] | `login_calendar.py` | 79 | lo-game::login_calendar (`tools/profile_diff`) |
 | [x] | `loot.py` | 123 | lo-game::loot (`crates/lo-game/tests/loot.rs`, fixture de `tools/loot_diff/gen_fixture.py` : apparitions, délais, objets uniques, tirages semés, compteurs de clés) ; la collecte par le monde reste à faire |
-| [ ] | `low.py` | 326 | à porter |
+| [ ] | `low.py` | 338 | à porter |
 | [x] | `mail.py` | 317 | lo-game::mail (`tools/game_diff` mail_*) |
 | [x] | `map_layout.py` | 253 | lo-game::map_layout (`tools/map_diff`) |
 | [x] | `map_links.py` | 460 | lo-game::map_links (`tools/map_diff`) |
-| [~] | `mimesis.py` | 575 | portail Escort X-1/X-8 ; créneaux et run à faire |
+| [~] | `mimesis.py` | 583 | portail Escort X-1/X-8 ; créneaux et run à faire |
 | [ ] | `mimesis_chest.py` | 117 | à porter |
 | [x] | `mode_passes.py` | 128 | lo-game::mode_passes (fenêtres Voyagers/Trinity, points et ratio VIP, statuts, réclamation simple et tout-réclamer, achat VIP, OS Trinity, report du mois précédent `pay_carry` ; `tools/game_diff` voyagers_* et `--passes-old`) |
 | [x] | `monthly_rankings.py` | 144 | lo-game::monthly_rankings (`crates/lo-game/tests/monthly_rankings.rs`, fixture de `tools/monthly_diff/gen_fixture.py` : enregistrement du mois, lignes et tableau, paiement d'un mois fini, titres de set) ; login et tick d'une minute branchés (sans bots, le joueur seul est classé) |
 | [ ] | `multiplayer.py` | 677 | à porter |
 | [ ] | `name_log.py` | 225 | à porter |
+| [x] | `names.py` | 20 | `lo_game::name_problem`, la même règle en jeu et dans le panneau (`tools/editor_diff`) |
 | [~] | `new_systems.py` | 115 | Armory Unlock, Hyperforge (listes, forge et recyclage réels, récompenses de cœurs), roster/ressources N.O.V.A., verrous du Singularity Drive ; reste l'équipement et l'effet des QFC sur le vaisseau, les capitaines et l'autopilote de carte |
 | [x] | `nova.py` | 297 | lo-game::nova (roster et énergie, commandes getRosterList/getResources/updateActiveCaptain/dismissCaptain/upgradePerk, recrues et embauche, amélioration des perks, indices ActivePerkUpdate, effets lus par `stats` ; `tools/game_diff` captain_* : roster vide, refus et équipement identiques, embauche de même forme, valeurs tirées non semées) |
-| [ ] | `panel_channel.py` | 593 | à porter |
-| [~] | `particle.py` | 650 | partie profil et intégration : rangs et qualité, tirages, instances, sous-attributs, outil de hangar, Restabilize, verrous du Singularity Drive, récompenses d'objets (`shop.reward` : objet, ligne de hangar, liste) ; fixture `particle` et `tools/game_diff` (Restabilize 0 différence, canon d'Armory même suite de messages) ; reste le vol (`Shot` : slugs, GSP, effets visuels) avec le monde |
+| [ ] | `panel_channel.py` | 610 | à porter |
+| [~] | `particle.py` | 704 | partie profil et intégration : rangs et qualité, tirages, instances, sous-attributs, outil de hangar, Restabilize, verrous du Singularity Drive, récompenses d'objets (`shop.reward` : objet, ligne de hangar, liste) ; fixture `particle` et `tools/game_diff` (Restabilize 0 différence, canon d'Armory même suite de messages) ; reste le vol (`Shot` : slugs, GSP, effets visuels) avec le monde |
 | [x] | `paths.py` | 77 | lo-core::Layout (`save`, `slots`, `slot_dir`, `panel.json`, `profile_path`, `settings_path`, `trash`, `legacy_profile`, templates) |
-| [ ] | `payment.py` | 190 | à porter |
-| [~] | `pet.py` | 1879 | connexion (réparation, HEAT) ; requêtes et monde à faire |
+| [ ] | `payment.py` | 218 | à porter |
+| [~] | `pet.py` | 1890 | connexion (réparation, HEAT) ; requêtes et monde à faire |
+| [ ] | `pilot_ids.py` | 41 | à porter |
 | [x] | `platform_compat.py` | 45 | `listen_address` et `is_local` portés dans `lo-web` (ports < 1024 sur macOS en 0.0.0.0 filtré) ; les certificats macOS ne concernent que Python (le serveur Rust ne fait pas de requêtes HTTPS) |
 | [ ] | `player_combat.py` | 228 | à porter |
-| [x] | `player_profile.py` | 1288 | lo-save (`tools/save_diff`, octet pour octet) |
+| [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
 | [ ] | `plutus_experiments.py` | 233 | à porter |
-| [x] | `protocol.py` | 492 | lo-protocol (`tools/protocol_diff`) |
+| [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
 | [ ] | `pve_common.py` | 156 | à porter |
 | [ ] | `pve_modes.py` | 250 | à porter |
 | [~] | `qfc.py` | 229 | enregistrements (vaisseau lié, premier attribut), liste du Hyperforge, forge avec Luminaflux (montée de niveau, attributs, paliers 5/10), recyclage, récompenses (cœur, ligne de hangar, liste) ; `tools/game_diff` qfc* et `--qfc-fixed` ; équipement dans le hangar, effet sur le vaisseau et coffres d'écho du monde à faire |
 | [~] | `quest.py` | 589 | liste et offres à la connexion ; accepter/progresser à faire |
 | [x] | `quest_tracker.py` | 211 | lo-game::quest_tracker (mesure des événements, sous-conditions ON_MAP/DURING_EVENT, avance des conditions, mises à jour et états, `ammo_kind`, `counted`, `with_state` ; fixture `quest_tracker`, 270 mesures et 5 avances) ; les appels par les systèmes de quêtes et le monde restent à brancher |
 | [x] | `rankings.py` | 71 | lo-game::rankings (`tools/game_diff` rank_reward ; plages et titres de set dans les fenêtres EBL/Astral) — `confirmation` portée, exercée par les portes d'événement à venir |
-| [x] | `ranks.py` | 638 | lo-game::ranks (`tools/profile_diff`) |
+| [x] | `ranks.py` | 708 | lo-game::ranks (`tools/profile_diff`) |
 | [~] | `refraction_zone.py` | 31 | requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire |
+| [ ] | `remote_accounts.py` | 127 | à porter |
+| [ ] | `remote_gateway.py` | 697 | à porter |
 | [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; slots et équipement du hangar, effets sur le vaisseau et démontage à faire |
 | [ ] | `return_pass.py` | 412 | à porter |
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
-| [ ] | `save_migration.py` | 457 | à porter |
+| [ ] | `save_migration.py` | 470 | à porter |
 | [~] | `season.py` | 721 | liste de connexion (état, missions tirées par `random.Random` semé, points, récompenses), réclamations, tout réclamer, rafraîchissement et achat de niveaux ; progression des quêtes par les événements, succès de niveau, `grant` de la boutique et panneau (`catalog`/`switch_state`) à faire |
 | [ ] | `sector_control.py` | 854 | à porter |
-| [x] | `settings.py` | 561 | lo-core::settings (`tools/settings_diff`) |
+| [x] | `settings.py` | 627 | lo-core::settings (`tools/settings_diff`) |
 | [ ] | `shared_maps.py` | 232 | à porter |
 | [~] | `ship_ability.py` | 781 | partie profil |
-| [x] | `ship_module.py` | 330 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
+| [x] | `ship_module.py` | 344 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
 | [~] | `ship_warp.py` | 126 | refus sans vaisseau favori et fenêtre du warp ; warp réel (paiement, décompte, changement de vaisseau) à faire |
-| [~] | `shop.py` | 2615 | connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses de canons/briseurs/drives/lentilles (`particle.py`, attributs et lignes de hangar) ; packages, P.E.T., déplacer/vendre/configs et labo à faire |
+| [~] | `shop.py` | 2733 | connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire |
 | [x] | `skill_tree.py` | 181 | lo-game::skill_tree (état, niveaux, prérequis, mods, bouclier, liste, conversion, montée de niveau, reset ; tests `cargo test -p lo-game skill_tree`) |
 | [x] | `skylab.py` | 623 | lo-game::skylab (page des modules, production hors ligne, événements d'une seconde, upgrades et achats instantanés, abandon, marche/arrêt, transport normal/rapide/fini, robots, reçus ; `tools/game_diff` skylab_* et tick) |
 | [~] | `social.py` | 150 | connexion (tchat local, bienvenue) ; requêtes à faire |
 | [~] | `spaceball.py` | 245 | lo-game::spaceball : balle gérée sur 4-4 (npc `managed`, jamais détruite), buts par compagnie, score du jour, attachement et `SpaceBallInitializeScoreCommand`, `SpaceBallUpdateSpeed/ScoreCommand`, `msg_spaceball_company_scored`, boîtes `FROM_SPACEBALL` au but (contenu accordé par la session) ; `tools/game_diff --map=16` (balle identique, nom/modèle/position) ; restent les tirs des bots, les boîtes Mayhem de la Space Cup et l'asset CBS de la carte |
-| [x] | `status_effects.py` | 126 | lo-game::status_effects (`crates/lo-game/tests/status_effects.rs`, fixture de `tools/status_diff/gen_fixture.py` : effets, valeurs combinées, poison, expiration, retraits, bonus) |
+| [x] | `status_effects.py` | 131 | lo-game::status_effects (`crates/lo-game/tests/status_effects.rs`, fixture de `tools/status_diff/gen_fixture.py` : effets, valeurs combinées, poison, expiration, retraits, bonus) |
 | [ ] | `stores.py` | 505 | à porter |
-| [x] | `synthesis.py` | 200 | lo-game::synthesis (listes, inventaire, onglet Assembly, recettes de canons/drives, Star Up : objets et ressources dépensés, remboursement 50 %, nouvelle instance par `particle.py`, listes et journal ; `tools/game_diff` synthesis_*) |
+| [x] | `synthesis.py` | 201 | lo-game::synthesis (listes, inventaire, onglet Assembly, recettes de canons/drives, Star Up : objets et ressources dépensés, remboursement 50 %, nouvelle instance par `particle.py`, listes et journal ; `tools/game_diff` synthesis_*) |
 | [ ] | `team_deathmatch.py` | 920 | à porter |
-| [~] | `technology.py` | 378 | partie profil |
+| [~] | `technology.py` | 379 | partie profil |
 | [x] | `tips.py` | 118 | lo-game::tips (`crates/lo-game/tests/tips.rs`, fixture de `tools/tips_diff/gen_fixture.py` : fenêtres uniques, invitations par niveau, fonctions déjà utilisées, notifications d'événement) ; les appels par le niveau et la session (event_maps) restent à brancher |
 | [ ] | `title_hunt.py` | 376 | à porter |
-| [ ] | `upgrades.py` | 438 | à porter |
-| [ ] | `urgent_quests.py` | 282 | à porter |
+| [ ] | `upgrades.py` | 534 | à porter |
+| [ ] | `urgent_quests.py` | 283 | à porter |
 | [~] | `vortex.py` | 615 | fenêtre Strike and Exit, boutique et portail X-1 ; run et boutique VIP à faire |
-| [x] | `web.py` | 530 | lo-web (`tools/web_diff`) |
-| [~] | `world.py` | 4806 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
+| [x] | `web.py` | 557 | lo-web (`tools/web_diff`) |
+| [ ] | `websocket.py` | 187 | à porter |
+| [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
 | [~] | `world_boss.py` | 871 | classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire |
 | [ ] | `bot/__init__.py` | 11 | à porter |
 | [ ] | `bot/abilities.py` | 1223 | à porter |
-| [ ] | `bot/abstract_sim.py` | 324 | à porter |
+| [ ] | `bot/abstract_sim.py` | 329 | à porter |
 | [ ] | `bot/active_items.py` | 289 | à porter |
 | [ ] | `bot/admin_warnings.py` | 170 | à porter |
 | [ ] | `bot/agent.py` | 522 | à porter |
 | [ ] | `bot/agent_tools.py` | 529 | à porter |
 | [ ] | `bot/appearance.py` | 213 | à porter |
 | [ ] | `bot/blacklight.py` | 104 | à porter |
-| [ ] | `bot/brain.py` | 304 | à porter |
-| [ ] | `bot/catalog.py` | 327 | à porter |
-| [ ] | `bot/chat_engine.py` | 663 | à porter |
-| [ ] | `bot/clan_management.py` | 419 | à porter |
+| [ ] | `bot/brain.py` | 337 | à porter |
+| [ ] | `bot/builds.py` | 225 | à porter |
+| [ ] | `bot/catalog.py` | 337 | à porter |
+| [ ] | `bot/chat_engine.py` | 761 | à porter |
+| [ ] | `bot/clan_management.py` | 575 | à porter |
 | [ ] | `bot/clan_orders.py` | 291 | à porter |
-| [ ] | `bot/clan_stations.py` | 451 | à porter |
+| [ ] | `bot/clan_stations.py` | 510 | à porter |
 | [ ] | `bot/dostats.py` | 93 | à porter |
-| [ ] | `bot/edit.py` | 302 | à porter |
+| [ ] | `bot/edit.py` | 315 | à porter |
 | [ ] | `bot/events.py` | 208 | à porter |
-| [ ] | `bot/extras.py` | 164 | à porter |
+| [ ] | `bot/extras.py` | 227 | à porter |
 | [ ] | `bot/galaxy_gates.py` | 225 | à porter |
 | [ ] | `bot/game_settings.py` | 41 | à porter |
 | [ ] | `bot/goals/__init__.py` | 9 | à porter |
@@ -609,37 +616,42 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/goals/exploration.py` | 43 | à porter |
 | [ ] | `bot/goals/gate_run.py` | 53 | à porter |
 | [ ] | `bot/goals/grinding.py` | 45 | à porter |
-| [ ] | `bot/goals/group.py` | 91 | à porter |
+| [ ] | `bot/goals/group.py` | 129 | à porter |
 | [ ] | `bot/goals/mode_run.py` | 71 | à porter |
 | [ ] | `bot/goals/palladium_trade.py` | 63 | à porter |
 | [ ] | `bot/goals/pvp.py` | 167 | à porter |
 | [ ] | `bot/goals/pvp_match.py` | 116 | à porter |
-| [ ] | `bot/goals/quest.py` | 307 | à porter |
+| [ ] | `bot/goals/quest.py` | 329 | à porter |
 | [ ] | `bot/goals/resting.py` | 36 | à porter |
 | [ ] | `bot/goals/selling.py` | 88 | à porter |
-| [ ] | `bot/goals/shopping.py` | 338 | à porter |
+| [ ] | `bot/goals/shopping.py` | 388 | à porter |
+| [ ] | `bot/goals/station.py` | 86 | à porter |
+| [ ] | `bot/group_orders.py` | 427 | à porter |
 | [ ] | `bot/interaction.py` | 296 | à porter |
 | [ ] | `bot/lab.py` | 128 | à porter |
 | [ ] | `bot/language_data.py` | 38 | à porter |
-| [ ] | `bot/llm.py` | 1317 | à porter |
-| [ ] | `bot/llm_provider.py` | 392 | à porter |
+| [ ] | `bot/llm.py` | 1423 | à porter |
+| [ ] | `bot/llm_provider.py` | 397 | à porter |
 | [ ] | `bot/llm_server.py` | 202 | à porter |
 | [ ] | `bot/loot.py` | 251 | à porter |
-| [ ] | `bot/manager.py` | 726 | à porter |
+| [ ] | `bot/manager.py` | 773 | à porter |
 | [ ] | `bot/memories.py` | 199 | à porter |
 | [ ] | `bot/moderation.py` | 141 | à porter |
-| [ ] | `bot/modes.py` | 1160 | à porter |
-| [ ] | `bot/name_style.py` | 139 | à porter |
+| [ ] | `bot/modes.py` | 1163 | à porter |
+| [ ] | `bot/modules.py` | 243 | à porter |
+| [ ] | `bot/name_style.py` | 141 | à porter |
 | [ ] | `bot/palladium.py` | 124 | à porter |
+| [ ] | `bot/particles.py` | 438 | à porter |
 | [ ] | `bot/personality.py` | 298 | à porter |
 | [ ] | `bot/pet.py` | 148 | à porter |
 | [ ] | `bot/playstyle.py` | 578 | à porter |
-| [ ] | `bot/ship.py` | 2023 | à porter |
+| [ ] | `bot/progression.py` | 154 | à porter |
+| [ ] | `bot/ship.py` | 2154 | à porter |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
-| [ ] | `bot/society.py` | 889 | à porter |
+| [ ] | `bot/society.py` | 988 | à porter |
 | [ ] | `bot/speech.py` | 152 | à porter |
-| [ ] | `bot/state.py` | 323 | à porter |
+| [ ] | `bot/state.py` | 338 | à porter |
 | [ ] | `bot/tactics.py` | 1048 | à porter |
 | [ ] | `bot/talk/__init__.py` | 3 | à porter |
 | [ ] | `bot/talk/dialog.py` | 1133 | à porter |
@@ -652,54 +664,58 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/talk/persona.py` | 75 | à porter |
 | [ ] | `bot/talk/style.py` | 106 | à porter |
 | [ ] | `bot/technology.py` | 129 | à porter |
-| [ ] | `bot/weapons.py` | 260 | à porter |
+| [ ] | `bot/weapons.py` | 262 | à porter |
 | [ ] | `pilot/__init__.py` | 9 | à porter |
-| [ ] | `pilot/act/__init__.py` | 16 | à porter |
-| [ ] | `pilot/act/base.py` | 384 | à porter |
-| [ ] | `pilot/act/combat.py` | 149 | à porter |
-| [ ] | `pilot/act/economy.py` | 107 | à porter |
-| [ ] | `pilot/act/gates.py` | 79 | à porter |
-| [ ] | `pilot/act/players.py` | 100 | à porter |
-| [ ] | `pilot/act/quests.py` | 549 | à porter |
-| [ ] | `pilot/act/radar.py` | 101 | à porter |
-| [ ] | `pilot/act/travel.py` | 204 | à porter |
-| [ ] | `pilot/brain.py` | 425 | à porter |
-| [ ] | `pilot/config.py` | 389 | à porter |
+| [ ] | `pilot/act/__init__.py` | 17 | à porter |
+| [ ] | `pilot/act/allies.py` | 144 | à porter |
+| [ ] | `pilot/act/base.py` | 526 | à porter |
+| [ ] | `pilot/act/combat.py` | 203 | à porter |
+| [ ] | `pilot/act/economy.py` | 169 | à porter |
+| [ ] | `pilot/act/gates.py` | 90 | à porter |
+| [ ] | `pilot/act/players.py` | 184 | à porter |
+| [ ] | `pilot/act/quests.py` | 605 | à porter |
+| [ ] | `pilot/act/radar.py` | 103 | à porter |
+| [ ] | `pilot/act/travel.py` | 273 | à porter |
+| [ ] | `pilot/brain.py` | 626 | à porter |
+| [ ] | `pilot/config.py` | 506 | à porter |
 | [ ] | `pilot/stats.py` | 72 | à porter |
-| [ ] | `pilot/system.py` | 647 | à porter |
+| [ ] | `pilot/system.py` | 775 | à porter |
 | [ ] | `pilot/tasks/__init__.py` | 2 | à porter |
-| [ ] | `pilot/tasks/economy.py` | 100 | à porter |
-| [ ] | `pilot/tasks/gates.py` | 166 | à porter |
+| [ ] | `pilot/tasks/allies.py` | 297 | à porter |
+| [ ] | `pilot/tasks/economy.py` | 143 | à porter |
+| [ ] | `pilot/tasks/gates.py` | 176 | à porter |
+| [ ] | `pilot/tasks/helper.py` | 167 | à porter |
 | [ ] | `pilot/tasks/lure.py` | 83 | à porter |
-| [ ] | `pilot/tasks/modes.py` | 83 | à porter |
+| [ ] | `pilot/tasks/modes.py` | 132 | à porter |
 | [ ] | `pilot/tasks/players.py` | 76 | à porter |
-| [ ] | `pilot/tasks/quests.py` | 339 | à porter |
-| [ ] | `pilot/tasks/recover.py` | 23 | à porter |
+| [ ] | `pilot/tasks/quests.py` | 421 | à porter |
+| [ ] | `pilot/tasks/recover.py` | 38 | à porter |
 | [ ] | `pilot/tasks/stop.py` | 27 | à porter |
-| [ ] | `pilot/tasks/support.py` | 87 | à porter |
+| [ ] | `pilot/tasks/support.py` | 136 | à porter |
 | [ ] | `pilot/tasks/travel.py` | 55 | à porter |
 | [ ] | `pilot/walls.py` | 200 | à porter |
-| [ ] | `panel/bots.py` | 689 | à porter |
+| [ ] | `panel/bots.py` | 799 | à porter |
 | [ ] | `panel/client.py` | 208 | à porter |
 | [ ] | `panel/client_download.py` | 353 | à porter |
-| [ ] | `panel/client_patch.py` | 394 | à porter |
+| [ ] | `panel/client_patch.py` | 419 | à porter |
 | [ ] | `panel/client_runner.py` | 299 | à porter |
-| [ ] | `panel/config.py` | 119 | à porter |
+| [ ] | `panel/config.py` | 132 | à porter |
 | [ ] | `panel/discord_rp.py` | 236 | à porter |
 | [ ] | `panel/friends.py` | 398 | à porter |
 | [ ] | `panel/lang.py` | 91 | à porter |
 | [ ] | `panel/llm_setup.py` | 311 | à porter |
 | [ ] | `panel/multi_client.py` | 185 | à porter |
-| [ ] | `panel/panel.py` | 2589 | à porter |
-| [ ] | `panel/pilot_panel.py` | 120 | à porter |
-| [ ] | `panel/processes.py` | 601 | à porter |
-| [ ] | `panel/profile_tool.py` | 227 | à porter |
+| [ ] | `panel/panel.py` | 2988 | à porter |
+| [ ] | `panel/pilot_panel.py` | 136 | à porter |
+| [ ] | `panel/processes.py` | 629 | à porter |
+| [ ] | `panel/profile_tool.py` | 232 | à porter |
 | [ ] | `panel/protocol_builds.py` | 71 | à porter |
-| [ ] | `panel/save_editor.py` | 1543 | à porter |
-| [ ] | `panel/saves.py` | 778 | à porter |
-| [ ] | `panel/updater.py` | 419 | à porter |
+| [ ] | `panel/save_editor.py` | 1965 | à porter |
+| [ ] | `panel/saves.py` | 817 | à porter |
+| [ ] | `panel/ship_models.py` | 157 | à porter |
+| [ ] | `panel/updater.py` | 427 | à porter |
 | [ ] | `panel/wine_engine.py` | 331 | à porter |
-| [ ] | `panel/worlds.py` | 1262 | à porter |
+| [ ] | `panel/worlds.py` | 1381 | à porter |
 
 ## 3. Serveur web (`web.py`)
 
@@ -721,7 +737,7 @@ CORS `OPTIONS`, journal `http.log` / `unknown.log`.
 
 ## 4. Panneau — API HTTP (`server/panel/panel.py`)
 
-148 points d'accès. Le panneau Rust (`lo-panel`) sert le front local, `/api/ping` et les
+156 points d'accès. Le panneau Rust (`lo-panel`) sert le front local, `/api/ping` et les
 réglages du jeu et sauvegardes (`/api/settings*`, `/api/saves*`, `/api/calendar`, `/api/events`, `/api/status`, `/api/backups*`, `/api/ports`, `/api/worlds*` (dont sections `maps`/`alien_spawns`/`auction`/`boxes`/`economy`/`events`/`gates`/`quests`/`shop`, quête, carte, écritures et code de partage de l'éditeur), comparés par `tools/panel_diff` : 170 étapes,
 0 différence) ; le reste
 répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
@@ -737,6 +753,8 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [!] `/api/bot` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
 - [!] `/api/bot/` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
 - [!] `/api/bot/assign` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
+- [!] `/api/bot/bulk` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
+- [!] `/api/bot/catalog` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
 - [!] `/api/bot/create` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
 - [!] `/api/bot/delete` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
 - [!] `/api/bot/detail` — BLOQUÉ : module des bots (`bots.py`) non porté ; l'onglet Bots demande aussi le serveur de jeu
@@ -768,7 +786,7 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [!] `/api/discord_rp` — BLOQUÉ : Discord Rich Presence (IPC Discord) non porté
 - [x] `/api/donate` — répond `{}` sans ouvrir de navigateur (écart volontaire : le panneau Rust n'ouvre pas d'application externe)
 - [x] `/api/editor` — vue de l'éditeur de personnage (`save_editor.appearance`) : pilote et état, vaisseaux (slots, configs, drones, P.E.T., designs, valeur), inventaire (emplacements, cibles, maximums), drones, P.E.T., munitions, minerais, ressources, boosters, quêtes, droits, pools d'attributs, vaisseaux et onglets statistiques/points pilote ; le profil est lu (le brouillon arrive avec `save`) ; `tools/panel_diff` (166 étapes, 0 différence)
-- [!] `/api/editor/apply` — BLOQUÉ : opérations de `save_editor.py` : `pilot` est portée et comparée ; les autres `OPS` (give, move, delete, configs, designs, P.E.T., rng, stats…) restent à porter
+- [x] `/api/editor/apply` — les 48 opérations de `save_editor.py` (`editor_ops.rs`, stations dans `stations_api.rs`) ; `tools/editor_diff` compare la réponse et tout le profil après chaque opération
 - [x] `/api/editor/catalog` — catalogue de l'éditeur de personnage : chaque lootId connu avec sa catégorie (14 catégories du client), son emplacement de vaisseau et de P.E.T., son aptitude aux drones (extras exclus : CPU de slot, MERCHANT_DRONE) et son emplacement de design ; `tools/panel_diff` (164 étapes, 0 différence)
 - [x] `/api/editor/discard` — abandon du brouillon de l'éditeur de personnage (`edit_base.json`) et de sa marque `edit_base` dans `slot.json` ; `tools/panel_diff` (170 étapes, 0 différence)
 - [x] `/api/editor/save` — écrit le brouillon dans la sauvegarde : validation du profil, copie `before` « Before character editor », remplacement atomique, brouillon et marque `edit_base` retirés ; vérifié avec le brouillon créé par `apply` (op `pilot`) ; `tools/panel_diff` (170 étapes, 0 différence)
@@ -799,6 +817,7 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [!] `/api/game/skylab/action` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
 - [!] `/api/game/skylab/robot` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
 - [x] `/api/goster` — route absente du fork (appel d'un ancien panneau) : même refus « Unknown request: /api/goster » ; `tools/panel_diff` (146 étapes, 0 différence)
+- [ ] `/api/images/import`
 - [!] `/api/images/prepare` — BLOQUÉ : client, Wine/Proton, BepInEx ou téléchargeur non portés : ces routes lancent des installations et des processus natifs
 - [!] `/api/images/stop` — BLOQUÉ : client, Wine/Proton, BepInEx ou téléchargeur non portés : ces routes lancent des installations et des processus natifs
 - [x] `/api/item_info` — infobulles des objets (`save_editor.info`) : vente, emplacements, améliorations, statistiques (armes, générateurs, moteurs, munitions, robots, extras, formations, designs de drones, boosters, modules, canons/boucliers/moteurs/lentilles à particules, QFC, gears et protocoles P.E.T.), bonus et placeholders ; `tools/panel_diff` (165 étapes, 0 différence, 1 576 objets)
@@ -806,6 +825,9 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/live` — état live du serveur de jeu (`logs/live_status.json`) : absent/vieux sans serveur, âge, état et noms des événements quand le port du jeu écoute ; `tools/panel_diff` (128 étapes, 0 différence, cas sans serveur)
 - [x] `/api/log` — même réponse que `panel.py` (fichier, taille, dernières lignes, liste des journaux), comparée sur un dossier de journaux temporaire ; test unitaire `lo-panel`
 - [x] `/api/log/clear` — vide le journal (mêmes noms acceptés, mêmes refus « Unknown log. » et journal ouvert) ; test HTTP `lo-panel` (200, 403, 400)
+- [ ] `/api/manage`
+- [ ] `/api/manage/auto`
+- [ ] `/api/manage/link`
 - [x] `/api/multi/close` — aucun client supplémentaire n'étant ouvert, refuse avec « No extra client is open with this save. » ; `tools/panel_diff` (107 étapes, 0 différence)
 - [x] `/api/multi/close_all` — ferme les clients supplémentaires (aucun) et renvoie `{clients: [], last: {}}` ; `tools/panel_diff`
 - [!] `/api/multi/open` — BLOQUÉ : gestionnaire de processus non porté : les refus sans serveur (sauvegarde inconnue, multi-client désactivé, « First start the game… ») sont identiques et comparés ; ouvrir un client supplémentaire demande le serveur en mode multi-session et le client
@@ -850,6 +872,7 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/settings/presets` — applique un preset (choix d'événement et réglages admin conservés) ; `tools/panel_diff`
 - [x] `/api/settings/reset` — vide les clés demandées (ou toutes hors réglages admin) et réécrit le fichier ; `tools/panel_diff`
 - [x] `/api/settings/save_template` — enregistre les valeurs non par défaut sous un nom ; `tools/panel_diff`
+- [ ] `/api/ship3d`
 - [!] `/api/shortcut` — BLOQUÉ : dialogue de fichiers natif (tkinter/zenity) ou raccourci du bureau : pas d'équivalent dans un panneau Rust sans fenêtre ; l'import de monde attend aussi le nettoyage de l'éditeur
 - [x] `/api/show` — `{}` sans jeton (comme `panel.py`) ; pas de fenêtre native côté Rust (le navigateur est la fenêtre), écart volontaire ; `tools/panel_diff`
 - [x] `/api/status` — état du panneau seul : processus et ports (lecture de `/proc/net/tcp`), sauvegarde active et `world_info`, compteurs, résumé des réglages, événements annuels ouverts, avertissements (client absent, Wine/Proton, port 80 Linux), préparation, ami, multi-client et état du panneau ; `tools/panel_diff` (36 étapes, 0 différence) — le gestionnaire de processus d'OpenOrbit n'existe pas côté Rust, les états viennent des ports
@@ -858,6 +881,7 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [!] `/api/update/check` — BLOQUÉ : mise à jour depuis GitHub (API, archives) et installation du client non portées
 - [!] `/api/update/install` — BLOQUÉ : mise à jour depuis GitHub (API, archives) et installation du client non portées
 - [x] `/api/world` — résumé d'un monde (standard avec les patches du brouillon, ou monde personnalisé : nom, description, couverture, changements par section, utilisateurs) ; `tools/panel_diff`
+- [x] `/api/world/cbs` — stations de clan d'une sauvegarde : lecture et les 9 opérations (`stations_api.rs`), comparées par `tools/panel_diff`
 - [x] `/api/world/code` — code de partage `OODUNYA1:` + base64url(zlib(export)) : nom, description, couverture, date, empreintes SHA-1 des données, comptes par section et patches (comparé décodé) ; `tools/panel_diff` (82 étapes, 0 différence)
 - [x] `/api/world/copy` — copie d'un monde (ou nouveau monde vide pour le standard), statut calculé avant la création comme le fork ; `tools/panel_diff`
 - [x] `/api/world/create` — nouveau monde (vide, copie d'un monde ou du brouillon standard ; couverture validée ; brouillon supprimé ; sauvegarde par défaut) ; `tools/panel_diff` (80 étapes, 0 différence)
@@ -876,7 +900,7 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/world/update` — nom, description et couverture d'un monde (le monde standard est refusé) ; `tools/panel_diff`
 - [x] `/api/worlds` — liste des mondes (standard en tête, mondes personnalisés par date), couvertures, sauvegardes et leur monde, sessions utilisatrices ; `tools/panel_diff` (49 étapes, 0 différence)
 
-69 points d’accès du jeu sont BLOQUÉS faute de relais du panneau vers le jeu (`panel_channel.py`) ;
+70 points d’accès du jeu sont BLOQUÉS faute de relais du panneau vers le jeu (`panel_channel.py`) ;
 le panneau seul répond comme le fork quand le jeu ne tourne pas.
 
 ## 5. Tchat (`chat.py`)
@@ -894,7 +918,7 @@ produit). Le serveur est porté dans `lo-chat` ; ses échanges sont comparés à
 Copie versionnée dans `frontend/openorbit/`. Chaque fichier ci-dessous
 doit être identique à `server/panel/ui/` d'OpenOrbit.
 
-### 6.1 Interface du panneau (169 fichiers)
+### 6.1 Interface du panneau (172 fichiers)
 
 Coché quand le fichier de `frontend/openorbit/` est identique à `server/panel/ui/` (comparaison octet par octet);
 cette copie est versionnée.
@@ -999,6 +1023,7 @@ cette copie est versionnée.
 - [x] `images/drone_settings.webp`
 - [x] `images/drone_welcome.webp`
 - [x] `images/ed_alien_spawns.webp`
+- [x] `images/ed_assembly.webp`
 - [x] `images/ed_auction.webp`
 - [x] `images/ed_boxes.webp`
 - [x] `images/ed_economy.webp`
@@ -1056,6 +1081,7 @@ cette copie est versionnée.
 - [x] `images/zemin_hero.webp`
 - [x] `images/zemin_sihirbaz.webp`
 - [x] `index.html` — adapté pour LibreOrbit (titre, marque, couche de compatibilité) : écart volontaire
+- [x] `manage.js`
 - [x] `panel.css`
 - [x] `panel.js`
 - [x] `pilot.css`
@@ -1065,11 +1091,12 @@ cette copie est versionnée.
 - [x] `ru.json`
 - [x] `saves.css`
 - [x] `saves.js`
+- [x] `ship3d.js`
 - [x] `tr.json`
 - [x] `world_editor.css`
 - [x] `world_editor.js`
 
-Fichiers identiques : **168 / 169**.
+Fichiers identiques : **171 / 172**.
 
 ### 6.2 Client de jeu (`DarkOrbit_Version1.1.119`, 0 entrées à la racine)
 
@@ -1087,8 +1114,8 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **157 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 40 modules complets sur 115)
-- [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 170 fichiers : 169 d'OpenOrbit + `libreorbit.js`)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **177 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 41 modules complets sur 121)
+- [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts
 - [x] `git status` propre, `origin/main` à jour

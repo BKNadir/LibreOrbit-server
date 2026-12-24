@@ -38,12 +38,13 @@ pub fn admin_ship(settings: &Settings) -> Option<&'static str> {
         .clamp(0, SHIPS.len() as i64 - 1) as usize]
 }
 
-/// `ship_allowed`: the moderator ships only for an admin (this build has no `mod_ships_players` setting).
+/// `ship_allowed`: the moderator ships only for an admin, or for everyone with the setting
+/// `mod_ships_players`.
 pub fn ship_allowed(settings: &Settings, loot: &str) -> bool {
     if !MOD_SHIPS.contains(&loot) {
         return true;
     }
-    is_open(settings)
+    is_open(settings) || settings.switch("mod_ships_players")
 }
 
 #[cfg(test)]
