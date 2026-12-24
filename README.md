@@ -104,7 +104,9 @@ d'OpenOrbit, qui sert de référence de comportement.
   clan (CBS).
 * Événements et modes encore partiels ou absents : astral, portes galactiques, Galaxy Trek, EBL,
   labyrinthe, invasion, World Boss, Mimesis, Apotheosis complète, etc.
-* Bots et pilote (`lo-bots`), téléchargement/correctif/lancement du client (`lo-client`), relais
+* Serveur dédié et accès des joueurs, comme la branche `server-only` d'OpenOrbit-patch : passerelle distante (un seul
+  port, derrière HTTPS), **connexion des joueurs via Discord**, page Gérer, panneau protégé par mot de passe, Docker.
+* Bots et pilote (`lo-bots`), relais
   `/api/game/*` du panneau vers le serveur de jeu, gestionnaire de processus, serveur d'amis et
   boîtes de dialogue natives (69 points d'accès bloqués).
 * 37 modules Python entièrement à porter, 38 partiels (voir `PARITY.md`).
@@ -203,8 +205,12 @@ $env:OO_SAVE_DIR = "C:\chemin\vers\OpenOrbit\server\save"
 
 ### Client de jeu
 
-Le client DarkOrbit n'est pas fourni. LibreOrbit fonctionne avec le client Unity **1.1.120** ; la
-page Client du panneau expose ses réglages, sa résolution, sa commande de lancement et l'état du
+Le client DarkOrbit n'est pas fourni. LibreOrbit fonctionne avec le client Unity **1.1.120**. Le
+serveur et le client sont séparés : les joueurs utiliseront
+[LibreOrbit-client](https://github.com/BKNadir/LibreOrbit-client) (téléchargement, correctif et lancement du jeu,
+**connexion via Discord**), dès que la passerelle distante sera portée ici.
+
+En attendant, la page Client du panneau expose ses réglages, sa résolution, sa commande de lancement et l'état du
 correctif, mais le choix du dossier et le lancement automatique (`/api/client/select`, `/api/play`)
 ne sont pas encore portés. Lancez donc le client à la main contre la page de connexion :
 

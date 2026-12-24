@@ -15,6 +15,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 
 ## How porting is done
 
+* The reference is the `server-only` branch of BKNadir/OpenOrbit-patch (all of `main` plus the dedicated server), not `main`.
+  Server and client are separate: the player's side (download, BepInEx, Wine, launch) belongs to LibreOrbit-client.
+  Players sign in with Discord (`remote_gateway.py`, `remote_accounts.py`).
 * Port one OpenOrbit module at a time, following docs/portage-jeu.md. The Python code is the reference of behaviour.
 * Every ported piece is compared with OpenOrbit, not only unit-tested:
   * protocol: `tools/protocol_diff/run.sh <OpenOrbit>` (bytes, values, errors, log formatting);

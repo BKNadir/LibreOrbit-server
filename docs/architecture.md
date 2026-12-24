@@ -10,6 +10,16 @@
 3. **Vérification par comparaison.** Chaque système porté est comparé au code Python d'OpenOrbit,
    qui sert de référence de comportement (le dépôt d'origine n'a pas de tests).
 
+## Référence, serveur et client
+
+La référence de portage est la branche `server-only` de `BKNadir/OpenOrbit-patch` : tout `main`, plus le serveur dédié.
+LibreOrbit est le **serveur** ; ce qui tourne sur le PC du joueur (téléchargement du jeu, BepInEx, Wine, lancement) est dans
+[LibreOrbit-client](https://github.com/BKNadir/LibreOrbit-client).
+
+Les joueurs se connectent **via Discord** (OAuth2) : la passerelle distante échange le code avec Discord, ne garde que l'ID
+lié à la sauvegarde (`slot.json`) et remet un jeton au client, envoyé ensuite à chaque requête. **À porter**
+(`remote_gateway.py`, `remote_accounts.py`) ; le client est prêt.
+
 ## Composants d'OpenOrbit et leur équivalent
 
 | OpenOrbit (Python) | Rôle | Ports | LibreOrbit |
