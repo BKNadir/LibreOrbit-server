@@ -22,7 +22,7 @@ pub const FORGE: i64 = 1;
 pub const RECYCLE: i64 = 2;
 
 /// `KEYS`: the attribute names -> the ship fields they feed (`ATTR_KEYS`, factions to PvP).
-fn attr_keys(attr: &str) -> &'static [&'static str] {
+pub fn attr_keys(attr: &str) -> &'static [&'static str] {
     match attr {
         "damage" => &["laser", "rocket"],
         "dmg_laser" => &["laser"],
@@ -69,7 +69,7 @@ impl Qfc {
     }
 
     /// `kind`: `"ax"` or `"df"`.
-    fn kind(loot: &str) -> String {
+    pub fn kind(loot: &str) -> String {
         loot.chars().skip(PREFIX.len()).take(2).collect()
     }
 

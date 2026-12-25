@@ -714,7 +714,7 @@ pub fn section(layout: &Layout, query: &str) -> Result<Value, String> {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let mut cats = crate::shop_api::catalog(layout);
+        let mut cats = lo_game::shop_catalog::catalog(layout);
         if let Some(m) = cats.as_object_mut() {
             for (_, rows) in m.iter_mut() {
                 for it in rows.as_array_mut().into_iter().flatten() {

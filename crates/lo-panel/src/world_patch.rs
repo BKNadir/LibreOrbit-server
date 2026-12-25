@@ -98,7 +98,7 @@ fn get_path<'a>(mut d: &'a Value, route: &str) -> Option<&'a Value> {
 
 fn loot_ids(layout: &Layout) -> std::collections::HashSet<String> {
     // The same set the editor's reward tables check against (`worlds.loot_ids`).
-    let mut out: std::collections::HashSet<String> = crate::shop_api::catalog(layout)
+    let mut out: std::collections::HashSet<String> = lo_game::shop_catalog::catalog(layout)
         .as_object()
         .map(|m| {
             m.values()

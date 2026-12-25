@@ -67,7 +67,7 @@ const SECONDARY: [&str; 12] = [
 ];
 
 /// The effect keys of an attribute (`ATTR_KEYS`).
-fn attr_keys(attr: &str) -> &'static [&'static str] {
+pub fn attr_keys(attr: &str) -> &'static [&'static str] {
     match attr {
         "damage" => &["laser", "rocket"],
         "dmg_laser" => &["laser"],
@@ -143,7 +143,7 @@ impl ShipModules {
     }
 
     /// `M.get(loot or '', {})`.
-    fn info(&self, loot: &str) -> Option<&Value> {
+    pub fn info(&self, loot: &str) -> Option<&Value> {
         self.modules["modules"].get(loot)
     }
 

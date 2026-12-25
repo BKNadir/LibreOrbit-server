@@ -94,6 +94,7 @@ pub mod settings_requests;
 pub mod ship_ability;
 pub mod ship_module;
 pub mod shop;
+pub mod shop_catalog;
 pub mod shot;
 pub mod skill_tree;
 pub mod skylab;

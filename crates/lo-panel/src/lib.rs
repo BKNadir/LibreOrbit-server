@@ -29,7 +29,6 @@ mod ports_api;
 pub mod saves_api;
 mod seasons_api;
 mod settings_api;
-mod shop_api;
 mod stations_api;
 mod status_api;
 mod supporters_api;

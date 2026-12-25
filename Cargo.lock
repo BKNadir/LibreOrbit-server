@@ -583,6 +583,9 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "lo-core",
+ "lo-data",
+ "lo-game",
+ "lo-save",
  "serde_json",
  "unicode-normalization",
 ]

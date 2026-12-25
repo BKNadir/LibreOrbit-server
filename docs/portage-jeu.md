@@ -1694,3 +1694,11 @@ Premier morceau de `lo-bots` : effectif d'un pack (nom, compagnie, archétype, t
 autres pilotes, fuseau horaire et heures de jeu. Rien n'est encore branché au serveur : les bots n'apparaissent pas en jeu.
 
 Vérification : `crates/lo-bots/tests/personality.rs`, mêmes graines qu'OpenOrbit (effectifs, noms décorés, humeurs, mémoires, choix).
+
+## Bots : catalogue (`bot/catalog.py`)
+
+`lo-bots::catalog` et `lo-bots::gear` : prix de la boutique, force d'un équipement (compétences, améliorations, modules, noyaux quantiques,
+armes à particules, P.E.T.), rendement et danger d'une carte, trajets, minerais. Le catalogue standard de la boutique, qui était dans le
+panneau, est maintenant dans `lo-game::shop_catalog` pour servir aux deux.
+
+Vérification : `crates/lo-bots/tests/catalog.rs` (400 équipements tirés, tous les prix, 500 évaluations de cartes, 500 trajets).

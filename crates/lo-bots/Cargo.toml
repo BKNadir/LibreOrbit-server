@@ -10,6 +10,9 @@ rust-version.workspace = true
 
 [dependencies]
 crc32fast.workspace = true
+lo-data.workspace = true
+lo-game.workspace = true
+lo-save.workspace = true
 lo-core.workspace = true
 serde_json.workspace = true
 unicode-normalization = "0.1.26"

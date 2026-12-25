@@ -1,5 +1,7 @@
 //! Bots and pilot: server-side players (`bot/`, `pilot/`).
 
+pub mod catalog;
+pub mod gear;
 pub mod languages;
 pub mod name_style;
 pub mod personality;
