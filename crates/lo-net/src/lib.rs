@@ -3,6 +3,7 @@
 //!
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
+mod abilities;
 mod fire;
 mod gear;
 mod hits;
@@ -1142,6 +1143,7 @@ struct Session {
     jump_cpu: jumps::JumpCpu,
     hero_effects: mines::HeroEffects,
     tech: tech::Tech,
+    abilities: abilities::Abilities,
     /// The last state sent of the items whose counter depends on mines and Xenomit.
     gear_shown: std::collections::HashMap<String, Value>,
     /// The clicked box the ship is flying to, and until when (`collect_wish`).
@@ -1299,6 +1301,8 @@ enum FromMap {
     /// An infection mine: how long, which mine.
     Infected(f64, String),
     Uncloak,
+    /// Last Stand (or Volt Back-up) worked.
+    Saved(bool),
     Killed(pvp::Victim),
 }
 
@@ -1368,6 +1372,7 @@ impl Session {
             jump_cpu: Default::default(),
             hero_effects: Default::default(),
             tech: Default::default(),
+            abilities: Default::default(),
             gear_shown: Default::default(),
             wish: None,
             hull: Default::default(),
@@ -1877,8 +1882,8 @@ impl Session {
     }
 
     pub(crate) fn ship_stats(&mut self, p: &mut Profile, now: f64) -> Vec<Msg> {
-        let game = &self.game;
-        stats::apply_stats(
+        let game = self.game.clone();
+        let mut msgs = stats::apply_stats(
             &game.items,
             &game.ship_modules,
             &game.skill_tree,
@@ -1887,7 +1892,19 @@ impl Session {
             &mut self.rng,
             now,
             Some(&game.cal),
-        )
+        );
+        let ctx = templates::Ctx {
+            items: &game.items,
+            maps: &game.links,
+            markers: &game.markers,
+            cal: &game.cal,
+            settings: &game.settings,
+            now,
+            hook: &|_| None,
+            daily: None,
+        };
+        msgs.extend(templates::menu_changes(&ctx, p, &mut self.menu));
+        msgs
     }
 
     /// The drones that went up a level: their bonus, their look and their inventory entry.
@@ -1914,6 +1931,8 @@ impl Session {
             return;
         };
         let mut events = Vec::new();
+        // Momentum and Stockpile: one charge per kill
+        lo_game::ship_ability::charge(&self.game.items, &mut self.game.lock(), "kills", 1.0);
         let game = self.game.clone();
         let now = lo_core::pytime::now();
         let pos = self.map_pos().await;
@@ -2077,6 +2096,7 @@ impl Session {
                     self.wish_tick(now).await;
                     self.gear_tick(now);
                     self.jump_cpu_tick(now).await;
+                    self.ability_tick(now).await;
                     self.tech_tick(now).await;
                     let sums = self
                         .hits
@@ -2102,7 +2122,12 @@ impl Session {
                         FromMap::Pvp => self.last_pvp = lo_core::pytime::now(),
                         FromMap::Effects(e) => self.effects_changed(e),
                         FromMap::Infected(sec, source) => self.infected(sec, &source),
-                        FromMap::Uncloak => self.uncloak("msg_uncloaked", lo_core::pytime::now()),
+                        FromMap::Uncloak => {
+                            let now = lo_core::pytime::now();
+                            self.ability_reveal(now);
+                            self.uncloak("msg_uncloaked", now);
+                        }
+                        FromMap::Saved(last_stand) => self.saved(last_stand).await,
                         FromMap::Killed(v) => self.player_kill(v).await,
                         FromMap::PetItem(hash) => {
                             self.pickup(&hash, true).await;
@@ -7186,6 +7211,7 @@ impl Session {
                         (ax.as_f64().unwrap_or(0.0), ay.as_f64().unwrap_or(0.0), true)
                     }
                 };
+                self.ability_reveal(lo_core::pytime::now());
                 self.write(self.game.encode_msgs(vec![(
                     "JumpInitiatedCommand".to_string(),
                     json!({"mapId": target, "gateId": gate_id}),
@@ -7284,6 +7310,7 @@ impl Session {
                     .flatten()
                 {
                     Some(n) => {
+                        self.ability_retarget(tid).await;
                         let stype = match &n.model {
                             Value::String(s) => s
                                 .parse::<i64>()
@@ -9757,6 +9784,9 @@ impl Session {
                         lo_world::SessionMsg::Infected { sec, source } => {
                             let _ = events2.send(FromMap::Infected(sec, source));
                         }
+                        lo_world::SessionMsg::Saved { last_stand } => {
+                            let _ = events2.send(FromMap::Saved(last_stand));
+                        }
                         lo_world::SessionMsg::Uncloak => {
                             let _ = events2.send(FromMap::Uncloak);
                         }
@@ -10033,6 +10063,7 @@ impl Session {
             self.carry_infection();
             self.jump_cpu = jumps::JumpCpu::new(now);
             self.tech = tech::Tech::new(game, map_id, now);
+            self.abilities = abilities::Abilities::new(game, now);
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
@@ -10041,16 +10072,7 @@ impl Session {
         let stats_msgs = {
             let game2 = game.clone();
             let mut p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());
-            stats::apply_stats(
-                &game.items,
-                &game.ship_modules,
-                &game.skill_tree,
-                &game.settings,
-                &mut p,
-                &mut self.rng,
-                now,
-                Some(&game.cal),
-            )
+            self.ship_stats(&mut p, now)
         };
         let stats = game.encode_msgs(stats_msgs);
         if defer_stats {

@@ -67,6 +67,10 @@ pub enum SessionMsg {
         sec: f64,
         source: String,
     },
+    /// An ability kept the ship from its end: Last Stand, or Volt Back-up.
+    Saved {
+        last_stand: bool,
+    },
     /// An EMP mine ends the cloaking.
     Uncloak,
     /// Another pilot shot at this one, hit or not (`last_pvp`).
@@ -189,6 +193,17 @@ pub struct Defense {
     pub base_hp: i64,
     /// Anti-Mine Transmitter.
     pub mine_proof: bool,
+    /// Revenge: this share of the damage goes back to the alien; Assimilate: this share turns into hull.
+    pub mirror: f64,
+    pub absorb_hp: f64,
+    /// Prismatic Reflecting: what Spectrum keeps off goes back to the alien.
+    pub reflect: bool,
+    /// The panel's multiplier for the damage that goes back.
+    pub player_damage: f64,
+    /// Volt Back-up: a lethal hit leaves 1 HP and this many seconds without damage.
+    pub undying: f64,
+    /// Last Stand is set.
+    pub last_stand: bool,
 }
 
 impl Default for Defense {
@@ -211,6 +226,12 @@ impl Default for Defense {
             hp_floor: 0,
             base_hp: 0,
             mine_proof: false,
+            mirror: 0.0,
+            absorb_hp: 0.0,
+            reflect: false,
+            player_damage: 1.0,
+            undying: 0.0,
+            last_stand: false,
         }
     }
 }
@@ -555,7 +576,47 @@ pub enum MapCmd {
         size: (f64, f64),
         reply: tokio::sync::oneshot::Sender<Result<(), &'static str>>,
     },
-    /// The ship's place and every living alien's.
+    /// An effect with fields of its own on an alien: `player` is who it comes from (poison kills for him).
+    Afflict {
+        player: PlayerId,
+        alien: EntityId,
+        kind: String,
+        sec: f64,
+        value: Value,
+        source: String,
+        extra: serde_json::Map<String, Value>,
+    },
+    /// The effects of that source on an alien end.
+    Cure {
+        alien: EntityId,
+        source: String,
+    },
+    /// Shield Disarray: a share of the alien's shield is off -> how much; `ShieldBack` returns it.
+    ShieldOff {
+        alien: EntityId,
+        share: f64,
+        reply: tokio::sync::oneshot::Sender<i64>,
+    },
+    ShieldBack {
+        alien: EntityId,
+        amount: i64,
+    },
+    /// The ship is at once at another place of the map.
+    Teleport {
+        player: PlayerId,
+        to: Pos,
+    },
+    /// Draw Fire: the armed aliens within the radius go after the pilot.
+    DrawFire {
+        player: PlayerId,
+        radius: f64,
+    },
+    /// Recon: the pilot sees this many times further.
+    Vision {
+        player: PlayerId,
+        factor: f64,
+    },
+    /// The ship's place, every living alien's and the other pilots'.
     Around {
         player: PlayerId,
         reply: tokio::sync::oneshot::Sender<crate::combat::Around>,

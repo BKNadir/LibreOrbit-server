@@ -62,6 +62,8 @@ PASSES_OLD = next((a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--p
 CHROMIN_OLD = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--chromin-old=')), None)
 # `--map=N`: start the test profile on this map (its center), e.g. 16 for 4-4 and Spaceball
 MAP = next((int(a.split('=', 1)[1]) for a in sys.argv[6:] if a.startswith('--map=')), None)
+# `--ship=<loot id>`: the active ship is this one
+SHIP = next((a.split('=', 1)[1] for a in sys.argv[6:] if a.startswith('--ship=')), None)
 # `--at=x,y`: where the ship is on the `--map` (the middle by default)
 AT = next((tuple(int(n) for n in a.split('=', 1)[1].split(',')) for a in sys.argv[6:] if a.startswith('--at=')), None)
 # `--event=<spec>`: pass `--event <spec>` to both servers (`none`: no event runs, a deterministic login; the calendar
@@ -242,6 +244,9 @@ def main():
         profile.setdefault('other_items', {})[loot] = n
     if HULL is not None:
         profile['ship']['hitPoints'] = profile['ship']['shield'] = HULL
+    if SHIP is not None:
+        profile['ships'][str(profile['active_ship'])]['lootId'] = SHIP
+        profile['ship']['lootId'] = SHIP
     for slot, loot in FIT:
         next_id = profile['next_id']
         profile['items'][str(next_id)] = loot
@@ -333,10 +338,14 @@ def main():
         size = npc['maps'].get(str(MAP), {}).get('size') or npc['map_size']
         x, y = AT or (size[0] // 2, size[1] // 2)
         profile['position'] = {'mapId': MAP, 'x': x, 'y': y}
-    if FIT or AMMO or HULL is not None or MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
+    if SHIP is not None or FIT or AMMO or HULL is not None or MAP is not None or ORES is not None or MONEY is not None or LOOT or BANK is not None or ITEMS or ARMORY is not None or ENERGY is not None or GATE_BUILT is not None or AJP or GATE_DONE or SKYLAB_LAST is not None or PASSES_OLD or CHROMIN_OLD is not None:
         with open(profile_path, 'w', encoding='utf8') as fh:
             json.dump(profile, fh)
     (py, pyl), (rs, rsl) = both(base)
+    if os.environ.get('LO_DIFF_KEEP'):      # what each side answered, to read by hand
+        for name, msgs, log in (('python', py, pyl), ('rust', rs, rsl)):
+            with open('%s.%s.txt' % (os.environ['LO_DIFF_KEEP'], name), 'w', encoding='utf8') as fh:
+                fh.write('\n'.join([str(x) for x in log] + [json.dumps(m) for m in msgs]))
     # Tips depend on the events running at the moment of the run (the event calendar), like the clock counters.
     tips = {'NormalTipsCommand', 'AgatusEventInfoCommand'}
     py = [m for m in py if m.get('name') not in tips]

@@ -43,6 +43,16 @@ pub struct Near {
     pub at: crate::Pos,
     pub data: serde_json::Value,
     pub friendly: bool,
+    /// The alien type's key (`npc.json`).
+    pub tip: String,
+}
+
+/// Another pilot's ship.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NearShip {
+    pub id: EntityId,
+    pub player: PlayerId,
+    pub at: crate::Pos,
 }
 
 /// What an area effect chooses from.
@@ -50,6 +60,7 @@ pub struct Near {
 pub struct Around {
     pub ship: crate::Pos,
     pub aliens: Vec<Near>,
+    pub ships: Vec<NearShip>,
 }
 
 impl Around {
@@ -158,6 +169,21 @@ impl MapState {
         if refused {
             blow.damage = 0;
             blow.shield = 0;
+        }
+        // Target Marker, an infection: the pilots' hits do more
+        let marked = self.aliens.get(&target).map(|a| {
+            (
+                1.0 + a.effects.damage_bonus(now),
+                a.effects.shield_damage(now),
+            )
+        });
+        if let Some((more, melt)) = marked.filter(|_| !blow.hull_only) {
+            blow.damage = (blow.damage as f64 * more) as i64;
+            blow.shield = (blow.shield as f64 * more) as i64;
+            if let Some((sh, hull)) = blow.split.as_mut() {
+                *sh = (*sh as f64 * more * melt) as i64;
+                *hull = (*hull as f64 * more) as i64;
+            }
         }
         let drained = self.drain_shield(player, target, &blow, now);
         let hp = |m: &MapState| m.aliens.get(&target).map(|a| a.hp + a.shield);
@@ -281,11 +307,102 @@ impl MapState {
             at: a.pos(now),
             data: a.kind.data.clone(),
             friendly: a.kind.friendly,
+            tip: a.kind.tip.clone(),
+        });
+        let others = self.ships.values();
+        let others = others.filter(|s| s.alive && s.player != player);
+        let ships = others.map(|s| NearShip {
+            id: s.id,
+            player: s.player,
+            at: s.pos(now),
         });
         Around {
             ship,
             aliens: aliens.collect(),
+            ships: ships.collect(),
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn afflict(
+        &mut self,
+        player: PlayerId,
+        alien: EntityId,
+        kind: &str,
+        sec: f64,
+        value: serde_json::Value,
+        source: &str,
+        extra: serde_json::Map<String, serde_json::Value>,
+        now: f64,
+    ) {
+        if let Some(a) = self.aliens.get_mut(&alien) {
+            a.effects.add(kind, sec, value, Some(source), now, extra);
+            if kind == "poison" {
+                a.poisoner = Some(player);
+            }
+        }
+    }
+
+    pub fn cure(&mut self, alien: EntityId, source: &str) {
+        if let Some(a) = self.aliens.get_mut(&alien) {
+            a.effects.remove(None, Some(source));
+        }
+    }
+
+    pub fn shield_off(&mut self, alien: EntityId, share: f64) -> i64 {
+        let Some(a) = self.aliens.get_mut(&alien) else {
+            return 0;
+        };
+        let taken = (a.shield as f64 * share) as i64;
+        a.shield -= taken;
+        self.announce_selection(alien);
+        taken
+    }
+
+    pub fn shield_back(&mut self, alien: EntityId, amount: i64) {
+        if let Some(a) = self.aliens.get_mut(&alien) {
+            a.shield = (a.shield + amount).min(a.kind.shield.max(a.shield));
+            self.announce_selection(alien);
+        }
+    }
+
+    pub fn teleport(&mut self, player: PlayerId, to: crate::Pos) {
+        if let Some(id) = self.ship_id_of(player)
+            && let Some(s) = self.ships.get_mut(&id)
+        {
+            s.mover = crate::mover::Mover::new(to.x, to.y);
+        }
+    }
+
+    pub fn draw_fire(&mut self, player: PlayerId, radius: f64, now: f64) {
+        let Some(at) = self.pos_of(player, now) else {
+            return;
+        };
+        for a in self.aliens.values_mut() {
+            if a.hp > 0 && a.kind.damage > 0 && a.pos(now).distance(at) <= radius {
+                a.engaged = Some(player);
+                a.next_think = now;
+            }
+        }
+    }
+
+    pub fn set_vision(&mut self, player: PlayerId, factor: f64) {
+        if let Some(id) = self.ship_id_of(player)
+            && let Some(s) = self.ships.get_mut(&id)
+        {
+            s.vision = factor;
+        }
+    }
+
+    /// Damage that goes back to an alien: Revenge, Prismatic Reflecting.
+    pub(crate) fn answer(&mut self, player: PlayerId, alien: EntityId, damage: f64, now: f64) {
+        let k = self.ship(player).map_or(1.0, |s| s.defense.player_damage);
+        let blow = Blow {
+            damage: (damage.trunc() * k) as i64,
+            attack_type: 1,
+            ..Default::default()
+        };
+        self.strike(player, alien, &blow, now);
     }
 
     pub fn let_go(&mut self, player: PlayerId) {
@@ -432,6 +549,20 @@ impl MapState {
             shield.min(target_shield)
         } else {
             (((damage as f64) * absorb).round() as i64).min(target_shield)
+        };
+        // Weaken Shields: the shield melts faster, what passes to the hull stays the same
+        let melt = self.aliens[&target].effects.shield_damage(now);
+        let (damage, to_shield) = if melt > 1.0 && to_shield > 0 && blow.split.is_none() {
+            let want = (to_shield as f64 * melt).round() as i64;
+            let loss = want.min(target_shield);
+            let taken = if loss >= want {
+                to_shield
+            } else {
+                (loss as f64 / melt).round() as i64
+            };
+            (damage - taken + loss, loss)
+        } else {
+            (damage, to_shield)
         };
         let shield_left = target_shield - to_shield;
         let hp_left = target_hp - (damage - to_shield);

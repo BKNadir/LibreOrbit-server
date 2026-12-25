@@ -16,6 +16,8 @@ pub struct ShipEntity {
     pub player: PlayerId,
     pub name: String,
     pub faction: i32,
+    /// Recon: this many times the usual sight.
+    pub vision: f64,
     pub speed: f64,
     pub hp: i64,
     pub shield: i64,
@@ -458,6 +460,7 @@ impl MapState {
                 effects: lo_core::status_effects::Effects::new(),
                 effects_told: Default::default(),
                 resume: None,
+                vision: 1.0,
                 protection_on: false,
                 out,
             },
@@ -822,7 +825,7 @@ impl MapState {
         };
         let seen = self.alien_visible.contains(&(player, id));
         let pos = alien.pos(now);
-        if !seen && pos.distance(ship.pos(now)) > self.sight {
+        if !seen && pos.distance(ship.pos(now)) > self.sight * ship.vision {
             return;
         }
         let mut data = alien.kind.create.clone();
@@ -923,12 +926,26 @@ impl MapState {
         let d = &ship.defense;
         let alien = cause == 1;
         let k = if alien { d.npc_damage } else { 1.0 };
+        let raw = amount.max(0) as f64 * k;
         let amount = if ship.effects.invulnerable(now) {
             0
         } else {
             (amount.max(0) as f64 * (1.0 + d.damage_taken).max(0.0) * k) as i64
         };
+        let unhurt = amount > 0;
+        let back = raw * d.mirror;
+        // Assimilate turns a share of an alien's damage into hull
+        let fed = if amount > 0 && killer.is_some() && cause == 1 {
+            amount as f64 * d.absorb_hp
+        } else {
+            0.0
+        };
+        let amount = (amount as f64 * (1.0 - if fed > 0.0 { d.absorb_hp } else { 0.0 })) as i64;
+        ship.hp = (ship.hp + fed as i64).min(ship.max_hp.max(ship.hp));
         self.last_damage = amount;
+        let answered = (back > 0.0 && unhurt && cause == 1)
+            .then(|| killer.as_ref().map(|k| k.0))
+            .flatten();
         let mut left = amount;
         // the shield takes its share only; the nano hull melts before the hull
         let absorb = (d.absorb - self.pierce).max(0.0);
@@ -963,7 +980,32 @@ impl MapState {
         }
         let floor = if alien { ship.defense.hp_floor } else { 0 };
         ship.hp = (ship.hp - left).max(floor.min(ship.hp)).max(0);
+        if ship.hp <= 0 && ship.defense.undying > 0.0 {
+            // Volt Back-up
+            ship.hp = 1;
+            let sec = std::mem::take(&mut ship.defense.undying);
+            let source = Some("ability_tempest_volt-backup");
+            ship.effects.add(
+                "immune_until",
+                sec,
+                json!(1.0),
+                source,
+                now,
+                Default::default(),
+            );
+            let _ = ship.out.send(SessionMsg::Saved { last_stand: false });
+        }
+        if ship.hp <= 0 && std::mem::take(&mut ship.defense.last_stand) {
+            ship.hp = ship.max_hp;
+            let _ = ship.out.send(SessionMsg::Saved { last_stand: true });
+        }
         let (hp, shield) = (ship.hp, ship.shield);
+        if let Some(alien) = answered {
+            self.answer(player, alien, back, now);
+        }
+        let Some(ship) = self.ships.get_mut(&id) else {
+            return (false, hp, shield);
+        };
         if hp > 0 {
             let _ = ship.out.send(SessionMsg::Damaged { hp, shield });
             return (false, hp, shield);
@@ -2197,9 +2239,7 @@ impl MapState {
             let (apos, damage, range, period) = (
                 alien.pos(now),
                 ((alien.kind.damage.max(0) as f64)
-                    * (1.0
-                        + alien.effects.damage_bonus(now)
-                        + alien.ab.get("damage_bonus").copied().unwrap_or(0.0)))
+                    * (1.0 + alien.ab.get("damage_bonus").copied().unwrap_or(0.0)))
                 .round() as i64,
                 self.fire_range(alien),
                 alien.kind.period.max(0.1),
@@ -2221,12 +2261,19 @@ impl MapState {
             let double = data.get("double_chance").and_then(Value::as_f64);
             let blind = alien.effects.accuracy_loss(now);
             let first = alien.next_shot == 0.0;
+            // Disruptor's DDoL: a shot every few seconds
+            let gap = alien.effects.get("shot_disrupted", now);
+            let gap = gap.first().map(|e| e["interval"].clone());
+            let slowed = gap.map(|g| {
+                let (lo, hi) = (g[0].as_f64().unwrap_or(3.0), g[1].as_f64().unwrap_or(5.0));
+                self.rng.uniform(lo, hi)
+            });
             let Some(d) = self.ships.get(ship_id).map(|s| s.defense.clone()) else {
                 continue;
             };
             let full = self.ships.get(ship_id).is_some_and(|s| s.shield > 0);
             if let Some(a) = self.aliens.get_mut(&id) {
-                a.next_shot = now + period;
+                a.next_shot = now + slowed.unwrap_or(period);
                 a.firing = Some(*player);
             }
             // `npc_shoot`: the laser, then either the damage counted for the next second or the miss
@@ -2264,6 +2311,9 @@ impl MapState {
                     a.pending_hit = Some((at, *player, sum + dealt));
                 }
                 self.send_packets(*player, packets);
+                if d.reflect && raw - dealt as f64 >= 1.0 {
+                    self.answer(*player, id, raw - dealt as f64, now);
+                }
                 // `alien.after_shot`: the hit reverses the controls and/or slows the ship.
                 self.after_shot(id, *player, now);
             } else {
@@ -3216,10 +3266,14 @@ impl MapState {
             self.announce_selection(id);
         }
         // Poison and expired effects (`world.step`: `n.effect.poison_due` / `expired`).
+        let mut venom = Vec::new();
         let mut poisoned: Vec<(EntityId, AlienKind, Pos, HashSet<EntityId>)> = Vec::new();
         for (id, a) in self.aliens.iter_mut() {
             for dmg in a.effects.poison_due(now) {
-                a.hp = (a.hp - dmg as i64).max(0);
+                match a.poisoner {
+                    Some(p) => venom.push((*id, p, dmg as i64)),
+                    None => a.hp = (a.hp - dmg as i64).max(0),
+                }
             }
             a.effects.expired(now);
             if a.hp <= 0 {
@@ -3231,6 +3285,15 @@ impl MapState {
             self.alien_scatter_summons(&children, &kind.abilities, now);
             self.forget_alien(id, PlayerId(u64::MAX));
             self.schedule_respawn(id, &kind, pos, now);
+        }
+        for (id, player, damage) in venom {
+            let blow = crate::Blow {
+                damage,
+                attack_type: 1,
+                hull_only: true,
+                ..Default::default()
+            };
+            self.strike(player, id, &blow, now);
         }
         self.abilities_step(now);
         self.refresh_aliens(now, &moved);
@@ -3346,7 +3409,7 @@ impl MapState {
             };
             for (id, alien) in &self.aliens {
                 let pos = alien.pos(now);
-                if pos.distance(*ship_pos) > self.sight {
+                if pos.distance(*ship_pos) > self.sight * ship.vision {
                     continue;
                 }
                 let seen = self.alien_visible.contains(&(*player, *id));
@@ -3530,15 +3593,15 @@ impl MapState {
     pub fn refresh_visibility(&mut self, now: f64) {
         // a dead or cloaked ship is not shown to the others
         let hidden = |s: &ShipEntity| !s.alive || self.looks.get(&s.player).is_some_and(|l| l.1);
-        let ships: Vec<(EntityId, Pos, bool)> = self
+        let ships: Vec<(EntityId, Pos, bool, f64)> = self
             .ships
             .values()
-            .map(|s| (s.id, s.pos(now), hidden(s)))
+            .map(|s| (s.id, s.pos(now), hidden(s), s.vision))
             .collect();
         let mut current = HashSet::new();
-        for (a, pa, _) in &ships {
-            for (b, pb, hidden) in &ships {
-                if a != b && !hidden && pa.distance(*pb) <= self.sight {
+        for (a, pa, _, far) in &ships {
+            for (b, pb, hidden, _) in &ships {
+                if a != b && !hidden && pa.distance(*pb) <= self.sight * far {
                     current.insert((*a, *b));
                 }
             }

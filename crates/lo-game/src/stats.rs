@@ -326,6 +326,10 @@ pub fn mods(
     for (k, v) in skills.mods(p) {
         add(&mut out, &k, v);
     }
+    let fitted = ship_mods(items, modules, p, rng);
+    for (k, v) in crate::ship_ability::mods(items, p, now, |_| fitted.clone()) {
+        add(&mut out, &k, v);
+    }
     for (k, cap) in [
         ("evasion", 0.75),
         ("cooldown", 0.75),

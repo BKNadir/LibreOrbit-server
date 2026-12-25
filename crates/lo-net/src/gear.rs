@@ -105,6 +105,11 @@ fn launcher(c: &shot::Ctx, p: &Profile, map_id: i64) -> (i64, f64, f64) {
     )
 }
 
+/// Rapid Fire fills the launcher at once.
+fn rapid(items: &lo_game::items::ItemData, p: &Profile, now: f64) -> bool {
+    lo_game::ship_ability::effect(items, p, "rocket_cooldown_ms", now).is_some()
+}
+
 fn refill_sec(c: &shot::Ctx) -> f64 {
     let own = c.mods.get("launcher_cooldown").map_or(0.0, num);
     num(&c.items.s()["launcher"]["refill_sec"])
@@ -156,6 +161,8 @@ impl Session {
         let is = |k: &str| s[k]["menu"].as_str() == Some(item);
         if item.starts_with("tech_") {
             self.tech_activate(item).await;
+        } else if item.starts_with("ability_") {
+            self.ability_activate(item).await;
         } else if s["on_off"].get(item).is_some() {
             self.toggle(item, now);
         } else if is("launcher") {
@@ -401,6 +408,8 @@ impl Session {
                 msgs
             }
         };
+        // an Ultimate Cloaking still running ends, the CPU takes over
+        self.ability_reveal(now);
         self.reply(msgs);
     }
 
@@ -466,7 +475,9 @@ impl Session {
             let cap = items::capacity(&self.game.items, &p) as i64;
             let sel = selected(&p, "launcher");
             let (ammo, n) = loaded(&p);
-            let full = n >= cap || now < self.gear.next_load || shot::ammo(&p, &sel) <= 0;
+            let rapid = rapid(&self.game.items, &p, now);
+            let full =
+                n >= cap || (!rapid && now < self.gear.next_load) || shot::ammo(&p, &sel) <= 0;
             let dead = num(&p.d["ship"]["hitPoints"]) <= 0.0;
             if cap == 0 || dead || ((n == 0 || ammo == sel) && (sel.is_empty() || full)) {
                 return Vec::new();
@@ -485,13 +496,19 @@ impl Session {
                 n = 0;
                 store(p, &sel, 0);
             }
-            if sel.is_empty() || n >= cap || now < s.gear.next_load {
+            let rapid = rapid(c.items, p, now);
+            if sel.is_empty() || n >= cap || (!rapid && now < s.gear.next_load) {
                 return msgs;
             }
-            if !shot::use_ammo(p, c.settings, &sel, 1) {
+            let add = if rapid {
+                (cap - n).min(shot::ammo(p, &sel))
+            } else {
+                1
+            };
+            if add <= 0 || !shot::use_ammo(p, c.settings, &sel, add) {
                 return msgs;
             }
-            n += 1;
+            n += add;
             store(p, &sel, n);
             s.gear.next_load = now + refill_sec(c);
             msgs.extend(s.ammo_msgs(p, &sel, now));

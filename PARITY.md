@@ -565,7 +565,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `sector_control.py` | 854 | à porter |
 | [x] | `settings.py` | 627 | lo-core::settings (`tools/settings_diff`) |
 | [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres, groupe et relations de clan à porter |
-| [~] | `ship_ability.py` | 781 | partie profil |
+| [~] | `ship_ability.py` | 781 | lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; restent les soins et Shield Link du groupe et le mode passif du P.E.T. du Tartarus |
 | [x] | `ship_module.py` | 344 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
 | [~] | `ship_warp.py` | 126 | refus sans vaisseau favori et fenêtre du warp ; warp réel (paiement, décompte, changement de vaisseau) à faire |
 | [~] | `shop.py` | 2733 | connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire |

@@ -424,6 +424,19 @@ impl Session {
         } else {
             0.0
         };
+        let mine_proof = lo_game::technology::is_active(p, "tech_anti-mine-transmitter", now);
+        // the abilities that change what a hit does
+        let ability = |k: &str| {
+            let v = ship_ability::effect(&game.items, p, k, now);
+            v.map_or(0.0, |v| v.as_f64().unwrap_or(f64::from(truthy(&v))))
+        };
+        let last_stand = ship_ability::ship_items(&game.items, p).iter().any(|i| {
+            let s = &p.d["ship_abilities"][i];
+            let e = ship_ability::effect_def(&game.items, p, i);
+            e.get("last_stand").is_some_and(truthy)
+                && truthy(&s["built"])
+                && now >= s["ready"].as_f64().unwrap_or(0.0)
+        });
         let g = &p.d["ship"];
         let f = |k: &str| num(g.get(k)) as i64;
         lo_world::Defense {
@@ -450,7 +463,13 @@ impl Session {
                 .as_f64()
                 .unwrap_or_else(|| num(p.d["ship"].get("hitMax")))
                 + flat) as i64,
-            mine_proof: lo_game::technology::is_active(p, "tech_anti-mine-transmitter", now),
+            mine_proof,
+            mirror: ability("mirror"),
+            absorb_hp: ability("absorb_hp"),
+            reflect: ability("reflect_laser") != 0.0,
+            player_damage: game.settings.multiplier("player_damage", Some("pve")),
+            undying: ability("undying"),
+            last_stand,
         }
     }
 }

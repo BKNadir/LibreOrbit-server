@@ -136,6 +136,8 @@ pub struct AlienEntity {
     pub ab: std::collections::HashMap<String, f64>,
     /// The helpers it summoned (`n.children`).
     pub children: std::collections::HashSet<EntityId>,
+    /// The pilot whose poison works in it.
+    pub poisoner: Option<lo_core::PlayerId>,
     /// Summons waiting for their moment: `(due, tip)`.
     pub pending: Vec<(f64, String)>,
     /// When the next summon wave may come.
@@ -201,6 +203,7 @@ impl AlienEntity {
             goal: None,
             ab: std::collections::HashMap::new(),
             children: std::collections::HashSet::new(),
+            poisoner: None,
             pending: Vec::new(),
             next_summon: 0.0,
             kamikaze_at: None,

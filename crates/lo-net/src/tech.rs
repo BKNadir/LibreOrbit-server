@@ -101,7 +101,7 @@ impl Session {
         )]
     }
 
-    async fn around(&self) -> lo_world::Around {
+    pub(crate) async fn around(&self) -> lo_world::Around {
         let Some(player) = self.map.as_ref().map(|l| l.player) else {
             return Default::default();
         };
@@ -111,7 +111,13 @@ impl Session {
     }
 
     /// `hit_npc` by a technology on each of them.
-    async fn tech_hits(&mut self, hits: &[&lo_world::Near], damage: i64, kind: i32, now: f64) {
+    pub(crate) async fn tech_hits(
+        &mut self,
+        hits: &[&lo_world::Near],
+        damage: i64,
+        kind: i32,
+        now: f64,
+    ) {
         let shield_only = kind == ATTACK_ECI;
         let (damage, pierce) = self.with_ctx(now, |_, c, _| {
             let k = c.settings.multiplier("player_damage", Some("pve"));

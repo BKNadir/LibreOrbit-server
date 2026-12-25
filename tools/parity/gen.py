@@ -403,7 +403,7 @@ PARTIAL_MODULES = {
     'world_boss.py': "classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire",
     'mimesis.py': "portail Escort X-1/X-8 ; créneaux et run à faire",
     'booster.py': 'partie profil',
-    'ship_ability.py': 'partie profil',
+    'ship_ability.py': "lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; restent les soins et Shield Link du groupe et le mode passif du P.E.T. du Tartarus",
     'combat_items.py': "partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; lo-net::mines + lo-world::mines : mines, appât, infection et Serum CPU, feux d'artifice, sprays ; lo-net::jumps : CPU de saut JP-01/02 et AJP-01, CPU d'aliens ; reste l'IEM sur le P.E.T. des autres joueurs",
     'game_data.py': 'chargement des JSON et des patches du monde par `lo_core::GameData`',
     'refraction_zone.py': "requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire",

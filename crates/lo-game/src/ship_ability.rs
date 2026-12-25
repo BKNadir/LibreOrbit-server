@@ -1,5 +1,5 @@
-//! Ship abilities (OpenOrbit's `ship_ability.py`, data `ship_abilities.json`). Ported so far: the profile side (the
-//! ship's ability row, durations, timers, the shortcut bar state); the effects in the world come with the map simulation.
+//! Ship abilities (OpenOrbit's `ship_ability.py`, data `ship_abilities.json`). The ship's
+//! ability row, durations, timers, bonuses and the shortcut bar state; what they do in space is in `lo-net`'s `abilities`.
 
 use crate::items::ItemData;
 use crate::technology::{ACTIVE, COOLING, READY, Timer};
@@ -49,7 +49,7 @@ pub fn ship_items(items: &ItemData, p: &Profile) -> Vec<String> {
         .collect()
 }
 
-fn factor(items: &ItemData, p: &Profile, item: &str, key: &str) -> f64 {
+pub fn factor(items: &ItemData, p: &Profile, item: &str, key: &str) -> f64 {
     row(items, p)
         .get("multipliers")
         .and_then(|m| m.get(item))
@@ -60,6 +60,116 @@ fn factor(items: &ItemData, p: &Profile, item: &str, key: &str) -> f64 {
 
 fn special<'a>(items: &'a ItemData, p: &Profile, item: &str) -> Option<&'a Value> {
     row(items, p).get("special").and_then(|s| s.get(item))
+}
+
+/// The ability itself (`ABILITIES[item]`).
+pub fn row_of<'a>(items: &'a ItemData, item: &str) -> &'a Value {
+    &abilities(items)[item]
+}
+
+/// `effect_def`: the ability's effect, with the ship's own values.
+pub fn effect_def(items: &ItemData, p: &Profile, item: &str) -> Map<String, Value> {
+    let mut e = abilities(items)[item]["effect"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let own = special(items, p, item).and_then(|o| o.get("effect"));
+    e.extend(own.and_then(Value::as_object).cloned().unwrap_or_default());
+    e
+}
+
+/// `cooldown` before the pilot's bonus and the panel's multiplier.
+pub fn cooldown(items: &ItemData, p: &Profile, item: &str) -> f64 {
+    let own = special(items, p, item).and_then(|o| o.get("cooldown_sec"));
+    own.and_then(num).unwrap_or_else(|| {
+        abilities(items)[item]["cooldown_sec"]
+            .as_f64()
+            .unwrap_or(0.0)
+            * factor(items, p, item, "cooldown")
+    })
+}
+
+/// The ability's record, created when it has none yet; the caller changes it.
+pub fn state_of<'a>(p: &'a mut Profile, item: &str) -> &'a mut Map<String, Value> {
+    p.mark_dirty();
+    let row = state(p).entry(item.to_string()).or_insert(Value::Null);
+    if !row.is_object() {
+        *row = json!({});
+    }
+    row.as_object_mut().expect("ability")
+}
+
+/// `charge`: one more charge for the abilities filled by `kind` (`kills`, `chain`).
+pub fn charge(items: &ItemData, p: &mut Profile, kind: &str, n: f64) {
+    for item in ship_items(items, p) {
+        let cargo = effect_def(items, p, &item).remove("cargo");
+        let Some(cargo) = cargo.filter(|c| n > 0.0 && c["source"].as_str() == Some(kind)) else {
+            continue;
+        };
+        let max = num(&cargo["maximum"]).unwrap_or(0.0);
+        let s = state_of(p, &item);
+        let new = (s.get("cargo").and_then(num).unwrap_or(0.0) + n).min(max);
+        s.insert("cargo".into(), json!(new as i64));
+    }
+}
+
+/// `mods`: the bonuses of the running abilities. `modules`: the bonuses of the fitted modules (Self Reversal).
+pub fn mods(
+    items: &ItemData,
+    p: &mut Profile,
+    now: f64,
+    modules: impl Fn(&mut Profile) -> Map<String, Value>,
+) -> Vec<(String, f64)> {
+    let mut out = Vec::new();
+    let rows = |v: Option<&Value>| -> Vec<(String, f64)> {
+        let all = v.and_then(Value::as_object).into_iter().flatten();
+        all.map(|(k, v)| (k.clone(), num(v).unwrap_or(0.0)))
+            .collect()
+    };
+    for item in ship_items(items, p) {
+        if !is_active(items, p, &item, now) {
+            continue;
+        }
+        let e = effect_def(items, p, &item);
+        out.extend(rows(e.get("mods")));
+        if let Some(rage) = e.get("rage_hp").and_then(num) {
+            // Berserk: each percent of the hull lost gives one of laser damage
+            let g = |k: &str| num(&p.d["ship"][k]).unwrap_or(0.0);
+            let max = if g("hitMax") == 0.0 { 1.0 } else { g("hitMax") };
+            let lost = (1.0 - g("hitPoints") / max).max(0.0);
+            out.push(("laser".into(), lost * rage));
+        }
+        if let Some(c) = e.get("cargo") {
+            // as much as the charges spent on it; each of Stockpile's is worth a little more than the one before
+            let n = num(&p.d["ship_abilities"][&item]["spent"]).unwrap_or(0.0);
+            out.extend(rows(c.get("mods")).into_iter().map(|(k, v)| (k, v * n)));
+            let ramp = rows(c.get("ramp")).into_iter();
+            out.extend(ramp.map(|(k, v)| (k, v * n * (n + 1.0) / 2.0)));
+            if let Some(max) = c.get("max_speed").and_then(num) {
+                out.push(("max_speed".into(), max));
+            }
+        }
+        if let Some(r) = e.get("reverse") {
+            let fitted = rows(Some(&Value::Object(modules(p)))).into_iter();
+            let bad: Vec<(String, f64)> = fitted.filter(|(_, v)| *v < 0.0).collect();
+            if bad.is_empty() {
+                out.extend(rows(Some(r)));
+            } else {
+                out.extend(bad.into_iter().map(|(k, v)| (k, -2.0 * v)));
+            }
+        }
+    }
+    out
+}
+
+/// `timer_msg`.
+pub fn timer_msg(items: &ItemData, p: &mut Profile, item: &str, now: f64) -> (String, Value) {
+    let t = timer_fields(items, p, item, now);
+    (
+        "MenuItemTimerCommand".to_string(),
+        json!({"activatable": t.activatable, "timerState": {"_": "TimerStateModule", "timerStateValue": t.state},
+               "menuItemId": item, "maxTime": t.max_time, "time": t.time}),
+    )
 }
 
 /// The ability's duration in seconds, with the ship's own value (`duration`).

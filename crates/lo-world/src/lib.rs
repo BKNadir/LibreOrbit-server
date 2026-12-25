@@ -15,7 +15,7 @@ pub mod shared;
 pub mod state;
 
 pub use alien::{AlienEntity, AlienKind};
-pub use combat::{Aim, AimedShip, Around, AttackResult, Blow, Near, Weapon};
+pub use combat::{Aim, AimedShip, Around, AttackResult, Blow, Near, NearShip, Weapon};
 pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
@@ -318,6 +318,17 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     let _ = reply.send(state.call_alien(player, *kind, angle, limit, size, clock.now()));
                 }
                 Some(MapCmd::LetGo { player }) => state.let_go(player),
+                Some(MapCmd::Afflict { player, alien, kind, sec, value, source, extra }) => {
+                    state.afflict(player, alien, &kind, sec, value, &source, extra, clock.now());
+                }
+                Some(MapCmd::Cure { alien, source }) => state.cure(alien, &source),
+                Some(MapCmd::ShieldOff { alien, share, reply }) => {
+                    let _ = reply.send(state.shield_off(alien, share));
+                }
+                Some(MapCmd::ShieldBack { alien, amount }) => state.shield_back(alien, amount),
+                Some(MapCmd::Teleport { player, to }) => state.teleport(player, to),
+                Some(MapCmd::DrawFire { player, radius }) => state.draw_fire(player, radius, clock.now()),
+                Some(MapCmd::Vision { player, factor }) => state.set_vision(player, factor),
                 Some(MapCmd::Around { player, reply }) => {
                     let _ = reply.send(state.around(player, clock.now()));
                 }

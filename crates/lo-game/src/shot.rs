@@ -381,7 +381,10 @@ pub fn rocket_ms(c: &Ctx, p: &mut Profile, base_ms: f64) -> i64 {
         * (1.0 + c.m("rocket_cooldown"))
         * extras::rocket_factor(c.items, p)
         * c.settings.multiplier("rocket_cooldown", None);
-    (base_ms * k) as i64
+    let ms = (base_ms * k) as i64;
+    // Tartarus' Rapid Fire
+    let fast = ship_ability::effect(c.items, p, "rocket_cooldown_ms", c.now);
+    fast.and_then(|v| num(&v)).map_or(ms, |f| ms.min(f as i64))
 }
 
 /// `rocket_msg`: `0|v|attacker|target|H/M|type|trail|homing`.

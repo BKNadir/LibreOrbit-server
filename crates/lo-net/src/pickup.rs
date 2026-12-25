@@ -199,6 +199,10 @@ impl Session {
         } else {
             self.take_other(player, hash, found, by_pet, now).await;
         }
+        if !by_pet {
+            // collecting a box ends the cloaking
+            self.ability_reveal(now);
+        }
         true
     }
 

@@ -84,6 +84,7 @@ impl Session {
 
     /// `items.reveal`: attacking ends the cloak CPU's cloaking.
     pub(crate) fn reveal(&mut self, now: f64) {
+        self.ability_reveal(now);
         self.uncloak("lost_invisible_attack", now);
     }
 
