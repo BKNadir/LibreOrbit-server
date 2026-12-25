@@ -362,6 +362,21 @@ impl ModePasses {
         Some(self.give(grant, p, &loot.0, loot.1))
     }
 
+    /// `PveModes.bought`: the passes whose VIP badge was in the purchase, refreshed.
+    pub fn bought(&self, got: &[(String, i64)], p: &mut Profile, now: f64) -> Vec<Msg> {
+        [
+            ("voyagers", "VoyagersPassCommand"),
+            ("trinity", "TrinityTrialsPassCommand"),
+        ]
+        .into_iter()
+        .filter(|(name, _)| {
+            let badge = self.d[*name]["vip"].as_str();
+            got.iter().any(|(g, _)| Some(g.as_str()) == badge)
+        })
+        .map(|(name, cmd)| self.cmd(p, name, cmd, now))
+        .collect()
+    }
+
     /// `pass_claim`: the reward (or its refusal, logged) and the window.
     #[allow(clippy::too_many_arguments)]
     pub fn claim(

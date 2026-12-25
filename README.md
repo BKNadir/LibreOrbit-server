@@ -101,7 +101,7 @@ d'OpenOrbit, qui sert de référence de comportement.
 ### Ce qui reste à porter
 
 * Stations de clan (CBS).
-* Modes encore partiels ou absents : Astral, Invasion, Fiesta, Mimesis, Vortex, World Boss, Apothéose.
+* Modes encore partiels ou absents : Invasion, Fiesta, Mimesis, Vortex, World Boss, Apothéose.
 * Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
   du client distant.
 * Bots et pilote (`lo-bots`), relais

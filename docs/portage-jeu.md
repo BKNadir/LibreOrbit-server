@@ -1342,7 +1342,7 @@ BLOQUÉ : `ExpeditionBackRequest` ne renvoie rien par lui-même ; la session cha
 arrêt du monde, `JumpToServerCommand`, paquet d'entrée de la carte de la station et position enregistrée). Le
 changement de carte de `world.py` n'est pas porté, donc la requête ne peut pas être servie fidèlement.
 
-## Astral Ascension, premières réponses (`astral.py`)
+## Astral Ascension (`astral.py`)
 
 `astral.rs` répond à trois requêtes : un loadout inconnu (`RogueLiteSelectShipRequest`) donne l'écran « This ship
 cannot be selected. » ; sans run, `RogueLiteSelectRewardRequest` et `RogueLiteChangeEquipmentRequest` renvoient une
@@ -1351,8 +1351,16 @@ liste vide, que `game.py` envoie et journalise tout de même (`mod: … (0 messa
 highscore = somme des trois meilleurs runs du profil, sortie de run vide) et `RogueLiteRankEventInfoCommand` de
 `rank_cmd` (le mois en cours, le joueur seul sans bots, plages de récompenses de la table 9). Vérification :
 `tools/game_diff … rl_select:0,rl_reward,rl_change` et `version,login` — écran, réponses vides, indicateur et
-classement identiques octet pour octet. La sélection réelle, le vaisseau prêté, les rifts et les récompenses
-restent à porter.
+classement identiques octet pour octet.
+
+Le reste du mode : `astral.rs` tient le CPU et son portail, le vaisseau prêté (les vaisseau, drones et munitions du pilote
+sont mis de côté pendant la partie, rendus à la sortie, à la mort ou à la fin), les 15 failles, les portails de récompense,
+le choix d'un gain et l'équipement prêté ; `mode_run.rs` déroule les vagues et `lo-net::modes` fait les sauts.
+`mode_run::Hangar` donne aux modes le changement de vaisseau de la boutique. Celui-ci (`Shop::activate`) emmenait toujours le
+pilote à la position enregistrée du nouveau vaisseau ; comme dans OpenOrbit, seul le hangar le fait maintenant (paramètre
+`travel`), ce qui corrige aussi le départ d'un niveau d'Echoes avec un autre vaisseau. Un badge VIP acheté en boutique
+renvoie la fenêtre du passe Voyagers ou Trinity (`PveModes.bought`). Vérification : `crates/lo-game/tests/astral_run.rs`
+(cinq parties, dont deux jusqu'au dernier boss, même graine) et `tools/mode_diff/astral_compare.py` (25 étapes, 0 écart).
 
 ## Eternal Black Light, choix sans run (`EternalBlacklightChooseOptionRequest`)
 

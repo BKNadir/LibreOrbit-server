@@ -23,6 +23,13 @@ pub struct Ctx<'a> {
     pub passes: &'a ModePasses,
     /// The alien types (`npc.json`'s, with those of the modes).
     pub kinds: &'a Map<String, Value>,
+    pub hangar: &'a dyn Hangar,
+}
+
+/// `shop.activate`: the pilot changes ship where they are.
+pub trait Hangar: Sync {
+    /// -> what it logged.
+    fn activate(&self, p: &mut Profile, rng: &mut Random, sid: &str, now: f64) -> Vec<String>;
 }
 
 /// One of the run's living aliens.
@@ -104,6 +111,8 @@ pub enum Act {
     Prize(String, i64),
     /// The ship's values again (`shop.apply_stats`).
     Stats,
+    /// A window of Astral Ascension, with the profile's values when it is sent.
+    Astral(crate::astral::Window),
     /// The friendly ship: its type, its place, its hull and shield.
     Ally(String, Point, i64, i64),
     AllyMove(Point, f64),

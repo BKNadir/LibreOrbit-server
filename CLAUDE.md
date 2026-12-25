@@ -48,6 +48,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     end of a run; about 90 s); runs over several laps with one seed in `crates/lo-game/tests/ebl_run.rs` (fixture from `gen_ebl_fixture.py`);
   * Deep Space Echoes: `tools/mode_diff/echoes_compare.py`, same arguments (the hall, the roster, a boss level won, a protection lost, an
     ambush; about 90 s); the fifty levels with one seed in `crates/lo-game/tests/echoes_run.rs` (fixture from `gen_echoes_fixture.py`);
+  * Astral Ascension: `tools/mode_diff/astral_compare.py`, same arguments (the CPU, a rented ship, a rift left and taken up again, a weapon
+    chosen, the end of a run; about 110 s, with short rifts in a copy of the data); whole runs with one seed in
+    `crates/lo-game/tests/astral_run.rs` (fixture from `gen_astral_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

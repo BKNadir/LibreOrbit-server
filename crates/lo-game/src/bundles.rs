@@ -628,7 +628,7 @@ pub fn with_systems(
                 out.push(w.ebl.info_cmd(p));
                 out.push(w.ebl.rank_cmd(p, w.rankings, w.now));
             }
-            "RogueLiteInfoCommand" => out.push(w.astral.info_cmd(p)),
+            "RogueLiteInfoCommand" => out.push(w.astral.info_cmd(p, false)),
             "RogueLiteRankEventInfoCommand" => out.push(w.astral.rank_cmd(p, w.rankings, w.now)),
             // the contacts window's list from the profile (contacts.py)
             "ContactListInitializationCommand" => out.push(contacts::login_cmd(p)),

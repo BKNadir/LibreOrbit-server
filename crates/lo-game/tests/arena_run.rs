@@ -58,6 +58,7 @@ impl Data {
             links: &self.links,
             passes: &self.passes,
             kinds: &self.kinds,
+            hangar: &common::Dock,
         }
     }
 }

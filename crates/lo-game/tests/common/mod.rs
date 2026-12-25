@@ -1,5 +1,8 @@
 //! What the PvE modes' tests share.
 
+use lo_core::pyrandom::Random;
+use lo_game::mode_run::Hangar;
+use lo_save::Profile;
 use serde_json::Value;
 
 /// Equal values; 2 and 2.0 are the same.
@@ -30,5 +33,15 @@ pub fn differs(a: &Value, b: &Value, at: &str) {
             }
         }
         _ => assert!(same(a, b), "{at}:\n rust   {a}\n python {b}"),
+    }
+}
+
+/// Another ship: only its number, as the fixtures' generators do.
+pub struct Dock;
+
+impl Hangar for Dock {
+    fn activate(&self, p: &mut Profile, _: &mut Random, sid: &str, _: f64) -> Vec<String> {
+        p.d["active_ship"] = sid.into();
+        vec![format!("   ship {sid}")]
     }
 }

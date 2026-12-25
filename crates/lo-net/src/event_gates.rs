@@ -146,6 +146,8 @@ impl Session {
         let key = game.event_portals.of_cpu(item).map(str::to_string);
         let opened = if item == game.ebl.cpu() {
             self.ebl_cpu(map_id)
+        } else if item == game.astral.cpu() {
+            self.astral_cpu(map_id)
         } else {
             key.and_then(|key| self.open_with_cpu(&key, item, map_id, now))
         };

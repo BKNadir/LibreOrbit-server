@@ -121,6 +121,7 @@ fn rooms_checkpoints_and_the_single_life() {
         links: &links,
         passes: &passes,
         kinds,
+        hangar: &common::Dock,
     };
     let runs = list(&fx["runs"]);
     assert_eq!(runs.len(), 11);

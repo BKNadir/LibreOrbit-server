@@ -323,6 +323,7 @@ impl Session {
             arrive: (at("posX"), at("posY")),
             at_portal: false,
             event_gate: None,
+            astral_exit: false,
         });
     }
 

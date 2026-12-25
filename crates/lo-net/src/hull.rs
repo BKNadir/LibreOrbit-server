@@ -74,7 +74,7 @@ impl Session {
     }
 
     /// The hull or shield changed in the profile: the map follows.
-    fn tell_map(&self, hp: f64, shield: f64) {
+    pub(crate) fn tell_map(&self, hp: f64, shield: f64) {
         if (hp != 0.0 || shield != 0.0)
             && let Some(link) = &self.map
         {

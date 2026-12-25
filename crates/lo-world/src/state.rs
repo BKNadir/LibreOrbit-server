@@ -355,7 +355,7 @@ impl MapState {
             && let Some(ship) = self.ships.get_mut(&id)
             && ship.alive
         {
-            ship.hp = (ship.hp + hp.max(0)).min(ship.max_hp.max(ship.hp));
+            ship.hp = (ship.hp + hp).clamp(1, ship.max_hp.max(ship.hp).max(1));
             let top = ship.max_shield.max(ship.shield);
             ship.shield = (ship.shield + shield).clamp(0, top);
         }

@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **55 complets**, 39 partiels,
-  27 à faire.
+- Modules Python : **57 complets**, 39 partiels,
+  25 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -304,9 +304,9 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `ExpeditionResetRequest` — `tools/game_diff` exp_reset (état remis à zéro, journal `Echoes reset` et information identiques)
 - [x] `ExpeditionSelectShipRequest` — `tools/game_diff` exp_select (sélection vide : `ExpeditionSelectShipCommand` en échec + `ExpeditionShowUiCommand` type 6, identiques) ; roster valide : `tools/mode_diff/echoes_compare.py`
 - [x] `ExpeditionShipListRequest` — `tools/game_diff` exp_ships (`ExpeditionShipListCommand` identique octet pour octet : coque, bouclier, nano, slots, vaisseau détruit), identique)
-- [x] `RogueLiteChangeEquipmentRequest` — `tools/game_diff` rl_change (sans run : réponse vide journalisée, identique)
-- [x] `RogueLiteSelectRewardRequest` — `tools/game_diff` rl_reward (sans run : réponse vide journalisée, identique)
-- [x] `RogueLiteSelectShipRequest` — `tools/game_diff` rl_select:0 (loadout inconnu : écran « This ship cannot be selected. », identique) ; sélection réelle et run à porter
+- [x] `RogueLiteChangeEquipmentRequest` — `tools/game_diff` rl_change (sans run : réponse vide journalisée, identique) ; changements réels : `tools/mode_diff/astral_compare.py` et `tests/astral_run.rs`
+- [x] `RogueLiteSelectRewardRequest` — `tools/game_diff` rl_reward (sans run : réponse vide journalisée, identique) ; choix réels : `tools/mode_diff/astral_compare.py` et `tests/astral_run.rs`
+- [x] `RogueLiteSelectShipRequest` — `tools/game_diff` rl_select:0 (loadout inconnu : écran « This ship cannot be selected. », identique) ; départ réel : `tools/mode_diff/astral_compare.py`
 - [x] `TrinityTrialsClaimPassRewardRequest` — `tools/game_diff` trinity_claim (niveaux non atteints : fenêtre et journal identiques) ; récompense réelle à comparer avec des points
 - [x] `TrinityTrialsDropLevelOptionalRequest` — `tools/game_diff` trinity_drop (sans Quantum Prism : refus ; avec `--loot` : amélioration OS lancée, fenêtre et journal identiques)
 - [x] `TrinityTrialsGateEnterRequest` — `tools/game_diff` trinity_enter:0:0 (arène fermée : `TrinityTrialsGateWindowCommand` et écran identiques) ; entrée réelle à porter
@@ -474,7 +474,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `arena.py` | 442 | portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`) |
 | [x] | `armory.py` | 200 | lo-game::armory (`tools/game_diff` armory_*) |
 | [x] | `assembly.py` | 456 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
-| [ ] | `astral.py` | 511 | à porter |
+| [x] | `astral.py` | 511 | lo-game::astral, lo-net::modes (`tools/mode_diff/astral_compare.py`, `tests/astral_run.rs`) |
 | [~] | `auction.py` | 487 | listes, offres, achat immédiat, drapeau de courrier, rivaux virtuels, règlement de fin de période (gagné, perdu, déjà possédé, lot retiré), remboursement d'offre dépassée, courrier de confirmation, auto-enchères et alarmes (fixture `auction_settle`) ; reste `refresh` (rechargement par l'éditeur de monde) et les offres des autres joueurs (serveur mono-joueur) |
 | [~] | `autopilot.py` | 181 | info et sauvegarde du pilote automatique ; vol automatique à faire |
 | [x] | `bank.py` | 56 | lo-game::bank (`tools/game_diff` bank_claim ; l'accumulation des gains d'uridium de la boutique est portée) |
@@ -548,7 +548,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `plutus_experiments.py` | 233 | lo-game::experiment, lo-net::experiment (`tools/gate_diff/experiment_compare.py`) |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
 | [x] | `pve_common.py` | 156 | lo-game::mode_run (`tests/arena_run.rs`) |
-| [ ] | `pve_modes.py` | 250 | à porter |
+| [x] | `pve_modes.py` | 250 | lo-net::modes, lo-game::shop (portails, fenêtres, CPU, badge VIP acheté) |
 | [~] | `qfc.py` | 229 | enregistrements (vaisseau lié, premier attribut), liste du Hyperforge, forge avec Luminaflux (montée de niveau, attributs, paliers 5/10), recyclage, récompenses (cœur, ligne de hangar, liste) ; `tools/game_diff` qfc* et `--qfc-fixed` ; équipement dans le hangar, effet sur le vaisseau et coffres d'écho du monde à faire |
 | [~] | `quest.py` | 589 | liste et offres à la connexion ; accepter/progresser à faire |
 | [x] | `quest_tracker.py` | 211 | lo-game::quest_tracker (mesure des événements, sous-conditions ON_MAP/DURING_EVENT, avance des conditions, mises à jour et états, `ammo_kind`, `counted`, `with_state` ; fixture `quest_tracker`, 270 mesures et 5 avances) ; les appels par les systèmes de quêtes et le monde restent à brancher |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **159 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 55 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **157 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 57 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

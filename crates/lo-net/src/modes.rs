@@ -6,10 +6,11 @@ use crate::{Game, Session, tough};
 use lo_core::EntityId;
 use lo_core::pyrandom::Random;
 use lo_game::arena::{self, Visit, Which};
+use lo_game::astral;
 use lo_game::bundles::Msg;
 use lo_game::echoes::{self, HALL_ARRIVAL, Level};
 use lo_game::expedition::Expedition;
-use lo_game::mode_run::{Act, Ctx, Foe, Mode, Run, Scale, Spawn, Stage, View};
+use lo_game::mode_run::{Act, Ctx, Foe, Hangar, Mode, Phase, Run, Scale, Spawn, Stage, View};
 use lo_save::Profile;
 use lo_world::{AlienKind, MapCmd, Pos, Tune};
 use serde_json::{Map, Value};
@@ -18,6 +19,7 @@ use std::collections::BTreeMap;
 /// The waits before the panel's multiplier: before the first wave, and between two.
 const ARENA_WAIT: (f64, f64) = (6.0, 4.0);
 const EBL_WAIT: (f64, f64) = (6.0, 2.0);
+const ASTRAL_WAIT: (f64, f64) = (6.0, 3.0);
 const ECHOES_WAIT: (f64, f64) = (5.0, 4.0);
 
 /// The waves on the map the pilot is on.
@@ -50,8 +52,39 @@ impl Game {
             links: &self.links,
             passes: &self.mode_passes,
             kinds: self.world_data.cfg["types"].as_object().unwrap_or(none),
+            hangar: self,
         }
     }
+}
+
+impl Hangar for Game {
+    fn activate(&self, p: &mut Profile, rng: &mut Random, sid: &str, now: f64) -> Vec<String> {
+        let said = std::cell::RefCell::new(Vec::new());
+        let (modules, skills) = (&self.ship_modules, &self.skill_tree);
+        // the messages are dropped: the login bundle of the next map has the ship
+        self.shop.activate(
+            &self.items,
+            modules,
+            skills,
+            &self.settings,
+            Some(&self.cal),
+            &self.links,
+            p,
+            rng,
+            sid,
+            true,
+            false,
+            now,
+            &|s| said.borrow_mut().push(s.to_string()),
+        );
+        said.into_inner()
+    }
+}
+
+/// The hull and shield the profile has.
+fn hull(p: &Profile) -> (f64, f64) {
+    let of = |k: &str| p.d["ship"].get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    (of("hitPoints"), of("shield"))
 }
 
 /// `scale_npc`.
@@ -76,6 +109,17 @@ impl Session {
             Some("trinity") => Which::Trinity,
             Some("ebl") => {
                 self.ebl_jump(now).await;
+                return true;
+            }
+            Some("astral") => {
+                self.astral_jump(now).await;
+                return true;
+            }
+            Some("astral_reward") => {
+                let game = self.game.clone();
+                let log = |s: &str| game.log(s);
+                let dest = game.astral.choose_gate(&mut game.lock(), gate, &log);
+                self.mode_jump(dest, None, now).await;
                 return true;
             }
             Some(kind) if kind.starts_with("echoes_") => {
@@ -110,6 +154,115 @@ impl Session {
             self.add_portal(g);
         }
         Some(msgs)
+    }
+
+    /// The Astral CPU of the shortcut bar.
+    pub(crate) fn astral_cpu(&mut self, map_id: i64) -> Option<Vec<Msg>> {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let (msgs, portals) = {
+            let mut p = game.lock();
+            let (links, set) = (&game.links, &game.settings);
+            let msgs = game.astral.use_cpu(links, set, &mut p, map_id, &log)?;
+            (msgs, game.astral.portals(links, &p, map_id))
+        };
+        for g in portals {
+            self.add_portal(g);
+        }
+        Some(msgs)
+    }
+
+    /// The Astral portal: back to the rift, or the ships to choose from.
+    async fn astral_jump(&mut self, now: f64) {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let there = {
+            let mut p = game.lock();
+            let who = &mut astral::Pilot {
+                hangar: &**game,
+                p: &mut p,
+                rng: &mut self.rng,
+                now,
+            };
+            game.astral.gate_jump(who, &game.items, &log)
+        };
+        match there {
+            Ok(map) => self.mode_jump(map, None, now).await,
+            Err(window) => self.reply(vec![window]),
+        }
+    }
+
+    /// `RogueLiteSelectShipRequest`: the run starts.
+    pub(crate) async fn astral_ship(&mut self, f: &Value, now: f64) -> Vec<Msg> {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let there = {
+            let mut p = game.lock();
+            let who = &mut astral::Pilot {
+                hangar: &**game,
+                p: &mut p,
+                rng: &mut self.rng,
+                now,
+            };
+            game.astral.select_ship(who, f, &log)
+        };
+        match there {
+            Ok(map) => {
+                self.mode_jump(map, None, now).await;
+                Vec::new()
+            }
+            Err(msg) => vec![msg],
+        }
+    }
+
+    /// The reward chosen, or the rented ship's equipment changed.
+    pub(crate) async fn astral_equip(&mut self, name: &str, f: &Value, now: f64) -> Vec<Msg> {
+        let game = self.game.clone();
+        let (w, h) = game.links.map_size(self.here());
+        let mut acts = {
+            let mut p = game.lock();
+            if name == "RogueLiteChangeEquipmentRequest" {
+                game.astral.change_equipment(&mut p, &game.items, f)
+            } else {
+                let who = &mut astral::Pilot {
+                    hangar: &**game,
+                    p: &mut p,
+                    rng: &mut self.rng,
+                    now,
+                };
+                let size = (w as f64, h as f64);
+                game.astral.select_reward(who, &game.items, f, size)
+            }
+        };
+        // the portals open first, the rest is the answer
+        let opened = Act::Astral(astral::Window::Info { at_gate: true });
+        let own = acts.iter().position(|a| *a == opened).map_or(0, |i| i + 1);
+        let answer = acts.split_off(own);
+        self.mode_acts(acts, now).await;
+        let mut msgs = Vec::new();
+        let mut p = game.lock();
+        for act in answer {
+            match act {
+                Act::Grant(loot, n) => msgs.extend(self.grant(&mut p, &loot, n, now)),
+                Act::Stats => msgs.extend(self.ship_stats(&mut p, now)),
+                Act::Astral(w) => msgs.push(game.astral.window(w, &mut p, &game.rankings, now)),
+                _ => {}
+            }
+        }
+        msgs
+    }
+
+    /// `on_jump`: out of the rifts.
+    pub(crate) fn astral_leave(&mut self, now: f64) {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let who = &mut astral::Pilot {
+            hangar: &**game,
+            p: &mut game.lock(),
+            rng: &mut self.rng,
+            now,
+        };
+        game.astral.leaving(who, &log);
     }
 
     async fn ebl_jump(&mut self, now: f64) {
@@ -153,19 +306,14 @@ impl Session {
     }
 
     /// `ExpeditionActivateShipRequest`: the level starts with this ship, on its map.
-    pub(crate) async fn echoes_start(&mut self, f: &Value, now: f64) {
+    pub(crate) async fn echoes_start(&mut self, f: &Value, now: f64) -> Vec<Msg> {
         let game = self.game.clone();
         let log = |s: &str| game.log(s);
         let started = {
             let mut p = game.lock();
-            // the messages of the change are dropped: the login bundle of the new map has the ship
             let mut activate = |p: &mut Profile, rng: &mut Random, sid: &str| {
-                let (cal, set) = (Some(&game.cal), &game.settings);
-                let (modules, skills) = (&game.ship_modules, &game.skill_tree);
-                let (items, links) = (&game.items, &game.links);
-                game.shop.activate(
-                    items, modules, skills, set, cal, links, p, rng, sid, true, now, &log,
-                );
+                let said = game.activate(p, rng, sid, now);
+                said.iter().for_each(|s| log(s));
             };
             let rng = &mut self.rng;
             let e = &game.expedition;
@@ -175,9 +323,9 @@ impl Session {
             Ok((level, dest, close)) => {
                 self.mode_entry.level = Some(level);
                 self.mode_jump(dest, None, now).await;
-                self.reply(vec![close]);
+                vec![close]
             }
-            Err(msg) => self.reply(vec![msg]),
+            Err(msg) => vec![msg],
         }
     }
 
@@ -228,7 +376,8 @@ impl Session {
         let game = self.game.clone();
         let which = game.arena.on_map(map_id);
         let echoes = game.expedition.on_map(map_id);
-        if which.is_none() && !echoes && !game.ebl.on_map(map_id) {
+        let astral = game.astral.on_map(map_id);
+        if which.is_none() && !echoes && !astral && !game.ebl.on_map(map_id) {
             return;
         }
         if let Some(link) = &self.map {
@@ -247,6 +396,25 @@ impl Session {
             self.mode_todo = a.acts;
             if let Some(v) = a.visit {
                 self.mode_start(Box::new(v), size, ECHOES_WAIT, now);
+            }
+            return;
+        }
+        if astral {
+            let a = {
+                let who = &mut astral::Pilot {
+                    hangar: &**game,
+                    p: &mut game.lock(),
+                    rng: &mut self.rng,
+                    now,
+                };
+                game.astral.arrive(who, size)
+            };
+            self.mode_todo = a.acts;
+            if let Some(v) = a.visit {
+                self.mode_start(Box::new(v), size, ASTRAL_WAIT, now);
+            }
+            if let Some(v) = self.mode_visit.as_mut().filter(|_| a.cleared) {
+                v.run.phase = Phase::Hold;
             }
             return;
         }
@@ -329,8 +497,9 @@ impl Session {
             found.is_some()
         });
         let none = Map::new();
-        let acts = {
+        let (acts, more) = {
             let mut p = game.lock();
+            let had = hull(&p);
             let view = View {
                 now,
                 ship: (ship.x, ship.y),
@@ -340,9 +509,12 @@ impl Session {
                 ally,
             };
             let ctx = game.mode_ctx(&none);
-            v.run
-                .tick(v.mode.as_mut(), &ctx, &mut p, &mut self.rng, &view)
+            let rng = &mut self.rng;
+            let acts = v.run.tick(v.mode.as_mut(), &ctx, &mut p, rng, &view);
+            let has = hull(&p);
+            (acts, (has.0 - had.0, has.1 - had.1))
         };
+        self.tell_map(more.0, more.1);
         self.mode_acts(acts, now).await;
     }
 
@@ -416,6 +588,10 @@ impl Session {
                             end_time: None,
                         });
                     }
+                }
+                Act::Astral(w) => {
+                    let msg = game.astral.window(w, &mut game.lock(), &game.rankings, now);
+                    self.reply(vec![msg]);
                 }
                 Act::Missile(u, amount) => {
                     let id = self.mode_visit.as_ref().and_then(|v| v.ids.get(&u));
@@ -508,7 +684,10 @@ impl Session {
                 over: false,
             };
             let lives = v.run.on_death(v.mode.as_mut(), &mut s);
-            (lives, s.acts)
+            let acts = s.acts;
+            // a rented ship gone, the pilot's own is back with its hull: still destroyed until the repair
+            p.d["ship"]["hitPoints"] = 0.into();
+            (lives, acts)
         };
         self.mode_acts(acts, now).await;
         Some(lives.unwrap_or(0))

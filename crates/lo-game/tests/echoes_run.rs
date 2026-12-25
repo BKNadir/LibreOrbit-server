@@ -188,6 +188,7 @@ fn fifty_levels_and_the_hall() {
         links: &links,
         passes: &passes,
         kinds,
+        hangar: &common::Dock,
     };
     let mut board = |p: &mut Profile, _: &mut Random, sid: &str| p.d["active_ship"] = json!(sid);
     let lines = RefCell::new(Vec::new());

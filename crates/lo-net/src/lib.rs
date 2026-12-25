@@ -174,8 +174,8 @@ pub struct Game {
     pub cbs_assets: cbs_assets::CbsAssets,
     /// Eternal Black Light (`ebl.py`).
     pub ebl: ebl::Ebl,
-    /// Astral Ascension (`astral.py`), the first answers.
-    pub astral: astral::Astral,
+    /// Astral Ascension (`astral.py`).
+    pub astral: Arc<astral::Astral>,
     /// Voyagers' Ascent and Trinity Trials entrances (`arena.py`).
     pub arena: arena::Arena,
     /// Team Deathmatch and Sector Control (`team_deathmatch.py`, `sector_control.py`).
@@ -318,7 +318,7 @@ impl Game {
         let season = season::Season::load(&data)?;
         let skylab = skylab::Skylab::load(&data)?;
         let arena = arena::Arena::load(&data)?;
-        let astral = astral::Astral::load(&data)?;
+        let astral = Arc::new(astral::Astral::load(&data)?);
         let ebl = ebl::Ebl::load(&data)?;
         let vortex = vortex::Vortex::load(&data)?;
         let event_portals = event_portals::EventPortals::load(&data)?;
@@ -456,6 +456,7 @@ impl Game {
         candidates.splice(0..0, own);
         candidates.extend(self.labyrinth_portals(map_id, fac));
         candidates.extend(self.arena.portals(&self.links, p, map_id, station));
+        candidates.extend(self.astral.portals(&self.links, p, map_id));
         candidates.extend(self.expedition.portals(&self.links, p, map_id));
         candidates.extend(self.ebl.portals(&self.links, p, map_id));
         candidates.extend(self.event_portals.fiesta(
@@ -1594,6 +1595,8 @@ struct JumpState {
     at_portal: bool,
     /// An event gate's entry portal: the gate is set up on the way.
     event_gate: Option<String>,
+    /// Out of Astral Ascension: the pilot's own equipment comes back.
+    astral_exit: bool,
 }
 
 impl Session {
@@ -3669,6 +3672,9 @@ impl Session {
             None => j.dest,
         };
         self.game.lock().ach("jump", Value::Null);
+        if j.astral_exit {
+            self.astral_leave(now);
+        }
         self.change_map(dest, j.arrive.0, j.arrive.1, j.at_portal, now)
             .await;
     }
@@ -4932,24 +4938,16 @@ impl Session {
                 let msgs = self.ebl_choose(&d.msg.to_json(true), lo_core::pytime::now());
                 self.send_bundle(msgs, &format!("mod: {name}")).await
             }
-            _ if astral::Astral::handles(name) => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    game.astral.handle(&kind, &game.shop, &mut p, &f)
-                };
-                match msgs {
-                    Some(msgs) if !msgs.is_empty() => {
-                        self.send_bundle(msgs, &format!("mod: {name}")).await
-                    }
-                    Some(_) => Ok(()),
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
-                }
+            "RogueLiteSelectShipRequest" => {
+                let f = d.msg.to_json(true);
+                let msgs = self.astral_ship(&f, lo_core::pytime::now()).await;
+                self.send_bundle(msgs, &format!("mod: {name}")).await
+            }
+            "RogueLiteSelectRewardRequest" | "RogueLiteChangeEquipmentRequest" => {
+                let f = d.msg.to_json(true);
+                let now = lo_core::pytime::now();
+                let msgs = self.astral_equip(name, &f, now).await;
+                self.send_bundle(msgs, &format!("mod: {name}")).await
             }
             "VoyagersGateEnterRequest" | "TrinityTrialsGateEnterRequest" => {
                 let (kind, f) = (name.to_string(), d.msg.to_json(true));
@@ -5066,8 +5064,8 @@ impl Session {
             }
             "ExpeditionActivateShipRequest" => {
                 let f = d.msg.to_json(true);
-                self.echoes_start(&f, lo_core::pytime::now()).await;
-                Ok(())
+                let msgs = self.echoes_start(&f, lo_core::pytime::now()).await;
+                self.send_bundle(msgs, &format!("mod: {name}")).await
             }
             _ if expedition::Expedition::handles(name) => {
                 let kind = name.to_string();
@@ -7601,6 +7599,7 @@ impl Session {
                         .and_then(Value::as_str)
                         .filter(|_| gate.contains_key("event_gate"))
                         .map(str::to_string),
+                    astral_exit: gate.contains_key("astral_exit"),
                 });
                 Ok(())
             }
@@ -8745,6 +8744,7 @@ impl Session {
                         &mut self.rng,
                         &sid,
                         in_station,
+                        true,
                         lo_core::pytime::now(),
                         &|s| game.log(s),
                     );
@@ -10011,6 +10011,7 @@ impl Session {
                                 || game2.arena.on_map(map_id).is_some()
                                 || game2.ebl.on_map(map_id)
                                 || game2.expedition.on_map(map_id)
+                                || game2.astral.on_map(map_id)
                             {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);

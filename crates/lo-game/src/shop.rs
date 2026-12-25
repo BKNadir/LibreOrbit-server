@@ -65,6 +65,8 @@ pub struct Shop {
     levels: Vec<(i64, i64)>,
     /// The event stores (Mileage Market, VIP Merchant, Returnee Login ...).
     pub stores: crate::stores::Stores,
+    /// The endless modes' passes: a VIP badge bought opens their VIP track.
+    passes: crate::mode_passes::ModePasses,
     /// The Uridium Bank's ceiling (`bank.B['maximum']`), credited by the uridium rewards.
     bank_max: i64,
     /// The client's language (the chat's `ChatAuthenticateUserRequest`; the raw refusal texts are English until then).
@@ -245,6 +247,7 @@ impl Shop {
             sp_pkg,
             sp_level,
             stores: crate::stores::Stores::load(data)?,
+            passes: crate::mode_passes::ModePasses::load(data)?,
             levels: data
                 .load("levels.json")
                 .map_err(|e| format!("levels.json: {e}"))?["levels"]
@@ -3310,6 +3313,7 @@ impl Shop {
         rng: &mut Random,
         sid: &str,
         in_station: bool,
+        travel: bool,
         now: f64,
         log: &dyn Fn(&str),
     ) -> (Vec<Msg>, bool) {
@@ -3371,7 +3375,7 @@ impl Shop {
         }
         if let Some(dest) = new
             .get("position")
-            .filter(|d| links.parked(whole(d.get("mapId"), 0)))
+            .filter(|d| travel && links.parked(whole(d.get("mapId"), 0)))
         {
             p.d["position"] = dest.clone();
         }
@@ -5784,6 +5788,9 @@ impl Shop {
             }
             p.mark_dirty();
         }
+        // `PveModes.bought`: the client does not ask for the pass again
+        let got = self.contents(items, p, loot, amount).unwrap_or_default();
+        msgs.extend(self.passes.bought(&got, p, now));
         if let Some(cal) = cal {
             msgs.extend(self.stores.bought(
                 items,

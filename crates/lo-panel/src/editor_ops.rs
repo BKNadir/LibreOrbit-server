@@ -1253,6 +1253,7 @@ impl Editor {
             &mut self.rng,
             &py_str(&o["ship"]),
             true,
+            true,
             self.now,
             &|_| (),
         );
