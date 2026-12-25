@@ -130,6 +130,25 @@ impl ModePasses {
         out
     }
 
+    /// `Trinity.reward`: a pass's package gives its contents.
+    fn give(
+        &self,
+        grant: &mut dyn FnMut(&mut Profile, &str, i64) -> Vec<Msg>,
+        p: &mut Profile,
+        loot: &str,
+        n: i64,
+    ) -> Vec<Msg> {
+        let Some(rows) = self.d["trinity"]["packages"][loot].as_array() else {
+            return grant(p, loot, n);
+        };
+        let mut msgs = Vec::new();
+        for r in rows {
+            let k = r[1].as_i64().unwrap_or(0);
+            msgs.extend(grant(p, r[0].as_str().unwrap_or(""), k * n));
+        }
+        msgs
+    }
+
     /// `pay_carry`: last month's unclaimed rewards -> messages.
     fn pay_carry(
         &self,
@@ -155,7 +174,8 @@ impl ModePasses {
         let mut msgs = Vec::new();
         for row in rows {
             let Some(pair) = row.as_array() else { continue };
-            msgs.extend(grant(
+            msgs.extend(self.give(
+                grant,
                 p,
                 pair.first().and_then(Value::as_str).unwrap_or(""),
                 pair.get(1).and_then(Value::as_i64).unwrap_or(0),
@@ -190,10 +210,9 @@ impl ModePasses {
     }
 
     fn vip(&self, p: &Profile, name: &str) -> bool {
-        let Some(s) = p.d.get("passes").and_then(|g| g.get(name)) else {
-            return false;
-        };
-        if s.get("vip").and_then(Value::as_bool).unwrap_or(false) {
+        let s = p.d.get("passes").and_then(|g| g.get(name));
+        let bought = s.and_then(|s| s.get("vip")).and_then(Value::as_bool);
+        if bought.unwrap_or(false) {
             return true;
         }
         let badge = self.d[name]["vip"].as_str().unwrap_or("");
@@ -229,7 +248,7 @@ impl ModePasses {
     }
 
     /// `cmd`: the pass window (`VoyagersPassCommand`/`TrinityTrialsPassCommand`).
-    fn cmd(&self, p: &mut Profile, name: &str, cmd: &str, now: f64) -> Msg {
+    pub fn cmd(&self, p: &mut Profile, name: &str, cmd: &str, now: f64) -> Msg {
         self.state(p, name, now);
         let rp = &self.d[name]["reward_pass"];
         let levels = rp["levels"].as_array().cloned().unwrap_or_default();
@@ -316,7 +335,7 @@ impl ModePasses {
                     a.push(json!(l));
                 }
                 p.mark_dirty();
-                msgs.extend(grant(p, &loot, n));
+                msgs.extend(self.give(grant, p, &loot, n));
             }
             return Some(msgs);
         }
@@ -340,7 +359,7 @@ impl ModePasses {
             a.push(json!(lvl));
         }
         p.mark_dirty();
-        Some(grant(p, &loot.0, loot.1))
+        Some(self.give(grant, p, &loot.0, loot.1))
     }
 
     /// `pass_claim`: the reward (or its refusal, logged) and the window.
@@ -411,6 +430,17 @@ impl ModePasses {
         (lv, end)
     }
 
+    /// The OS module's level, an upgrade that ran out completed first.
+    pub fn os_level(&self, p: &mut Profile, now: f64, log: &dyn Fn(&str)) -> i64 {
+        self.os_state(p, now, Some(log)).0
+    }
+
+    /// `skip_cost`: the Xyralith for the time left.
+    fn skip_cost(&self, left: f64) -> i64 {
+        let per = self.d["trinity"]["skip_per_minute"].as_i64().unwrap_or(1);
+        (left / 1000.0).ceil() as i64 * per
+    }
+
     /// `drop_level_cmd`: the OS window (`TrinityTrialsDropLevelCommand`).
     fn drop_level_cmd(&self, p: &mut Profile, now: f64) -> Msg {
         let (lv, end) = self.os_state(p, now, None);
@@ -429,12 +459,7 @@ impl ModePasses {
         let building = end.is_some();
         let qp = self.d["trinity"]["qp"].as_str().unwrap_or("");
         let xy = self.d["trinity"]["xy"].as_str().unwrap_or("");
-        let per_min = self.d["trinity"]["skip_per_minute"].as_i64().unwrap_or(1);
-        let skip = if left == 0 {
-            0
-        } else {
-            (left + 999) / 1000 * per_min
-        };
+        let skip = self.skip_cost(left as f64);
         let cost_id = if building { xy } else { qp };
         let q = |r: &Value| -> Vec<Value> {
             r["rarity"]
@@ -515,10 +540,7 @@ impl ModePasses {
                 let qp = self.d["trinity"]["qp"].as_str().unwrap_or("");
                 let cost = row["cost"].as_i64().unwrap_or(0);
                 if p.resource(qp) as i64 >= cost {
-                    if let Some(m) = p.d["other_items"].as_object_mut() {
-                        let cur = m.get(qp).and_then(Value::as_f64).unwrap_or(0.0);
-                        m.insert(qp.to_string(), json!(cur - cost as f64));
-                    }
+                    p.add_resource(qp, -cost);
                     if let Some(o) = p.d["pve"]["trinity_os"].as_object_mut() {
                         o.insert("target".into(), json!(lv + 1));
                         o.insert(
@@ -533,6 +555,18 @@ impl ModePasses {
                         lv + 1,
                         row["duration_sec"].as_i64().unwrap_or(0)
                     ));
+                }
+            } else if let Some(end) = end {
+                // an upgrade is running: its time is skipped with Xyralith
+                let xy = self.d["trinity"]["xy"].as_str().unwrap_or("");
+                let cost = self.skip_cost(end - now);
+                if p.resource(xy) as i64 >= cost {
+                    p.add_resource(xy, -cost);
+                    p.d["pve"]["trinity_os"]["end_time"] = json!(now);
+                    p.mark_dirty();
+                    self.os_state(p, now, Some(log));
+                    ok = true;
+                    log(&format!("   Trinity OS: {cost} skipped with Xyralith"));
                 }
             }
             ok
@@ -564,7 +598,10 @@ impl ModePasses {
                 self.pay_carry(p, "voyagers", grant, now);
                 Some(vec![self.cmd(p, "voyagers", "VoyagersPassCommand", now)])
             }
-            "TrinityTrialsUIRequest" => Some(self.trinity_ui(p, f, now)),
+            "TrinityTrialsUIRequest" => {
+                self.pay_carry(p, "trinity", grant, now);
+                Some(self.trinity_ui(p, f, now))
+            }
             _ => None,
         }
     }

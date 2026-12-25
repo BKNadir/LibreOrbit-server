@@ -320,6 +320,9 @@ pub struct Living {
     pub shield: i64,
     /// The damage it took so far.
     pub taken: i64,
+    pub last_hit: f64,
+    /// After a pilot.
+    pub engaged: bool,
     pub at: Pos,
     /// Another alien called it.
     pub helper: bool,
@@ -588,11 +591,12 @@ pub enum MapCmd {
         player: PlayerId,
         amount: i64,
     },
-    /// An alien's field hurts the ship (`hurt_hero` with `source_asset`): no panel multiplier, no Anti-AI.
-    FieldHit {
+    /// An alien hurts the ship without shooting: its field (attack type 0, `source_asset`: no panel multiplier, no Anti-AI) or its missile (2).
+    AlienHit {
         player: PlayerId,
         alien: EntityId,
         amount: i64,
+        attack: i64,
     },
     /// The P.E.T.'s selected gear and its collector range (`pet.select`): `GUARD`/`COMBO_GUARD` fire,
     /// `AUTO_LOOT` (4) collects boxes.
@@ -675,8 +679,10 @@ pub enum MapCmd {
         pos: Pos,
         reply: tokio::sync::oneshot::Sender<EntityId>,
     },
-    /// The pilot enters a gate map.
-    OpenGate,
+    /// The pilot enters a gate's or a mode's map; `wide`: they see every alien of it.
+    OpenGate {
+        wide: bool,
+    },
     /// A gate's wave alien.
     WaveAlien {
         kind: Box<crate::alien::AlienKind>,

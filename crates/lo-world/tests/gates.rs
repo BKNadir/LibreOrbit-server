@@ -31,7 +31,7 @@ fn map() -> (MapState, UnboundedReceiver<SessionMsg>) {
         faction: 1,
     };
     m.join(ship, tx);
-    m.open_gate();
+    m.open_gate(true);
     (m, rx)
 }
 
@@ -116,6 +116,6 @@ fn the_shield_is_shown() {
 fn a_gate_map_opens_empty() {
     let (mut m, _rx) = map();
     m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0);
-    m.open_gate();
+    m.open_gate(true);
     assert!(m.living(0.0).is_empty());
 }

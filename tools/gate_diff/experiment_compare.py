@@ -34,8 +34,8 @@ def shorten(d):
     low['boxes'][1]['pp'] = 1200
 
 
-def linked(root, folder):
-    """A copy of a checkout made of links, with its own event_gates.json."""
+def linked(root, folder, file='event_gates.json', change=shorten):
+    """A copy of a checkout made of links, with its own copy of one data file."""
     top = tempfile.mkdtemp(prefix='lo_exp_')
     def links(src, dst, but):
         os.makedirs(dst, exist_ok=True)
@@ -46,10 +46,10 @@ def linked(root, folder):
     for n in parts:
         links(src, dst, n)
         src, dst = os.path.join(src, n), os.path.join(dst, n)
-    links(src, dst, 'event_gates.json')
-    d = json.load(open(os.path.join(src, 'event_gates.json'), encoding='utf8'))
-    shorten(d)
-    json.dump(d, open(os.path.join(dst, 'event_gates.json'), 'w', encoding='utf8'))
+    links(src, dst, file)
+    d = json.load(open(os.path.join(src, file), encoding='utf8'))
+    change(d)
+    json.dump(d, open(os.path.join(dst, file), 'w', encoding='utf8'))
     return top
 
 

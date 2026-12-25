@@ -327,10 +327,10 @@ impl MapState {
         )
     }
 
-    /// A gate map: it starts empty and shows every alien, however far.
-    pub fn open_gate(&mut self) {
+    /// A gate map starts empty; `wide`: it shows every alien, however far.
+    pub fn open_gate(&mut self, wide: bool) {
         self.clear_population();
-        self.wide = true;
+        self.wide = wide;
     }
 
     /// Every living alien: hull, place, and whether another one called it.
@@ -341,6 +341,8 @@ impl MapState {
             hp: a.hp,
             shield: a.shield,
             taken: a.taken,
+            last_hit: a.last_hit,
+            engaged: a.engaged.is_some() || a.kind.hunt,
             at: a.pos(now),
             helper: a.ab.contains_key("helper"),
         };
@@ -348,7 +350,14 @@ impl MapState {
     }
 
     /// Plutus' radioactive field on a ship outside its circles.
-    pub fn field_hit(&mut self, player: PlayerId, alien: EntityId, amount: i64, now: f64) {
+    pub fn alien_hit(
+        &mut self,
+        player: PlayerId,
+        alien: EntityId,
+        amount: i64,
+        attack: i64,
+        now: f64,
+    ) {
         let Some(id) = self.by_player.get(&player).copied() else {
             return;
         };
@@ -358,7 +367,9 @@ impl MapState {
         };
         let d = &mut ship.defense;
         let kept = (d.npc_damage, d.wave_damage, d.hp_floor);
-        (d.npc_damage, d.wave_damage, d.hp_floor) = (1.0, 1.0, 0);
+        if attack == 0 {
+            (d.npc_damage, d.wave_damage, d.hp_floor) = (1.0, 1.0, 0);
+        }
         let killer = name.map(|n| (alien, n));
         let (_, hp, shield) = self.hit(player, amount, now, killer, 1);
         if let Some(ship) = self.ships.get_mut(&id) {
@@ -368,7 +379,7 @@ impl MapState {
         let packet = crate::msg::OutPacket {
             class: "AttackHitCommand",
             data: serde_json::json!({
-                "attackType": {"_": "AttackTypeModule", "attackTypeValue": 0},
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": attack},
                 "attackerId": alien.0, "victimId": id.0, "victimHitpoints": hp, "victimShield": shield,
                 "victimNanoHull": 0, "damage": self.last_damage, "skilled": false, "strike": false,
                 "cannonType": 0,

@@ -197,6 +197,37 @@ impl Gates {
                "designId": g["portal"], "gate": key, "arrival": [ax, ay]})
     }
 
+    /// `spread`: a group's places around a point, not on top of each other; the area grows with the group.
+    pub fn spread(
+        &self,
+        rng: &mut lo_core::pyrandom::Random,
+        at: (f64, f64),
+        count: i64,
+        size: (f64, f64),
+    ) -> Vec<(f64, f64)> {
+        let of = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let (radius, spacing) = (&self.d["group_radius"], of(&self.d["group_spacing"]));
+        let r = of(&radius[0]) + of(&radius[1]) * (count.max(0) as f64).sqrt();
+        let mut spots: Vec<(f64, f64)> = Vec::new();
+        for _ in 0..count {
+            let mut spot = at;
+            for _ in 0..20 {
+                let x = at.0 + rng.uniform(-r, r);
+                let y = at.1 + rng.uniform(-r, r);
+                spot = (
+                    x.max(300.0).min(size.0 - 300.0),
+                    y.max(300.0).min(size.1 - 300.0),
+                );
+                let clear = |p: &(f64, f64)| (spot.0 - p.0).hypot(spot.1 - p.1) >= spacing;
+                if spots.iter().all(clear) {
+                    break;
+                }
+            }
+            spots.push(spot);
+        }
+        spots
+    }
+
     /// `exit_portal`: home from the middle of the gate map, or beside the next wave's portal.
     pub fn exit_portal(&self, key: &str, map_id: i64, home: i64, side: bool) -> Value {
         let (x, y) = self.center(map_id);

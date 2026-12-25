@@ -41,6 +41,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     and portal; about 90 s); whole runs, rewards and entry portals with one seed in the same test (fixture from `gen_event_fixture.py`);
   * Plutus' Experiments: `tools/gate_diff/experiment_compare.py`, same arguments (tower, alien, box, progress reward, cooldown, escape;
     about 90 s, with shortened delays in a copy of the data);
+  * Voyagers' Ascent and Trinity Trials: `tools/mode_diff/arena_compare.py`, same arguments (windows, entries, a visit won and one lost, the
+    passes; about 90 s, with short waves in a copy of the data); every difficulty with one seed in `crates/lo-game/tests/arena_run.rs`
+    (fixture from `tools/mode_diff/gen_arena_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

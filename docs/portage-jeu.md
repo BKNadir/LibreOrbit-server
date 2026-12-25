@@ -1331,7 +1331,8 @@ avec les arènes du jour, l'arène ouverte, l'entrée gratuite) et l'écran « Y
 ou « This arena or difficulty is not available right now. », avec le journal `cannot enter (...)`. L'état du jour
 (`pve.<mode>.day`, `entries`) et les fenêtres sont ceux du fork. Vérification : `tools/game_diff …
 voyagers_enter:0:0,trinity_enter:0:0` — fenêtres, écrans et journaux identiques octet pour octet. Les entrées réelles
-(carte, vagues, étoiles) restent à porter avec le monde.
+(carte, vagues, étoiles, paliers, récompenses) sont dans `mode_run.rs`, `arena.rs` et `lo-net::modes`, comparées par
+`tools/mode_diff/arena_compare.py` et `crates/lo-game/tests/arena_run.rs`.
 
 BLOQUÉ : `ExpeditionBackRequest` ne renvoie rien par lui-même ; la session change de carte (`game.change_map` :
 arrêt du monde, `JumpToServerCommand`, paquet d'entrée de la carte de la station et position enregistrée). Le

@@ -68,6 +68,7 @@ pub mod map_layout;
 pub mod map_links;
 pub mod match_modes;
 pub mod mode_passes;
+pub mod mode_run;
 pub mod monthly_rankings;
 pub mod nova;
 pub mod particle;

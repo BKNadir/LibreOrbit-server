@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **52 complets**, 40 partiels,
-  29 à faire.
+- Modules Python : **53 complets**, 40 partiels,
+  28 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -196,7 +196,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `InternalPilotBioUpdateStatusRequest` — `tools/game_diff` bio_status (réponse identique, texte limité à 200)
 - [x] `InternalPilotBioUpdateUserNameRequest` — `tools/game_diff` rename (nom court, nom interdit, succès, délai de 48 h : quatre réponses identiques octet pour octet)
 - [x] `JumpRequest` — `crates/lo-testkit/tests/network_scenario.rs` (saut réel : portail le plus proche à 600, `JumpInitiatedCommand`, 3,05 s puis changement de carte, cartes [5, 6, 5]) ; `tools/game_diff` jump (aucun portail à proximité : texte `jumpgate_failed_no_gate` et ligne identiques)
-- [x] `KillScreenRepairRequest` — `tools/game_diff` kill_repair (vaisseau vivant : silence identique) ; écran de mort et réparations non portés
+- [x] `KillScreenRepairRequest` — `tools/game_diff` kill_repair (vaisseau vivant : silence identique) ; station : `tools/pvp_diff` « repaired at the station » et `tools/mode_diff/arena_compare.py` (retour à la carte de départ) ; portail et porte galactique : `tools/gate_diff`
 - [x] `LogbookDataListRequest` — `tools/game_diff` logbook (page 0 identique)
 - [x] `LoginRequest` — `tools/game_diff` login
 - [x] `LogoutCancelRequest` — `tools/game_diff` logout_cancel (`0|t`, journal `exit cancelled`)
@@ -471,7 +471,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `admin_mode.py` | 125 | rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire |
 | [~] | `alien.py` | 956 | lo-game::abilities : invocations (`summon_on_hit` avec premier délai/calme, groupe et intervalle, `summon_at_hp_threshold`, `periodic_summon`, `spawn_on_death`), kamikaze à seuil (attente, approche, explosion sur les PV restants), fuite à bas PV avec régénération et retour ; tests `crates/lo-world/tests/abilities.rs` ; restent capsules, effets visuels (lueur rouge), rocket/singularité, disparition, mines, EMP, rayon de mort, vitesse, soins, `explode_on_contact`, `flee_repair` |
 | [ ] | `apotheosis.py` | 632 | à porter |
-| [~] | `arena.py` | 442 | portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`) ; fenêtres, entrées et runs à faire |
+| [~] | `arena.py` | 442 | portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`) |
 | [x] | `armory.py` | 200 | lo-game::armory (`tools/game_diff` armory_*) |
 | [x] | `assembly.py` | 456 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
 | [ ] | `astral.py` | 511 | à porter |
@@ -547,7 +547,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
 | [x] | `plutus_experiments.py` | 233 | lo-game::experiment, lo-net::experiment (`tools/gate_diff/experiment_compare.py`) |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
-| [ ] | `pve_common.py` | 156 | à porter |
+| [x] | `pve_common.py` | 156 | lo-game::mode_run (`tests/arena_run.rs`) |
 | [ ] | `pve_modes.py` | 250 | à porter |
 | [~] | `qfc.py` | 229 | enregistrements (vaisseau lié, premier attribut), liste du Hyperforge, forge avec Luminaflux (montée de niveau, attributs, paliers 5/10), recyclage, récompenses (cœur, ligne de hangar, liste) ; `tools/game_diff` qfc* et `--qfc-fixed` ; équipement dans le hangar, effet sur le vaisseau et coffres d'écho du monde à faire |
 | [~] | `quest.py` | 589 | liste et offres à la connexion ; accepter/progresser à faire |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **161 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 52 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **160 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 53 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

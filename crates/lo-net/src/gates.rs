@@ -76,7 +76,7 @@ impl Session {
             return;
         };
         if let Some(link) = &self.map {
-            let _ = link.handle.try_send(MapCmd::OpenGate);
+            let _ = link.handle.try_send(MapCmd::OpenGate { wide: true });
         }
         let mut kinds = game.all_alien_kinds();
         let own = format!("{}_{key}_", if event { "eg" } else { "gg" });
@@ -191,10 +191,11 @@ impl Session {
                 Act::Hurt(u, amount) => {
                     let alien = self.gate_visit.as_ref().and_then(|v| v.ids.get(&u));
                     if let (Some(alien), Some(link)) = (alien.copied(), &self.map) {
-                        let _ = link.handle.try_send(MapCmd::FieldHit {
+                        let _ = link.handle.try_send(MapCmd::AlienHit {
                             player: link.player,
                             alien,
                             amount,
+                            attack: 0,
                         });
                     }
                 }
@@ -329,6 +330,10 @@ impl Session {
     pub(crate) async fn gate_death(&mut self, killer: String, cause: i64, pos: Pos, now: f64) {
         let game = self.game.clone();
         let Some(v) = &mut self.gate_visit else {
+            // a mode's map: the visit is over; without one, a death like any other
+            let left = self.mode_death(now).await.map(|n| (n, None));
+            let ctx = death_ctx(&game, pos, Vec::new(), left);
+            self.show_death(&killer, cause, ctx);
             return;
         };
         let (lives, acts) = v.run.on_death(&game.gate_ctx(), &mut game.lock(), now);

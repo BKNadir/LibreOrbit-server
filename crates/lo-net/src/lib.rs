@@ -17,6 +17,7 @@ mod jumps;
 mod labyrinth;
 mod map_events;
 mod mines;
+mod modes;
 mod multiplayer;
 mod pickup;
 mod player;
@@ -1501,6 +1502,10 @@ struct Session {
     gate_todo: Vec<lo_game::gate_run::Act>,
     /// Plutus' Experiments: the tower or its alien.
     encounter: Option<experiment::Encounter>,
+    /// A PvE mode: its waves here, what they do first, the entry window.
+    mode_visit: Option<modes::ModeVisit>,
+    mode_todo: Vec<lo_game::mode_run::Act>,
+    mode_entry: modes::Entry,
     /// When the first wave of a gate began.
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
@@ -1708,6 +1713,9 @@ impl Session {
             gate_visit: None,
             gate_todo: Vec::new(),
             encounter: None,
+            mode_visit: None,
+            mode_todo: Vec::new(),
+            mode_entry: modes::Entry::default(),
             gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
@@ -2439,6 +2447,7 @@ impl Session {
                     self.labyrinth_tick(now).await;
                     self.map_events_tick(now);
                     self.gate_tick(now).await;
+                    self.mode_tick(now).await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -4949,17 +4958,9 @@ impl Session {
                 }
             }
             "VoyagersGateEnterRequest" | "TrinityTrialsGateEnterRequest" => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    let now = lo_core::pytime::now();
-                    let log = |s: &str| game.log(s);
-                    game.arena.handle(&kind, &game.shop, &mut p, &f, now, &log)
-                };
+                let (kind, f) = (name.to_string(), d.msg.to_json(true));
+                let msgs = self.arena_enter(&kind, &f, lo_core::pytime::now()).await;
                 if msgs.is_empty() {
-                    self.game.log(&format!("   unanswered: {name}"));
                     Ok(())
                 } else {
                     self.send_bundle(msgs, &format!("mod: {name}")).await
@@ -6990,7 +6991,9 @@ impl Session {
                                     Some("collect_bonusbox"),
                                     "",
                                 ),
-                                _ => p.add_resource(loot, *n),
+                                _ => {
+                                    lo_game::ranks::add_resource(&game.items, &mut p, loot, *n);
+                                }
                             }
                             msgs.push((
                                 "LegacyModule".to_string(),
@@ -7156,7 +7159,14 @@ impl Session {
                                     Some("collect_bonusbox"),
                                     "",
                                 ),
-                                _ => p.add_resource(loot, *n),
+                                _ => {
+                                    lo_game::ranks::add_resource(
+                                        &self.game.items,
+                                        &mut p,
+                                        loot,
+                                        *n,
+                                    );
+                                }
                             }
                             msgs.push((
                                 "LegacyModule".to_string(),
@@ -7278,41 +7288,30 @@ impl Session {
                     .unwrap_or(false);
                 // a repair coupon covers the portal and the spot (unless the map already repairs for free)
                 let coupon = matches!(kind, 2 | 3) && vouchers > 0 && !map_free && !fever;
-                if kind == 1 {
-                    let msgs = {
-                        let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+                // the station's: here if this is the own company's map, otherwise on the home map (`respawn_home`)
+                let station = self
+                    .game
+                    .templates
+                    .station(&self.game.links, map_id, faction)
+                    .filter(|s| s["type"].as_i64() == faction)
+                    .map(|_| self.home_station(map_id));
+                if kind == 1 && station.is_none() {
+                    {
+                        let mut p = self.game.lock();
                         p.d["ship"]["hitPoints"] = json!(hp_max);
                         p.d["ship"]["shield"] = json!(shield_max);
                         p.mark_dirty();
-                        vec![
-                            (
-                                "HitpointInfoCommand".to_string(),
-                                json!({
-                                    "hitpoints": hp_max,
-                                    "hitpointsMax": hp_max,
-                                    "nanoHull": p.d["ship"].get("nanoHull").and_then(Value::as_i64).unwrap_or(0),
-                                    "nanoHullMax": p.d["ship"].get("maxNanoHull").and_then(Value::as_i64).unwrap_or(0),
-                                }),
-                            ),
-                            (
-                                "AttributeShieldUpdateCommand".to_string(),
-                                json!({"shieldNow": shield_max, "shieldMax": shield_max}),
-                            ),
-                        ]
-                    };
-                    self.reply(msgs);
-                    if let Some(home) = self.game.links.x8_home(faction.unwrap_or(1), level, map_id)
-                    {
-                        let (x, y) = self.game.links.arrival(map_id, home, faction);
-                        self.change_map(
-                            home,
-                            x.as_f64().unwrap_or(0.0),
-                            y.as_f64().unwrap_or(0.0),
-                            false,
-                            now,
-                        )
-                        .await;
                     }
+                    self.game
+                        .log("   repair at the station: respawning on the company home map");
+                    let upper = self.game.links.x8_home(faction.unwrap_or(1), level, map_id);
+                    let home = upper.unwrap_or(match faction {
+                        Some(1) => 1,
+                        Some(3) => 9,
+                        _ => 5,
+                    });
+                    let (x, y) = self.home_station(home);
+                    self.change_map(home, x, y, false, now).await;
                     return Ok(());
                 }
                 let Some(ctx) = &ctx else {
@@ -7324,6 +7323,10 @@ impl Session {
                     None
                 };
                 let (hp, shield, x, y, protection) = match kind {
+                    1 => {
+                        let (x, y) = station.unwrap_or((ctx.pos.x, ctx.pos.y));
+                        (hp_max, shield_max, x, y, 0.0)
+                    }
                     gates::REPAIR_RAID_GATE => {
                         let Some(spot) = back else {
                             return Ok(());
@@ -7379,19 +7382,6 @@ impl Session {
                         let shop = self.game.shop.money_msgs(&self.game.items, &p);
                         msgs.extend(shop);
                     }
-                    msgs.push((
-                        "HitpointInfoCommand".to_string(),
-                        json!({
-                            "hitpoints": hp,
-                            "hitpointsMax": hp_max,
-                            "nanoHull": p.d["ship"].get("nanoHull").and_then(Value::as_i64).unwrap_or(0),
-                            "nanoHullMax": p.d["ship"].get("maxNanoHull").and_then(Value::as_i64).unwrap_or(0),
-                        }),
-                    ));
-                    msgs.push((
-                        "AttributeShieldUpdateCommand".to_string(),
-                        json!({"shieldNow": shield, "shieldMax": shield_max}),
-                    ));
                 }
                 self.reply(msgs);
                 if let Some(link) = &self.map {
@@ -7404,6 +7394,7 @@ impl Session {
                     });
                 }
                 let label = match kind {
+                    1 => "in_station",
                     2 => "at_portal",
                     gates::REPAIR_RAID_GATE => "run option 7",
                     _ => "in_place",
@@ -7542,7 +7533,10 @@ impl Session {
                     p.mark_dirty();
                 }
                 if gate.get("windowed").is_some_and(lo_core::settings::truthy) {
-                    // the mode's window is not ported yet: no wrong jump
+                    // the other modes' windows are not ported yet: no wrong jump
+                    if self.mode_window(&gate, now) {
+                        return Ok(());
+                    }
                     self.game
                         .log(&format!("   portal {gate_id}: windowed portal not ported"));
                     return Ok(());
@@ -10014,6 +10008,7 @@ impl Session {
                             let _ = events2.send(FromMap::Fell);
                             if game2.gates.on_map(map_id).is_some()
                                 || game2.event_portals.on_map(map_id).is_some()
+                                || game2.arena.on_map(map_id).is_some()
                             {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);
@@ -10361,6 +10356,7 @@ impl Session {
             self.abilities = abilities::Abilities::new(game, now);
         }
         self.gate_enter(map_id, now);
+        self.mode_enter(map_id, now);
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
         }

@@ -20,6 +20,7 @@ MINE = 'menu:ammunition_mine_%s,wait:%d'
 CASES = {
     'enemy destroyed': (16, 10000, 9000, 1, 2, 300, LASER),
     'own company': (16, 10000, 9000, 1, 1, 1100, 'attack_rocket_req:{id},' + LASER),
+    'repaired at the station': (5, 10000, 9000, 1, 2, 300, LASER),
     'laser rate': (16, 10000, 9000, 1, 2, 9000, LASER),
     'own start map': (1, 10000, 9000, 1, 1, 300, 'attack_laser:{id},wait:3'),
     'safe zone': (5, None, None, 1, 2, 300, 'attack_laser:{id},wait:2,attack_rocket_req:{id},wait:2'),
@@ -35,7 +36,7 @@ CASES = {
     'spray': (16, 10000, 9000, 1, 2, 4000, 'menu:ammunition_specialammo_spray_hearts,wait:1,menu:ammunition_specialammo_spray_ko,wait:2'),
     'special rocket': (16, 10000, 9000, 1, 2, 4000, 'attack_rocket_req:{id},wait:3'),
 }
-NAMES = ('LegacyModule', 'AttackHitCommand', 'AttackLaserRunCommand', 'AttackAbortLaserCommand', 'MessageCommand',
+NAMES = ('HitpointInfoCommand', 'ShipInitializationCommand', 'LegacyModule', 'AttackHitCommand', 'AttackLaserRunCommand', 'AttackAbortLaserCommand', 'MessageCommand',
          'AddMineCommand', 'RemoveMineCommand', 'AddFireworkBoxCommand', 'AssetCreateCommand', 'VisualModifierCommand',
          'ShipDestroyedCommand', 'KillScreenPostCommand', 'AttackRangeExceededCommand', 'LevelUpCommand', 'InventoryItemUpdatedCommand')
 STATION = {5: (18900, 2000)}
@@ -79,7 +80,7 @@ def play(kind, name, base, guest):
         join = {'version': 2, 'password': 'secret', 'key': F.GUEST_KEY, 'address': '127.0.0.1', 'profile': guest}
         d = F.call('POST', '/misafir/giris', join, True)[1]
         uid = d['uid']
-        b, pb = r.probe('guest', d['session'], 'version,login,ready,keepalive,wait:22')
+        b, pb = r.probe('guest', d['session'], 'version,login,ready,keepalive,wait:22' + (',kill_repair:1,wait:3' if name == 'repaired at the station' else ''))
         time.sleep(5)
         a, pa = r.probe('main', F.LOCAL, 'version,login,ready,keepalive,wait:4,' + steps.format(id=uid))
         for p in (pa, pb):
@@ -91,8 +92,8 @@ def play(kind, name, base, guest):
         start = next((i for i, m in enumerate(sent) if m['dir'] == '->' and m['name'].startswith(('Attack', 'MenuAction'))), len(sent))
         for who, msgs in (('attacker', sent[start:]), ('victim', read(b))):
             # an alien passing by may join in: its shots are left out
-            seen = [m for m in msgs if m['dir'] == '<-' and m['name'] in NAMES and '15030' not in json.dumps(m['fields']) and (who == 'attacker' or str(main['pilot']['userId']) in json.dumps(m['fields'])
-                    or m['name'] in ('KillScreenPostCommand', 'AssetCreateCommand', 'VisualModifierCommand') or 'SABOTEUR' in json.dumps(m['fields']))]
+            seen = [m for m in msgs if m['dir'] == '<-' and m['name'] in NAMES and '15030' not in json.dumps(m['fields']) and (who == 'attacker' and m['name'] not in ('HitpointInfoCommand', 'ShipInitializationCommand') or str(main['pilot']['userId']) in json.dumps(m['fields'])
+                    or m['name'] in (*(('HitpointInfoCommand', 'ShipInitializationCommand') if name == 'repaired at the station' else ()), 'KillScreenPostCommand', 'AssetCreateCommand', 'VisualModifierCommand') or 'SABOTEUR' in json.dumps(m['fields']))]
             out[who] = [shape(m, ids) for m in seen]
             out[who + ' damage'] = [m['fields']['damage'] for m in seen if m['name'] == 'AttackHitCommand' and m['fields'].get('victimId') == uid]
         me = main['pilot']['userId']

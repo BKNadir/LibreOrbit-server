@@ -279,7 +279,8 @@ impl Profile {
             .unwrap_or(0.0)
     }
 
-    /// Adds to a resource in storage (`add_resource`).
+    /// Takes from a resource in storage (`add_resource`): never below zero, the last one leaves no entry. Adding goes through
+    /// `lo_game::ranks::add_resource`, which knows the client's stack limits.
     pub fn add_resource(&mut self, loot: &str, n: i64) {
         let d = self.d.as_object_mut().expect("profile");
         let other = d
@@ -290,7 +291,12 @@ impl Profile {
         }
         if let Some(o) = other.as_object_mut() {
             let cur = o.get(loot).and_then(num).unwrap_or(0.0) as i64;
-            o.insert(loot.to_string(), serde_json::json!(cur + n));
+            let left = (cur + n).max(0);
+            if left == 0 {
+                o.shift_remove(loot);
+            } else {
+                o.insert(loot.to_string(), serde_json::json!(left));
+            }
         }
         self.mark_dirty();
     }
