@@ -185,6 +185,8 @@ impl Session {
             self.jump_home(now).await;
         } else if s["alien_cpu"].get(item).is_some() {
             self.alien_cpu(item, now).await;
+        } else if item.starts_with(crate::event_gates::GATE_CPU) {
+            self.gate_cpu(item, now);
         } else {
             return self.lay(item, now).await;
         }

@@ -5,6 +5,7 @@
 
 mod abilities;
 mod clans;
+mod event_gates;
 mod fire;
 mod gates;
 mod gear;
@@ -1579,6 +1580,8 @@ struct JumpState {
     arrive: (f64, f64),
     /// The landing is next to the destination's return portal (`position.at_portal`), not an explicit point.
     at_portal: bool,
+    /// An event gate's entry portal: the gate is set up on the way.
+    event_gate: Option<String>,
 }
 
 impl Session {
@@ -2331,6 +2334,9 @@ impl Session {
             if let Some(at) = d.at {
                 msgs.extend(self.alien_drops(&mut p, &data, (at, part), &boosts, &mut events, now));
                 msgs.extend(self.event_drops(&mut p, &data, (at, part), &boosts, &mut events, now));
+            }
+            if part.own {
+                msgs.extend(self.event_gate_kill(&mut p, &data, now));
             }
             if part.own
                 && let Some((n, key)) = self.streak.kill(now)
@@ -3637,7 +3643,11 @@ impl Session {
             return;
         };
         let now = lo_core::pytime::now();
-        self.change_map(j.dest, j.arrive.0, j.arrive.1, j.at_portal, now)
+        let dest = match &j.event_gate {
+            Some(key) => self.event_gate_enter(key, now),
+            None => j.dest,
+        };
+        self.change_map(dest, j.arrive.0, j.arrive.1, j.at_portal, now)
             .await;
     }
 
@@ -3955,6 +3965,7 @@ impl Session {
                         lo_core::pytime::now(),
                         &|s: &str| game.log(s),
                     ));
+                    msgs.extend(game.plutus_window(&mut p, lo_core::pytime::now()));
                 }
                 self.send_bundle(msgs, "ready bundle").await?;
                 // OpenOrbit's recorded tail: the part before the notices (portals, beacons, event systems) and
@@ -4022,6 +4033,10 @@ impl Session {
                     .collect();
                 if !gates.is_empty() {
                     let _ = self.write(self.game.encode_msgs(gates));
+                }
+                let effects = self.map_effects(had_map);
+                if !effects.is_empty() {
+                    let _ = self.write(self.game.encode_msgs(effects));
                 }
                 self.check_gates(lo_core::pytime::now()).await;
                 let recorded_tail = !tail_rest.is_empty();
@@ -7573,6 +7588,11 @@ impl Session {
                     dest: target,
                     arrive: (ax, ay),
                     at_portal,
+                    event_gate: gate
+                        .get("gate")
+                        .and_then(Value::as_str)
+                        .filter(|_| gate.contains_key("event_gate"))
+                        .map(str::to_string),
                 });
                 Ok(())
             }
@@ -7746,13 +7766,16 @@ impl Session {
                     self.logout_start();
                 } else {
                     // `social.window`: the notification arrives twice at startup, the reply goes once; the warp
-                    // window (`ship_warp.py`) and Plutus (`extra_events.py`) are not ported
+                    // window (`ship_warp.py`) is not ported
                     let now = lo_core::pytime::now();
                     let duplicate = self
                         .last_window
                         .as_ref()
                         .is_some_and(|(last, at)| *last == item && now - *at < 1.0);
                     let _ = duplicate;
+                    if item == "plutus" {
+                        self.reply(self.plutus_window(now));
+                    }
                     self.last_window = Some((item, now));
                 }
                 Ok(())
@@ -9655,7 +9678,11 @@ impl Session {
         let mut world_gates =
             lo_game::gate_check::WorldGates::from_template(&game.links, map_id, fac);
         let extras = {
-            let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            let log = |s: &str| game.log(s);
+            let (links, cal) = (&game.links, &game.cal);
+            game.event_portals
+                .settle(links, &mut p, cal, map_id, now, &log);
             game.extra_portals(map_id, &p, station.as_ref(), now, &mut self.rng)
         };
         for g in &extras {
@@ -9970,7 +9997,9 @@ impl Session {
                             ..
                         } => {
                             let _ = events2.send(FromMap::Fell);
-                            if game2.gates.on_map(map_id).is_some() {
+                            if game2.gates.on_map(map_id).is_some()
+                                || game2.event_portals.on_map(map_id).is_some()
+                            {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);
                                 continue;

@@ -35,7 +35,7 @@ impl JumpCpu {
 }
 
 impl Session {
-    fn here(&self) -> i64 {
+    pub(crate) fn here(&self) -> i64 {
         self.game.lock().d["position"]["mapId"]
             .as_i64()
             .unwrap_or(1)

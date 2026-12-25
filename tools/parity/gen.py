@@ -331,7 +331,7 @@ DONE = {
 
 # Requests that cannot be finished before another module exists: "module.py|Request" -> reason (marked BLOQUÉ).
 BLOCKED = {
-    'apotheosis.py|ApotheosisProgressRequest': "la fenêtre dépend du déroulement de l'événement Kristallon Apotheosis (aliens de collecte, boss, run de porte d'événement, monde) ; `event_gate.py`/`world.py` ne sont pas portés",
+    'apotheosis.py|ApotheosisProgressRequest': "la fenêtre dépend du déroulement de l'événement Kristallon Apotheosis (aliens de collecte, boss, run de porte d'événement, monde), pas encore porté",
     'world.py|i': "renvoi d'une entité inconnue (`info_request`) : la visibilité des aliens et l'envoi des vaisseaux demandent le monde (map/world non portés)",
     'world.py|XCP': "palladium -> énergie de portail au trader pirate de 5-2 : le monde (trader, minerais, énergie de porte) n'est pas porté",
     'world_boss.py|PublicWorldBossRequest': "la fenêtre dépend du raid de la Forteresse (PV, dégâts, run du monde) et renvoie `raid`/`rank` 0,5 s après par un minuteur ; `world.py` n'est pas porté",
@@ -350,6 +350,7 @@ DONE_MODULES = {
     'ranks.py': 'lo-game::ranks (`tools/profile_diff`)',
     'event_maps.py': "lo-game::event_maps, lo-world::events, lo-net::map_events (`tools/event_maps_diff`, `tests/event_maps.rs`, `tests/events.rs`)",
     'galaxy_gates.py': "lo-game::gates, lo-game::gate_run, lo-net::gates (`tools/gate_diff`, `tests/gate_run.rs`, `lo-world/tests/gates.rs`)",
+    'event_gate.py': "lo-game::event_gates, lo-game::event_portals, lo-game::gate_run, lo-net::event_gates (`tools/gate_diff/event_compare.py`, `tests/gate_run.rs`)",
     'labyrinth.py': "lo-game::labyrinth, lo-net::labyrinth (`tools/labyrinth_diff`, `tests/labyrinth.rs`) ; cartes privées à chaque joueur (`MapRegistry::own_handle`)",
     'group.py': "lo-game::group, lo-net::groups, lo-world::share (`tools/group_diff`, `tests/groups.rs`) ; les bots du groupe attendent `bot`",
     'clan.py': "lo-game::clan, lo-net::clans (`tools/clan_diff`, `tests/clans.rs`) ; les stations de combat attendent `cbs.py`",
@@ -405,7 +406,6 @@ PARTIAL_MODULES = {
     'world.py': "aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire",
     'arena.py': "portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`) ; fenêtres, entrées et runs à faire",
     'echoes.py': "portail d'entrée en X-1 et portails du hall ; roster, run et niveaux à faire",
-    'event_gate.py': "portails d'entrée des portes d'événement (`entry_portals`, règles de disponibilité) du Labyrinthe gelé, et de Fiesta, Mimesis, World Boss ; fenêtres et vagues à faire",
     'vortex.py': "fenêtre Strike and Exit, boutique et portail X-1 ; run et boutique VIP à faire",
     'fiesta.py': "points et fenêtre d'entrée, portail X-1 ; niveaux et run à faire",
     'world_boss.py': "classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire",

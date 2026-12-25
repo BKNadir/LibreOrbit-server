@@ -37,6 +37,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     range, the ammo taken when one runs out);
   * galaxy gates: `tools/gate_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (last wave, rewards, Hades, preparation, Dispatch;
     about 100 s); every wave of every gate with one seed in `crates/lo-game/tests/gate_run.rs` (fixture from `gen_fixture.py`);
+  * event gates: `tools/gate_diff/event_compare.py`, same arguments (Plutus' last wave, a death in the Trial of Terrors, the Fissure's CPU
+    and portal; about 90 s); whole runs, rewards and entry portals with one seed in the same test (fixture from `gen_event_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

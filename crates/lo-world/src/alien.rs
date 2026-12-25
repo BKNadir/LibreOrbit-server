@@ -248,7 +248,7 @@ impl AlienEntity {
     }
 
     /// Its speed: the matched player's speed (`player_speed`) or the type's own (`n.speed`).
-    fn speed(&self) -> f64 {
+    pub(crate) fn speed(&self) -> f64 {
         self.ab.get("speed").copied().unwrap_or(self.kind.speed)
     }
 
@@ -283,6 +283,11 @@ impl AlienEntity {
         self.next_think = now;
     }
 
+    /// Plutus' runaway: it never fires, it keeps away (`flee_step`).
+    pub fn runs_away(&self) -> bool {
+        self.kind.data["fugitive"] == true
+    }
+
     /// `npc_think`: chase the ship it noticed (or the one that hit it) unless a zone protects it, else wander to a nearby point.
     /// Returns `true` when it chose a new destination (the map then sends the `MoveCommand`).
     pub fn think(
@@ -295,6 +300,10 @@ impl AlienEntity {
     ) -> bool {
         // the low-HP flight has its own moves (`alien.low_health`)
         if self.kind.managed || self.flee.is_some() {
+            return false;
+        }
+        if self.runs_away() {
+            self.engaged = None;
             return false;
         }
         let zones: Vec<&PeaceZone> = ships.iter().flat_map(|s| s.stance.zones.iter()).collect();

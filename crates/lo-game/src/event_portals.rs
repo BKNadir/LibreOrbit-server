@@ -1,7 +1,8 @@
 //! The extra portals of the event systems (`world.extra_gates`): the event gates' entries
 //! (`event_gate.entry_portals`) and the windowed portals of Fiesta, Mimesis Mutiny and the World Boss.
 //!
-//! Only the portals are ported here; the runs behind them (windows, waves) belong to their modules.
+//! Only the portals are here: the event gates' rules are in `event_gates`, their waves in `gate_run`; the windowed gates' runs belong to
+//! their modules.
 
 use crate::event_calendar::EventCalendar;
 use crate::map_links::MapLinks;
@@ -11,7 +12,7 @@ use lo_save::Profile;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const PORTAL_BASE: i64 = 151_900_000;
+pub(crate) const PORTAL_BASE: i64 = 151_900_000;
 const RESET_LOCK_SEC: f64 = 300.0;
 
 fn f(v: &Value) -> f64 {
@@ -24,7 +25,7 @@ fn i(v: &Value) -> i64 {
 
 /// The event gate data and the windowed portals' data.
 pub struct EventPortals {
-    gates: Value,
+    pub(crate) gates: Value,
     fiesta: Value,
     mimesis: Value,
     world_boss: Value,
@@ -55,7 +56,7 @@ impl EventPortals {
         crate::extra_portals::home_map(p.d["pilot"].get("factionId").and_then(Value::as_i64))
     }
 
-    fn here(&self, want: &str, links: &MapLinks, p: &Profile, map_id: i64) -> bool {
+    pub fn is_here(&self, want: &str, links: &MapLinks, p: &Profile, map_id: i64) -> bool {
         if want == "X-1" {
             return map_id == self.home(p);
         }
@@ -63,14 +64,14 @@ impl EventPortals {
             && links.company(map_id) == p.d["pilot"].get("factionId").and_then(Value::as_i64)
     }
 
-    fn today(now: f64) -> String {
+    pub(crate) fn today(now: f64) -> String {
         lo_core::pytime::localtime(now as i64)
             .map(|t| t.at.date().to_string())
             .unwrap_or_default()
     }
 
     /// Seconds until the next local midnight (`reset_in`).
-    fn reset_in(now: f64) -> f64 {
+    pub(crate) fn reset_in(now: f64) -> f64 {
         let Some(t) = lo_core::pytime::localtime(now as i64) else {
             return 86400.0;
         };
@@ -87,18 +88,16 @@ impl EventPortals {
     }
 
     /// `EventGates.running`: a run of the event's current edition is set up.
-    fn running(&self, key: &str, p: &Profile, cal: &EventCalendar, now: f64) -> bool {
+    pub(crate) fn running(&self, key: &str, p: &Profile, cal: &EventCalendar, now: f64) -> bool {
         let st = self.gate_state(p, key);
         if !st.get("ready").is_some_and(lo_core::settings::truthy) {
             return false;
         }
         let event = self.gates[key].get("event").and_then(Value::as_str);
         let cur = event.and_then(|e| cal.period(e, now).map(|(s, _)| s));
-        let same_period = st.get("period").and_then(Value::as_f64) == cur;
-        let daily_passed = self.gates[key]["rule"]
-            .get("daily")
-            .is_some_and(lo_core::settings::truthy)
-            && st.get("last_day").and_then(Value::as_str) != Some(Self::today(now).as_str());
+        // a run saved before the period was kept counts as this edition's
+        let same_period = st.get("period").is_none_or(|v| v.as_f64() == cur);
+        let daily_passed = self.reset_passed(p, key, now);
         (event.is_none() || (cal.is_active(event.unwrap_or(""), now) && same_period))
             && !daily_passed
     }
@@ -210,7 +209,7 @@ impl EventPortals {
     }
 
     /// `EventGates.dest`: the map of the wave the run is on (the first if it is not set up).
-    fn dest(&self, key: &str, p: &Profile) -> i64 {
+    pub fn dest(&self, key: &str, p: &Profile) -> i64 {
         let g = &self.gates[key];
         let st = self.gate_state(p, key);
         let waves = g["waves"].as_array().cloned().unwrap_or_default();
@@ -260,7 +259,8 @@ impl EventPortals {
                 continue;
             }
             let entry = g.get("entry").and_then(Value::as_str).unwrap_or("X-1");
-            if !self.here(entry, links, p, map_id) || !self.allowed(&key, p, cal, settings, now) {
+            if !self.is_here(entry, links, p, map_id) || !self.allowed(&key, p, cal, settings, now)
+            {
                 continue;
             }
             let dest = self.dest(&key, p);
@@ -426,7 +426,7 @@ impl EventPortals {
 }
 
 /// `center(dest)`: the middle of the target map.
-fn center(links: &MapLinks, map_id: i64) -> Value {
+pub(crate) fn center(links: &MapLinks, map_id: i64) -> Value {
     let (w, h) = links.map_size(map_id);
     json!([w / 2, h / 2])
 }

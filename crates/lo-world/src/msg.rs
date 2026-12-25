@@ -317,6 +317,7 @@ pub struct NpcSnapshot {
 pub struct Living {
     pub id: EntityId,
     pub hp: i64,
+    pub shield: i64,
     pub at: Pos,
     /// Another alien called it.
     pub helper: bool,
@@ -583,6 +584,12 @@ pub enum MapCmd {
     /// The P.E.T.'s repair beam heals the ship (`pet.each_second`, G-CSR2): the map's ship HP follows.
     HealShip {
         player: PlayerId,
+        amount: i64,
+    },
+    /// An alien's field hurts the ship (`hurt_hero` with `source_asset`): no panel multiplier, no Anti-AI.
+    FieldHit {
+        player: PlayerId,
+        alien: EntityId,
         amount: i64,
     },
     /// The P.E.T.'s selected gear and its collector range (`pet.select`): `GUARD`/`COMBO_GUARD` fire,

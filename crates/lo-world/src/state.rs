@@ -176,7 +176,7 @@ pub struct MapState {
     pub box_sight: f64,
     pub box_drop: f64,
     pub(crate) ships: HashMap<EntityId, ShipEntity>,
-    by_player: HashMap<PlayerId, EntityId>,
+    pub(crate) by_player: HashMap<PlayerId, EntityId>,
     /// The aliens on the map.
     pub(crate) aliens: HashMap<EntityId, AlienEntity>,
     /// The boxes to collect.
@@ -942,6 +942,8 @@ impl MapState {
             if kind == "infection" {
                 // it does not stack: only the duration is renewed
                 s.effects.remove(Some(kind), None);
+            } else if kind == "skill" {
+                s.effects.remove(Some(kind), source);
             }
             s.effects
                 .add(kind, sec, value, source, now, Default::default());

@@ -21,7 +21,7 @@ pub(crate) const REPAIR_RAID_GATE: i64 = 7;
 
 /// One visit of a gate map.
 pub(crate) struct Visit {
-    run: Run,
+    pub(crate) run: Run,
     kinds: HashMap<String, AlienKind>,
     /// The run's aliens on the map.
     ids: BTreeMap<u64, EntityId>,
@@ -52,11 +52,15 @@ fn text(v: &Value) -> &str {
 }
 
 impl Game {
-    fn gate_ctx(&self) -> Ctx<'_> {
+    pub(crate) fn gate_ctx(&self) -> Ctx<'_> {
         Ctx {
             gates: &self.gates,
             items: &self.items,
             settings: &self.settings,
+            events: &self.event_portals,
+            cal: &self.cal,
+            links: &self.links,
+            ranks: &self.rankings,
         }
     }
 }
@@ -66,23 +70,28 @@ impl Session {
     pub(crate) fn gate_enter(&mut self, map_id: i64, now: f64) {
         self.gate_visit = None;
         let game = self.game.clone();
-        let Some(key) = game.gates.on_map(map_id).map(str::to_string) else {
+        let mine = game.gates.on_map(map_id);
+        let event = mine.is_none();
+        let Some(key) = mine.or_else(|| game.event_portals.on_map(map_id)) else {
             return;
         };
         if let Some(link) = &self.map {
             let _ = link.handle.try_send(MapCmd::OpenGate);
         }
         let mut kinds = game.all_alien_kinds();
-        let own = format!("gg_{key}_");
+        let own = format!("{}_{key}_", if event { "eg" } else { "gg" });
         kinds.retain(|tip, _| tip.starts_with(&own));
         let (w, h) = game.links.map_size(map_id);
         let (run, acts) = {
             let mut p = game.lock();
             game.gates.ensure(&mut p);
+            if event {
+                game.event_portals.record(&mut p, key);
+            }
             Run::new(
                 &game.gate_ctx(),
-                &p,
-                &key,
+                &mut p,
+                (key, event),
                 map_id,
                 (w as f64, h as f64),
                 now,
@@ -121,6 +130,11 @@ impl Session {
                 v.ids.insert(v.run.adopt(), a.id);
             }
         }
+        let bare: Vec<EntityId> = living
+            .iter()
+            .filter(|a| a.shield <= 0)
+            .map(|a| a.id)
+            .collect();
         let living: HashMap<EntityId, (i64, Pos)> =
             living.into_iter().map(|a| (a.id, (a.hp, a.at))).collect();
         v.ids.retain(|_, id| living.contains_key(id));
@@ -134,6 +148,12 @@ impl Session {
             dead: false,
             jumping,
             alive: alive.collect(),
+            bare: v
+                .ids
+                .iter()
+                .filter(|(_, id)| bare.contains(id))
+                .map(|(u, _)| *u)
+                .collect(),
         };
         let acts = {
             let mut p = game.lock();
@@ -165,7 +185,19 @@ impl Session {
                         self.gate_start.insert(v.run.key.clone(), now);
                     }
                 }
+                Act::Complete if self.event_gate().is_some() => self.event_gate_complete(now),
                 Act::Complete => self.gate_complete(now),
+                Act::Heal(n) => self.gate_heal(n),
+                Act::Hurt(u, amount) => {
+                    let alien = self.gate_visit.as_ref().and_then(|v| v.ids.get(&u));
+                    if let (Some(alien), Some(link)) = (alien.copied(), &self.map) {
+                        let _ = link.handle.try_send(MapCmd::FieldHit {
+                            player: link.player,
+                            alien,
+                            amount,
+                        });
+                    }
+                }
             }
         }
     }
@@ -288,6 +320,7 @@ impl Session {
             dest,
             arrive: (at("posX"), at("posY")),
             at_portal: false,
+            event_gate: None,
         });
     }
 
@@ -298,7 +331,7 @@ impl Session {
         let Some(v) = &mut self.gate_visit else {
             return;
         };
-        let (lives, acts) = v.run.on_death(&game.gate_ctx(), &mut game.lock());
+        let (lives, acts) = v.run.on_death(&game.gate_ctx(), &mut game.lock(), now);
         let lives = lives.unwrap_or(0);
         v.fell = Some((lives, now));
         let raid = v.run.key == "hades" && lives > 0;
@@ -434,7 +467,7 @@ impl Session {
         self.reply(msgs);
     }
 
-    fn prize(&mut self, p: &mut Profile, loot: &str, n: i64, now: f64) -> Vec<Msg> {
+    pub(crate) fn prize(&mut self, p: &mut Profile, loot: &str, n: i64, now: f64) -> Vec<Msg> {
         let game = self.game.clone();
         let got = game.shop.prize(
             &game.items,
@@ -455,7 +488,13 @@ impl Session {
     }
 
     /// The money of a completed gate. Dispatch shows the counters only.
-    fn gate_money(&mut self, p: &mut Profile, g: Amounts, dispatch: bool, now: f64) -> Vec<Msg> {
+    pub(crate) fn gate_money(
+        &mut self,
+        p: &mut Profile,
+        g: Amounts,
+        dispatch: bool,
+        now: f64,
+    ) -> Vec<Msg> {
         let game = self.game.clone();
         let tot = game
             .kills

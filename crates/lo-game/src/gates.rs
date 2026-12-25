@@ -16,7 +16,7 @@ static EMPTY: Vec<Value> = Vec::new();
 /// The gates' portals: + uid in X-1, + 50 + uid home, + 100 + uid to the next wave.
 const PORTAL_BASE: i64 = 150_900_000;
 /// The shield absorption of a gate alien whose type has none.
-const GATE_ABSORB: f64 = 0.5;
+pub(crate) const GATE_ABSORB: f64 = 0.5;
 
 pub const ERR_NONE: i64 = 0;
 pub const ERR_OTHER: i64 = 2;

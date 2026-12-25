@@ -131,6 +131,7 @@ impl WorldData {
         if let Some(types) = cfg["types"].as_object_mut() {
             crate::labyrinth::register(&gates, types);
             crate::gates::Gates::load(data)?.register(types);
+            crate::event_portals::EventPortals::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

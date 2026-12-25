@@ -219,6 +219,9 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 }
                 Some(MapCmd::ShipLoot { player, loot }) => state.set_ship_loot(player, &loot),
                 Some(MapCmd::HealShip { player, amount }) => state.heal_ship(player, amount),
+                Some(MapCmd::FieldHit { player, alien, amount }) => {
+                    state.field_hit(player, alien, amount, clock.now());
+                }
                 Some(MapCmd::PetSelection { player, id, reply }) => {
                     let _ = reply.send(state.pet_selection(player, id));
                 }

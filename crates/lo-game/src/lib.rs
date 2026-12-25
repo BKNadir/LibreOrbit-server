@@ -35,6 +35,7 @@ pub mod editor;
 pub mod event_appearances;
 pub mod event_calendar;
 pub mod event_end;
+pub mod event_gates;
 pub mod event_maps;
 pub mod event_points;
 pub mod event_portals;

@@ -335,10 +335,41 @@ impl MapState {
         let row = |a: &crate::alien::AlienEntity| crate::msg::Living {
             id: a.id,
             hp: a.hp,
+            shield: a.shield,
             at: a.pos(now),
             helper: a.ab.contains_key("helper"),
         };
         living.map(row).collect()
+    }
+
+    /// Plutus' radioactive field on a ship outside its circles.
+    pub fn field_hit(&mut self, player: PlayerId, alien: EntityId, amount: i64, now: f64) {
+        let Some(id) = self.by_player.get(&player).copied() else {
+            return;
+        };
+        let name = self.aliens.get(&alien).map(|a| a.kind.name.clone());
+        let Some(ship) = self.ships.get_mut(&id).filter(|s| s.alive) else {
+            return;
+        };
+        let d = &mut ship.defense;
+        let kept = (d.npc_damage, d.wave_damage, d.hp_floor);
+        (d.npc_damage, d.wave_damage, d.hp_floor) = (1.0, 1.0, 0);
+        let killer = name.map(|n| (alien, n));
+        let (_, hp, shield) = self.hit(player, amount, now, killer, 1);
+        if let Some(ship) = self.ships.get_mut(&id) {
+            let d = &mut ship.defense;
+            (d.npc_damage, d.wave_damage, d.hp_floor) = kept;
+        }
+        let packet = crate::msg::OutPacket {
+            class: "AttackHitCommand",
+            data: serde_json::json!({
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": 0},
+                "attackerId": alien.0, "victimId": id.0, "victimHitpoints": hp, "victimShield": shield,
+                "victimNanoHull": 0, "damage": self.last_damage, "skilled": false, "strike": false,
+                "cannonType": 0,
+            }),
+        };
+        self.send_packets(player, vec![packet]);
     }
 
     /// A wave alien; it stands still until `hold`.

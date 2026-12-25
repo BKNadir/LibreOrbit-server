@@ -821,6 +821,29 @@ impl MapState {
         best
     }
 
+    /// Every three seconds a runaway heads for its corner.
+    fn runaways(&mut self, margin: f64, now: f64) {
+        let due = self.aliens.values();
+        let due = due.filter(|a| a.hp > 0 && now >= a.next_think && a.runs_away());
+        let due: Vec<(EntityId, Pos, bool)> =
+            due.map(|a| (a.id, a.pos(now), a.kind.gate)).collect();
+        for (id, here, gate) in due {
+            let ships = self.ships.values().filter(|s| s.alive).map(|s| s.pos(now));
+            let near = ships.min_by(|a, b| a.distance(here).total_cmp(&b.distance(here)));
+            let to = match near {
+                Some(ship) if !gate => self.flee_spot(here, ship, margin),
+                _ => self.corner(here, margin),
+            };
+            let Some(a) = self.aliens.get_mut(&id) else {
+                continue;
+            };
+            a.next_think = now + 3.0;
+            let speed = a.speed();
+            let ms = a.mover.go(to.x, to.y, speed, now, None);
+            self.send_move_alien(id, to, ms);
+        }
+    }
+
     fn flee_step(&mut self, now: f64) {
         let low = self.low_hp.clone();
         if !low.is_object() {
@@ -832,6 +855,7 @@ impl MapState {
         let hp_sec = f(&regen["hp_ratio_per_sec"]);
         let shield_sec = f(&regen["shield_ratio_per_sec"]);
         let cooldown = f(&regen["cooldown_sec"]);
+        self.runaways(f(&low["edge_margin"]), now);
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();
         for id in ids {
             let Some(x) = self.facts(id, now) else {

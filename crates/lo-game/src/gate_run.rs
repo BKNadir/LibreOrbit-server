@@ -1,10 +1,14 @@
-//! The waves of a gate map (`galaxy_gates.Run`), without a map: `tick` takes what the map shows (time, ship, the wave's living
+//! The waves of a gate map (`galaxy_gates.Run`, `event_gate.Run`), without a map: `tick` takes what the map shows (time, ship, the wave's living
 //! aliens) and answers with what must happen there. The aliens bear the run's own numbers; the session ties them to the map's.
 //! The draws come in the same order as in OpenOrbit, so both can be compared with one seed.
 
 use crate::bundles::Msg;
+use crate::event_calendar::EventCalendar;
+use crate::event_portals::EventPortals;
 use crate::gates::Gates;
 use crate::items::ItemData;
+use crate::map_links::{MapLinks, X8_HOME};
+use crate::rankings::Rankings;
 use crate::shop::Shop;
 use lo_core::pyrandom::Random;
 use lo_core::settings::{Settings, truthy};
@@ -27,6 +31,10 @@ pub struct Ctx<'a> {
     pub gates: &'a Gates,
     pub items: &'a ItemData,
     pub settings: &'a Settings,
+    pub events: &'a EventPortals,
+    pub cal: &'a EventCalendar,
+    pub links: &'a MapLinks,
+    pub ranks: &'a Rankings,
 }
 
 /// The map as the run sees it.
@@ -38,6 +46,17 @@ pub struct View {
     pub jumping: bool,
     /// The wave's living aliens: their hull and place.
     pub alive: BTreeMap<u64, (i64, Point)>,
+    /// Those of them without a shield.
+    pub bare: BTreeSet<u64>,
+}
+
+/// Plutus' radioactive field: only the green circles are safe (`radio_tick`).
+#[derive(Debug)]
+struct Field {
+    circles: Vec<Point>,
+    radius: f64,
+    end: f64,
+    next: f64,
 }
 
 /// An alien to put on the map.
@@ -69,6 +88,9 @@ pub enum Act {
     AddPortal(Value),
     RemovePortal(i64),
     AutoJump(Value, f64),
+    /// The pilot stands in a green circle, or outside, hurt by this alien.
+    Heal(i64),
+    Hurt(u64, i64),
     /// The first wave begins: the gate's time runs.
     Started,
     /// The last wave is over: the rewards.
@@ -81,6 +103,8 @@ pub enum Phase {
     Void,
     /// The countdown.
     Intro,
+    /// The pause between two waves of one map.
+    Break,
     Fight,
     /// The portals are open.
     Move,
@@ -93,6 +117,7 @@ impl Phase {
         match self {
             Phase::Void => "void",
             Phase::Intro => "intro",
+            Phase::Break => "break",
             Phase::Fight => "fight",
             Phase::Move => "move",
             Phase::Done => "done",
@@ -104,6 +129,8 @@ impl Phase {
 #[derive(Debug)]
 pub struct Run {
     pub key: String,
+    /// An event gate (`event_gate.Run`).
+    pub event: bool,
     pub map: i64,
     size: Point,
     home: i64,
@@ -135,6 +162,10 @@ pub struct Run {
     floor: i64,
     /// Delta: a protected alien and its group.
     protected: BTreeMap<u64, usize>,
+    /// Those that guard an event gate's permanent alien: the wave's own, not the ones it calls.
+    guards: BTreeSet<u64>,
+    field: Option<Field>,
+    next_field: f64,
 }
 
 fn f(v: &Value) -> f64 {
@@ -222,14 +253,15 @@ impl Run {
     /// The pilot enters a gate map.
     pub fn new(
         ctx: &Ctx,
-        p: &Profile,
-        key: &str,
+        p: &mut Profile,
+        (key, event): (&str, bool),
         map: i64,
         size: Point,
         now: f64,
     ) -> (Run, Vec<Act>) {
         let mut run = Run {
             key: key.to_string(),
+            event,
             map,
             size,
             home: crate::extra_portals::home_map(p.d["pilot"]["factionId"].as_i64()),
@@ -255,43 +287,121 @@ impl Run {
             next_group: 0.0,
             floor: 0,
             protected: BTreeMap::new(),
+            guards: BTreeSet::new(),
+            field: None,
+            next_field: 0.0,
         };
         let (g, rec) = (run.gate(ctx), run.record(p));
         let wave = rec["wave"].as_i64().unwrap_or(0);
         let hp = rec["hp"].as_i64().unwrap_or(0);
         let mut acts = Vec::new();
-        let there = ctx.gates.wave_map(key, wave);
+        let there = run.wave_map(ctx, p, wave);
         if !truthy(&rec["ready"]) || hp <= 0 {
             acts.push(Act::AddPortal(run.exit(ctx, false)));
         } else if there != map {
-            acts.push(Act::AddPortal(ctx.gates.next_portal(key, map, there)));
-            acts.push(Act::AddPortal(run.exit(ctx, true)));
-            run.neutralised(ctx, &mut acts);
+            run.portals(ctx, there, &mut acts);
+            if !event {
+                run.neutralised(ctx, &mut acts);
+            }
         } else {
             run.phase = Phase::Intro;
-            run.t = now + pace(ctx, "intro_wait_sec");
-            let event = if wave > 0 { "ongoing" } else { "entry" };
-            acts.push(Act::Send(run.say(ctx, p, event, &[], &[])));
-            if wave == 0 {
+            let wait = g["rule"]["entry_sec"].as_f64();
+            let wait = wait.map(|s| s * ctx.settings.multiplier("wave_wait", None));
+            run.t = now + wait.unwrap_or_else(|| pace(ctx, "intro_wait_sec"));
+            let kind = if wave > 0 { "ongoing" } else { "entry" };
+            let mut msgs = run.say(ctx, p, kind, &[], &[]);
+            msgs.extend(run.window(ctx, p, now));
+            acts.push(Act::Send(msgs));
+            if wave == 0 && !event {
                 acts.push(Act::Started);
             }
         }
         acts.push(Act::Log(format!(
-            "   {} gate: wave {}/{}, lives {hp} ({})",
-            text(&g["name"]),
+            "   {}: wave {}/{}, lives {hp} ({})",
+            run.title(ctx),
             wave + 1,
-            list(&g["waves"]).len(),
+            run.count(ctx, p),
             run.phase.name()
         )));
         (run, acts)
     }
 
     fn gate<'a>(&self, ctx: &Ctx<'a>) -> &'a Value {
+        if self.event {
+            return ctx.events.gate(&self.key);
+        }
         &ctx.gates.d["gates"][&self.key]
     }
 
+    /// The name in the log.
+    fn title(&self, ctx: &Ctx) -> String {
+        let name = text(&self.gate(ctx)["name"]);
+        if self.event {
+            name.to_string()
+        } else {
+            format!("{name} gate")
+        }
+    }
+
     fn record<'a>(&self, p: &'a Profile) -> &'a Value {
+        if self.event {
+            return &p.d["event_gates"][&self.key];
+        }
         &p.d["gates"]["gates"][&self.key]
+    }
+
+    fn record_mut<'a>(&self, p: &'a mut Profile) -> &'a mut Value {
+        if self.event {
+            return &mut p.d["event_gates"][&self.key];
+        }
+        &mut p.d["gates"]["gates"][&self.key]
+    }
+
+    /// The run's wave -> the gate's (an event gate draws its order).
+    fn index(&self, ctx: &Ctx, p: &Profile, wave: i64) -> i64 {
+        if !self.event {
+            return wave;
+        }
+        let order = ctx.events.order(p, &self.key);
+        let n = (wave.max(0) as usize).min(order.len().saturating_sub(1));
+        order.get(n).copied().unwrap_or(0)
+    }
+
+    /// How many waves the run has.
+    fn count(&self, ctx: &Ctx, p: &Profile) -> usize {
+        if self.event {
+            return ctx.events.order(p, &self.key).len();
+        }
+        list(&self.gate(ctx)["waves"]).len()
+    }
+
+    fn wave_map(&self, ctx: &Ctx, p: &Profile, wave: i64) -> i64 {
+        if !self.event {
+            return ctx.gates.wave_map(&self.key, wave);
+        }
+        let n = self.index(ctx, p, wave) as usize;
+        self.gate(ctx)["waves"][n]["map"].as_i64().unwrap_or(0)
+    }
+
+    /// The portals to the next wave's map, and the way home beside them.
+    fn portals(&self, ctx: &Ctx, to: i64, acts: &mut Vec<Act>) {
+        if self.event {
+            let all = ctx.events.next_portals(ctx.links, &self.key, self.map, to);
+            acts.extend(all.into_iter().map(Act::AddPortal));
+        } else {
+            let one = ctx.gates.next_portal(&self.key, self.map, to);
+            acts.push(Act::AddPortal(one));
+        }
+        acts.push(Act::AddPortal(self.exit(ctx, true)));
+    }
+
+    /// The Gauntlet of Plutus window.
+    fn window(&self, ctx: &Ctx, p: &mut Profile, now: f64) -> Vec<Msg> {
+        if !self.event {
+            return Vec::new();
+        }
+        ctx.events
+            .plutus_cmds(p, ctx.cal, ctx.ranks, &self.key, now)
     }
 
     fn wave_no(&self, p: &Profile) -> i64 {
@@ -300,11 +410,16 @@ impl Run {
 
     fn wave<'a>(&self, ctx: &Ctx<'a>, p: &Profile) -> &'a Value {
         let waves = list(&self.gate(ctx)["waves"]);
-        let n = (self.wave_no(p).max(0) as usize).min(waves.len().saturating_sub(1));
+        let n = self.index(ctx, p, self.wave_no(p)).max(0) as usize;
+        let n = n.min(waves.len().saturating_sub(1));
         waves.get(n).unwrap_or(&Value::Null)
     }
 
     fn exit(&self, ctx: &Ctx, side: bool) -> Value {
+        if self.event {
+            let events = ctx.events;
+            return events.exit_portal(ctx.links, &self.key, self.map, self.home, side);
+        }
         ctx.gates.exit_portal(&self.key, self.map, self.home, side)
     }
 
@@ -318,22 +433,29 @@ impl Run {
         wild: &[(&str, String)],
     ) -> Vec<Msg> {
         let (g, rec) = (self.gate(ctx), self.record(p));
-        let waves = list(&g["waves"]);
-        let n = self.wave_no(p).min(waves.len() as i64 - 1).max(0);
+        let waves = self.count(ctx, p);
+        let n = self.wave_no(p).min(waves as i64 - 1).max(0);
         let name = text(&g["name"]);
+        let short = if self.event {
+            name.to_string()
+        } else {
+            name.replace(" Gate", "")
+        };
         let mut vals: BTreeMap<&str, String> = BTreeMap::from([
-            ("gate", name.replace(" Gate", "")),
+            ("gate", short),
             ("wave", (n + 1).to_string()),
-            ("total", waves.len().to_string()),
+            ("total", waves.to_string()),
+            ("duration", String::new()),
             ("hp", rec["hp"].as_i64().unwrap_or(0).to_string()),
             ("key", self.key.clone()),
             (
                 "groups",
-                list(&waves[n as usize]["groups"]).len().to_string(),
+                list(&self.wave(ctx, p)["groups"]).len().to_string(),
             ),
         ]);
         vals.extend(extra.iter().cloned());
-        let m = &ctx.gates.d["messages"][event];
+        let own = g["messages"].get(event).filter(|_| self.event);
+        let m = own.unwrap_or(&ctx.gates.d["messages"][event]);
         let mut out = Vec::new();
         for (kind, big) in [("caps", true), ("short", false)] {
             let Some(t) = m[kind].as_str() else {
@@ -355,6 +477,14 @@ impl Run {
             });
         }
         out
+    }
+
+    /// What a new wave tells first.
+    fn wave_msgs(&self, ctx: &Ctx, p: &mut Profile, now: f64) -> Vec<Msg> {
+        if self.event {
+            return self.window(ctx, p, now);
+        }
+        vec![self.wave_msg(ctx, p)]
     }
 
     /// The window's wave counter, in sub-waves.
@@ -423,6 +553,19 @@ impl Run {
 
     // ------------------------------------------------------------ the loop
     pub fn tick(&mut self, ctx: &Ctx, p: &mut Profile, rng: &mut Random, v: &View) -> Vec<Act> {
+        if !self.event {
+            return self.go_on(ctx, p, rng, v);
+        }
+        let over = matches!(self.phase, Phase::Void | Phase::Done);
+        if !over && ctx.events.reset_passed(p, &self.key, v.now) {
+            return self.reset_out(ctx, p, v.now);
+        }
+        let mut acts = self.go_on(ctx, p, rng, v);
+        self.radiate(ctx, p, rng, v, &mut acts);
+        acts
+    }
+
+    fn go_on(&mut self, ctx: &Ctx, p: &mut Profile, rng: &mut Random, v: &View) -> Vec<Act> {
         let mut acts = Vec::new();
         if self.phase == Phase::Dead
             && self.before_death == Some(Phase::Fight)
@@ -432,11 +575,12 @@ impl Run {
             if !self.cleared_dead {
                 self.cleared_dead = true;
                 let wave = self.wave_no(p);
-                p.d["gates"]["gates"][&self.key]["cleared"] = json!(wave);
+                self.record_mut(p)["cleared"] = json!(wave);
                 p.mark_dirty();
             }
         }
-        if v.dead || v.jumping || !matches!(self.phase, Phase::Intro | Phase::Fight) {
+        if v.dead || v.jumping || !matches!(self.phase, Phase::Intro | Phase::Break | Phase::Fight)
+        {
             return acts;
         }
         if self.phase == Phase::Fight {
@@ -472,12 +616,12 @@ impl Run {
         acts: &mut Vec<Act>,
     ) {
         let wave = self.wave_no(p);
-        let rec = p.d["gates"]["gates"][&self.key].as_object_mut();
+        let rec = self.record_mut(p).as_object_mut();
         let done = rec.and_then(|r| r.shift_remove("cleared"));
         if done.is_some_and(|d| d.as_i64() == Some(wave)) {
             // cleared while the pilot was dead: its portals, or the reward
             self.phase = Phase::Fight;
-            self.wave_done(ctx, p, acts);
+            self.wave_done(ctx, p, v.now, acts);
             return;
         }
         (self.sub, self.counted, self.exposed, self.cleared) = (0, None, false, 0);
@@ -488,6 +632,7 @@ impl Run {
         self.npcs.clear();
         self.keep.clear();
         self.still.clear();
+        self.guards.clear();
         let id = self.exit(ctx, false)["gateId"].as_i64();
         acts.push(Act::RemovePortal(id.unwrap_or(0)));
         let line = |t: String| {
@@ -495,14 +640,15 @@ impl Run {
             (n.to_string(), m)
         };
         let hp = self.record(p)["hp"].as_i64().unwrap_or(0);
-        let mut msgs = vec![
-            self.wave_msg(ctx, p),
-            line(format!("0|A|STM|atk_wave_started|%COUNT%|{}", wave + 1)),
-        ];
+        let mut msgs = self.wave_msgs(ctx, p, v.now);
+        msgs.push(line(format!(
+            "0|A|STM|atk_wave_started|%COUNT%|{}",
+            wave + 1
+        )));
         msgs.extend(self.say(ctx, p, "countdown", &[("sec", "0".to_string())], &[]));
         msgs.push(line(format!("0|A|STM|lifes_left|%!|{hp}")));
         msgs.extend(self.say(ctx, p, "wave_started", &[], &[]));
-        let last = wave == list(&self.gate(ctx)["waves"]).len() as i64 - 1;
+        let last = wave == self.count(ctx, p) as i64 - 1;
         if last {
             msgs.extend(self.say(ctx, p, "last_wave", &[], &[]));
         }
@@ -586,15 +732,17 @@ impl Run {
             pair(&d["spawn_distance"])
         };
         let at = far_spot(rng, v.ship, self.size, far);
-        let unit = self.put(p, i, spec, group, at, None, acts);
-        let name = [("name", text(&spec["name"]).to_string())];
+        let tip = self.tip(ctx, p, i);
+        let unit = self.put(tip, spec, group, at, None, acts);
+        let called = if self.event { "display_name" } else { "name" };
+        let called = text(&spec[called]).to_string();
+        let name = [("name", called.clone())];
+        if !truthy(&spec["permanent"]) {
+            self.guards.insert(unit);
+        }
         if truthy(&spec["permanent"]) {
-            self.boss = text(&spec["name"]).to_string();
-            self.lock(
-                unit,
-                !self.queue.is_empty() || self.others(v).next().is_some(),
-                acts,
-            );
+            self.boss = called;
+            self.lock(unit, self.guarded(v), acts);
             acts.push(Act::Send(self.say(ctx, p, "protection", &name, &[])));
         } else if truthy(&spec["protected"]) && self.escorted(unit, group, v) {
             self.protected.insert(unit, group);
@@ -607,8 +755,7 @@ impl Run {
     #[allow(clippy::too_many_arguments)]
     fn put(
         &mut self,
-        p: &Profile,
-        i: usize,
+        tip: String,
         spec: &Value,
         group: usize,
         at: Point,
@@ -628,13 +775,32 @@ impl Run {
         }
         acts.push(Act::Spawn(Spawn {
             unit,
-            tip: npc_type(&self.key, self.wave_no(p), i),
+            tip,
             at: (at.0.trunc(), at.1.trunc()),
             hold,
             own_look: spec["type"] == "player",
             permanent,
         }));
         unit
+    }
+
+    fn tip(&self, ctx: &Ctx, p: &Profile, i: usize) -> String {
+        let wave = self.index(ctx, p, self.wave_no(p));
+        if self.event {
+            crate::event_gates::npc_type(&self.key, wave, i)
+        } else {
+            npc_type(&self.key, wave, i)
+        }
+    }
+
+    /// The permanent alien is untouchable: some are to come, or alive.
+    fn guarded(&self, v: &View) -> bool {
+        !self.queue.is_empty()
+            || if self.event {
+                self.guards.iter().any(|u| v.alive.contains_key(u))
+            } else {
+                self.others(v).next().is_some()
+            }
     }
 
     fn lock(&mut self, unit: u64, on: bool, acts: &mut Vec<Act>) {
@@ -689,12 +855,14 @@ impl Run {
         let others: Vec<u64> = self.others(v).collect();
         let alive = others.len();
         if let Some(u) = self.boss_unit(v) {
-            self.lock(u, !self.queue.is_empty() || alive > 0, acts);
+            self.lock(u, self.guarded(v), acts);
         }
         let cleared = self.cleared_groups(ctx, p, v);
         if cleared != self.cleared {
             self.cleared = cleared;
-            acts.push(Act::Send(vec![self.wave_msg(ctx, p)]));
+            if !self.event {
+                acts.push(Act::Send(vec![self.wave_msg(ctx, p)]));
+            }
         }
         if !self.queue.is_empty() || alive > 0 {
             let few = alive <= 3 || others.iter().all(|u| self.still.contains(u));
@@ -713,7 +881,7 @@ impl Run {
             }
             return;
         }
-        self.wave_done(ctx, p, acts);
+        self.wave_done(ctx, p, v.now, acts);
     }
 
     // ------------------------------------------------------------ the shielded boss
@@ -743,7 +911,8 @@ impl Run {
         if !bosses.is_empty() {
             let far = pair(&d["spawn_distance"]);
             for (i, at) in ring(rng, v.ship, &bosses, self.size, far, spacing) {
-                let u = self.put(p, i, &spawns[i], group, at, Some(hold), acts);
+                let tip = self.tip(ctx, p, i);
+                let u = self.put(tip, &spawns[i], group, at, Some(hold), acts);
                 self.floor = self.boss_floor(ctx, p, boss_hull(ctx, &spawns[i]));
                 acts.push(Act::Floor(u, self.floor));
                 self.boss = text(&spawns[i]["name"]).to_string();
@@ -753,7 +922,8 @@ impl Run {
         let center = boss.map_or(v.ship, |b| b.1);
         let near = pair(&d["shield_spawn"]);
         for (i, at) in ring(rng, center, &escort, self.size, near, spacing) {
-            self.put(p, i, &spawns[i], group, at, Some(hold), acts);
+            let tip = self.tip(ctx, p, i);
+            self.put(tip, &spawns[i], group, at, Some(hold), acts);
         }
         if let Some((u, _)) = boss.filter(|_| !escort.is_empty()) {
             self.guarding = true;
@@ -781,7 +951,7 @@ impl Run {
                 self.boss,
                 self.sub + 1
             )));
-            self.wave_done(ctx, p, acts);
+            self.wave_done(ctx, p, v.now, acts);
             return;
         };
         let alive = self.others(v).count();
@@ -831,24 +1001,35 @@ impl Run {
     }
 
     // ------------------------------------------------------------ the end of a wave
-    fn wave_done(&mut self, ctx: &Ctx, p: &mut Profile, acts: &mut Vec<Act>) {
+    fn wave_done(&mut self, ctx: &Ctx, p: &mut Profile, now: f64, acts: &mut Vec<Act>) {
         let label = text(&self.wave(ctx, p)["name"]).to_string();
-        let wave = self.wave_no(p) + 1;
-        p.d["gates"]["gates"][&self.key]["wave"] = json!(wave);
+        let mut wave = self.wave_no(p) + 1;
+        if self.event {
+            let endless = truthy(&self.gate(ctx)["rule"]["infinite"]);
+            if endless && wave >= self.count(ctx, p) as i64 {
+                wave = 0;
+            }
+            let rec = self.record_mut(p);
+            let total = rec["total_waves"].as_i64().unwrap_or(0) + 1;
+            rec["total_waves"] = json!(total);
+        }
+        self.record_mut(p)["wave"] = json!(wave);
         p.mark_dirty();
         self.cleared = 0;
         self.npcs.clear();
         self.keep.clear();
-        if wave >= list(&self.gate(ctx)["waves"]).len() as i64 {
+        self.guards.clear();
+        if wave >= self.count(ctx, p) as i64 {
             self.phase = Phase::Done;
             acts.push(Act::Complete);
             return;
         }
-        let next = ctx.gates.wave_map(&self.key, wave);
-        acts.push(Act::AddPortal(
-            ctx.gates.next_portal(&self.key, self.map, next),
-        ));
-        acts.push(Act::AddPortal(self.exit(ctx, true)));
+        let next = self.wave_map(ctx, p, wave);
+        if self.event {
+            self.event_wave_done(ctx, p, (&label, wave, next), now, acts);
+            return;
+        }
+        self.portals(ctx, next, acts);
         let event = if next == self.map {
             "next_wave"
         } else {
@@ -867,6 +1048,176 @@ impl Run {
         )));
     }
 
+    /// The next wave of an event gate comes by itself on the same map; portals lead to another one.
+    fn event_wave_done(
+        &mut self,
+        ctx: &Ctx,
+        p: &mut Profile,
+        (label, wave, next): (&str, i64, i64),
+        now: f64,
+        acts: &mut Vec<Act>,
+    ) {
+        let name = self.title(ctx);
+        let count = ("wave", wave.to_string());
+        if next != self.map {
+            self.portals(ctx, next, acts);
+            let mut msgs = self.say(ctx, p, "next_map", &[count], &[]);
+            msgs.extend(self.window(ctx, p, now));
+            acts.push(Act::Send(msgs));
+            self.phase = Phase::Move;
+            acts.push(Act::Log(format!(
+                "   {name}: wave {label} finished; next map {next}"
+            )));
+            return;
+        }
+        self.counted = None;
+        acts.push(Act::AddPortal(self.exit(ctx, false)));
+        let sec = pace(ctx, "wave_break_sec");
+        let vals = [count, ("sec", (sec as i64).to_string())];
+        let mut msgs = self.say(ctx, p, "wave_finished", &vals, &[]);
+        msgs.extend(self.window(ctx, p, now));
+        acts.push(Act::Send(msgs));
+        (self.phase, self.t) = (Phase::Break, now + sec);
+        acts.push(Act::Log(format!("   {name}: wave {label} finished")));
+    }
+
+    // ------------------------------------------------------------ the event gates' own
+    /// `reset_out`: the daily reset passed inside the gate; its progress is lost, the points stay.
+    fn reset_out(&mut self, ctx: &Ctx, p: &mut Profile, now: f64) -> Vec<Act> {
+        let last = self.record(p)["last_end"].as_f64().unwrap_or(0.0);
+        ctx.events.end(p, &self.key, last);
+        self.phase = Phase::Void;
+        let mut out = self.exit(ctx, false);
+        if self.gate(ctx)["entry"] == "X-8" {
+            let own = p.d["pilot"]["factionId"].as_i64();
+            if let Some((_, x8)) = X8_HOME.iter().find(|h| Some(h.0) == own) {
+                out["target"] = json!(x8);
+            }
+        }
+        let name = self.title(ctx);
+        let to = ctx
+            .links
+            .name(out["target"].as_i64().unwrap_or(0))
+            .to_string();
+        let mut msgs = vec![Shop::screen_big(&format!(
+            "{name}: the daily reset closed the gate."
+        ))];
+        msgs.extend(self.window(ctx, p, now));
+        vec![
+            Act::AddPortal(out.clone()),
+            Act::Send(msgs),
+            Act::AutoJump(out, 3.0),
+            Act::Log(format!(
+                "   {name}: daily reset inside the gate, back to {to}"
+            )),
+        ]
+    }
+
+    /// `radio_tick`: a boss without its shield makes everything radioactive outside a few green circles.
+    fn radiate(&mut self, ctx: &Ctx, p: &Profile, rng: &mut Random, v: &View, acts: &mut Vec<Act>) {
+        let fighting = self.phase == Phase::Fight;
+        let boss = self.boss_unit(v).filter(|_| fighting);
+        let spawns = list(&self.wave(ctx, p)["alien_spawns"]);
+        let spec = spawns.iter().map(|a| &a["radioactive"]).find(|r| truthy(r));
+        let found = boss.zip(spec);
+        let away = v.dead || v.jumping;
+        if self.field.is_some() {
+            let Some((boss, spec)) = found.filter(|_| !away) else {
+                self.radiation_over(spec, v, acts);
+                return;
+            };
+            if let Some(r) = &mut self.field {
+                let end = r.end;
+                if v.now >= r.next {
+                    r.next += 1.0;
+                    let near = |c: &Point| (v.ship.0 - c.0).hypot(v.ship.1 - c.1) <= r.radius;
+                    acts.push(if r.circles.iter().any(near) {
+                        Act::Heal(spec["heal_sec"].as_i64().unwrap_or(0))
+                    } else {
+                        let most = p.d["ship"]["hitMax"].as_f64().unwrap_or(1.0);
+                        let most = (most * f(&spec["max_ratio"])) as i64;
+                        Act::Hurt(boss, spec["damage_per_sec"].as_i64().unwrap_or(0).min(most))
+                    });
+                }
+                if v.now >= end {
+                    self.radiation_over(Some(spec), v, acts);
+                }
+            }
+            return;
+        }
+        let Some((boss, spec)) = found.filter(|_| !away && v.now >= self.next_field) else {
+            return;
+        };
+        if !v.bare.contains(&boss) {
+            return;
+        }
+        // one circle is near, the others far
+        let n = spec["circle"].as_i64().unwrap_or(0);
+        let radius = f(&spec["radius"]);
+        let (near, far) = pair(&spec["distance"]);
+        let a0 = rng.uniform(0.0, 2.0 * PI);
+        let mut circles = Vec::new();
+        for i in 0..n {
+            let a = a0 + i as f64 * 2.0 * PI / n as f64;
+            let d = if i > 0 { rng.uniform(near, far) } else { near };
+            let x = (v.ship.0 + a.cos() * d)
+                .max(radius)
+                .min(self.size.0 - radius);
+            let y = (v.ship.1 + a.sin() * d)
+                .max(radius)
+                .min(self.size.1 - radius);
+            circles.push((x, y));
+        }
+        let (warning, sec) = (f(&spec["warning_sec"]), f(&spec["duration_sec"]));
+        self.field = Some(Field {
+            circles,
+            radius,
+            end: v.now + warning + sec,
+            next: v.now + warning,
+        });
+        let mut msgs = vec![Shop::screen_big(
+            "Plutus: Space Uncertainty! Get into a green circle!",
+        )];
+        msgs.extend(self.again());
+        acts.push(Act::Send(msgs));
+        acts.push(Act::Log(format!(
+            "   {}: radioactive field ({n} circles, {} s)",
+            self.title(ctx),
+            sec as i64
+        )));
+    }
+
+    fn radiation_over(&mut self, spec: Option<&Value>, v: &View, acts: &mut Vec<Act>) {
+        let here = spec.filter(|_| self.boss_unit(v).is_some());
+        self.next_field = v.now + here.map_or(0.0, |s| f(&s["cooldown_sec"]));
+        let gone = self.field.take().map_or(0, |r| r.circles.len());
+        let gone = (0..gone).map(|i| {
+            (
+                "MapRemovePOICommand".to_string(),
+                json!({"poiId": format!("plutusSpaceUncertainty{i}")}),
+            )
+        });
+        acts.push(Act::Send(gone.collect()));
+    }
+
+    /// `resend_msgs`: the client cleared its map; the green circles once more.
+    pub fn again(&self) -> Vec<Msg> {
+        let Some(r) = &self.field else {
+            return Vec::new();
+        };
+        let circle = |(i, c): (usize, &Point)| {
+            (
+                "MapAddPOICommand".to_string(),
+                json!({"inverted": false, "poiTypeSpecification": "", "shape": 0, "active": true,
+                       "poiType": {"_": "POITypeModule", "typeValue": 4},
+                       "design": {"_": "POIDesignModule", "designValue": 6},
+                       "poiId": format!("plutusSpaceUncertainty{i}"),
+                       "shapeCoordinates": [c.0 as i64, c.1 as i64, r.radius as i64]}),
+            )
+        };
+        r.circles.iter().enumerate().map(circle).collect()
+    }
+
     fn neutralised(&self, ctx: &Ctx, acts: &mut Vec<Act>) {
         let (n, m) = ctx.items.legacy("0|A|STM|msg_gg_move_next_gate");
         acts.push(Act::Send(vec![(n.to_string(), m)]));
@@ -874,32 +1225,41 @@ impl Run {
     }
 
     /// `on_death`: a life is lost -> the lives left; without any the gate is gone. `None`: it does not count here.
-    pub fn on_death(&mut self, ctx: &Ctx, p: &mut Profile) -> (Option<i64>, Vec<Act>) {
+    pub fn on_death(&mut self, ctx: &Ctx, p: &mut Profile, now: f64) -> (Option<i64>, Vec<Act>) {
         if matches!(self.phase, Phase::Void | Phase::Done) {
             return (None, Vec::new());
         }
         let mut left = self.record(p)["hp"].as_i64().unwrap_or(0);
         if !ctx.settings.switch("infinite_lives") {
             left = (left - 1).max(0);
-            p.d["gates"]["gates"][&self.key]["hp"] = json!(left);
+            self.record_mut(p)["hp"] = json!(left);
         }
-        if left <= 0 {
+        if left <= 0 && self.event {
+            ctx.events.end(p, &self.key, now);
+        } else if left <= 0 {
             let new = ctx.gates.fresh(&self.key, Some(self.record(p)));
             p.d["gates"]["gates"][&self.key] = new;
         }
         p.mark_dirty();
-        let g = self.gate(ctx);
-        let acts = vec![
-            Act::Send(vec![(
-                "GalaxyGateBuilderGateLifeLostCommand".to_string(),
-                json!({"gateId": g["uid"], "livesLeft": left}),
-            )]),
-            Act::Log(format!(
-                "   {} gate life lost: {left} left{}",
-                text(&g["name"]),
-                if left <= 0 { " (gate lost)" } else { "" }
-            )),
-        ];
+        let acts = if self.event {
+            let name = self.title(ctx);
+            let (n, m) = ctx.items.legacy(&format!("0|A|STM|lifes_left|%!|{left}"));
+            let mut msgs = vec![
+                Shop::screen(&format!("{name}: you lost a life.")),
+                (n.to_string(), m),
+            ];
+            msgs.extend(self.window(ctx, p, now));
+            let lost = if left <= 0 { " (gate closed)" } else { "" };
+            let line = format!("   {name}: life lost, {left} left{lost}");
+            vec![Act::Send(msgs), Act::Log(line)]
+        } else {
+            let g = self.gate(ctx);
+            let lost = if left <= 0 { " (gate lost)" } else { "" };
+            let line = format!("   {} life lost: {left} left{lost}", self.title(ctx));
+            let msg = json!({"gateId": g["uid"], "livesLeft": left});
+            let class = "GalaxyGateBuilderGateLifeLostCommand".to_string();
+            vec![Act::Send(vec![(class, msg)]), Act::Log(line)]
+        };
         self.before_death = Some(self.phase);
         self.phase = if left <= 0 { Phase::Void } else { Phase::Dead };
         (Some(left), acts)
