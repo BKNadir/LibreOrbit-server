@@ -56,7 +56,7 @@ crates/
   lo-server/     assemblage des services (`libreorbit serve`)          ✅
   lo-probe/      client de test scripté (outil de développement)        ✅
   lo-testkit/    exemples de comparaison et scénario réseau            ✅
-  lo-bots/              bots (fiches, style de jeu, catalogue ; pas encore en jeu)
+  lo-bots/              bots (fiches, économie, activités, décisions, gestionnaire ; pas encore en jeu)
   lo-client/            crate cible encore vide (voir MIGRATION.md)
   libreorbit/    l'exécutable (`web`, `game`, `panel`, `serve`)        ✅
 frontend/        copie versionnée, voir docs/frontend.md
@@ -146,6 +146,8 @@ Pour garder l'interface identique dès le début, deux étapes, toutes deux en p
 * Deux écarts volontaires de la carte multi-sessions : la capsule de dégâts applique sa `weakness` à tous les
   vaisseaux de la carte (OpenOrbit a un monde par pilote, donc un seul « héros »), et une ligne de journal de la
   carte (`SessionMsg::Log`) est écrite par chaque session qui y est présente (autant de `gs.log` qu'en OpenOrbit).
+* Écart volontaire des bots : pendant le rattrapage d'une absence et le départ avancé d'un pack, tout lit l'heure simulée ; OpenOrbit lit
+  parfois l'heure réelle.
 * Écart volontaire, en attendant le reste du monde : un alien hors du champ de vue ne fait pas partir de
   `MoveCommand` vers le client (OpenOrbit les envoie quand même, et le client demande alors qui est cet alien par
   l'ancien protocole texte `i|<id>`). Sans combat ni autres joueurs, cela ne change rien à ce que montre le client.

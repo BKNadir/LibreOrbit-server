@@ -45,3 +45,11 @@ tracing = "0.1"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# The bots' test plays days of whole packs: seven minutes without this.
+[profile.dev.package.lo-bots]
+opt-level = 2
+[profile.dev.package.lo-core]
+opt-level = 2
+[profile.dev.package.serde_json]
+opt-level = 2

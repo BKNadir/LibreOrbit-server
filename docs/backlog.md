@@ -125,7 +125,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 
 | Module | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
-| `bot/` (72 fichiers) | 22 346 | à porter | scénario réseau avec bots ; `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
+| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions et vie hors carte faites ; présence en jeu, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
 | `pilot/` (26 fichiers) | 4 472 | à porter | tâches exécutées par un bot | `bot/`, monde |
 
 Les bots sont des clients internes (mêmes messages que le réseau, sans socket) ; le LLM reste optionnel et

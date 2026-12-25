@@ -8,6 +8,7 @@ use lo_game::cargo::extra_count;
 use lo_game::loot::GREEN_KEY;
 use lo_save::truthy;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// A reward of several items.
 const PACKAGE: &str = "package";
@@ -216,6 +217,34 @@ impl Bot {
         self.count("box_opened", 1);
         self.event("box_opened", json!({"box": spec["name"]}));
         out
+    }
+
+    /// The keyed boxes met on its map while it hunts there without a ship. `pilots`: the bots on the map.
+    pub fn find_boxes(&mut self, dt: f64, pilots: usize) {
+        if !self.may("booty") {
+            return;
+        }
+        let (map, now) = (self.map(), self.now());
+        let catalog = self.pack.catalog.clone();
+        let mut known = catalog.boxes_on.lock().unwrap_or_else(|e| e.into_inner());
+        let here = match known.get(&map) {
+            Some((t, all)) if now - t <= 60.0 => all.clone(),
+            _ => {
+                let name = catalog.links.name(map);
+                let all = Arc::new(catalog.key_boxes.spawns(&name, &catalog.calendar, now));
+                known.insert(map, (now, all.clone()));
+                all
+            }
+        };
+        drop(known);
+        for (kind, count) in here.iter() {
+            let back = &catalog.boxes[kind]["renew_sec"];
+            let gap = ((number(&back[0]) + number(&back[1])) / 2.0).max(60.0);
+            let ratio = *count as f64 * dt / gap / (0.3 * pilots as f64).max(1.0);
+            if self.r.random() < ratio && self.can_open(kind) {
+                self.open_box(kind);
+            }
+        }
     }
 
     // ------------------------------------------------------------ the Assembly

@@ -514,6 +514,8 @@ pub struct PlayState {
     pub break_until: f64,
     /// The last uridium pack.
     pub paid: f64,
+    /// Made for a new record: its time starts with its first decision or login.
+    fresh: bool,
     /// What it feels like doing today.
     pub theme: Option<Activity>,
     pub form: f64,
@@ -522,6 +524,8 @@ pub struct PlayState {
     pub ore: Option<f64>,
     pub auction: Option<bool>,
     pub sold: Option<f64>,
+    /// Its last break.
+    pub rested: Option<f64>,
     /// Map -> its last deaths there.
     pub deaths: Map<String, Value>,
     /// Map -> avoided until.
@@ -551,12 +555,14 @@ impl PlayState {
             maps: table(&p["maps"]),
             break_until: number(&p["brk"]),
             paid: p["paid"].as_f64().unwrap_or(now),
+            fresh: false,
             theme: p["theme"].as_str().and_then(Activity::of),
             form: p["form"].as_f64().unwrap_or(1.0),
             login: p["login"].as_f64().filter(|t| *t != 0.0),
             ore: p["ore"].as_f64(),
             auction: p["auction"].as_bool(),
             sold: p["sold"].as_f64(),
+            rested: p["rested"].as_f64(),
             deaths: table(&p["deaths"]),
             avoid: table(&p["avoid"]),
             days: p["days"]
@@ -578,6 +584,7 @@ impl PlayState {
             }),
             motivation: style.motivation,
             paid: now,
+            fresh: true,
             form: 1.0,
             ..PlayState::default()
         }
@@ -599,6 +606,7 @@ impl PlayState {
         put("ore", self.ore.map(Value::from));
         put("auction", self.auction.map(Value::from));
         put("sold", self.sold.map(Value::from));
+        put("rested", self.rested.map(Value::from));
         put(
             "deaths",
             (!self.deaths.is_empty()).then(|| json!(self.deaths)),
@@ -627,6 +635,12 @@ fn seconds(all: &Map<String, Value>, map: i64) -> f64 {
 }
 
 impl Bot {
+    pub(crate) fn begin(&mut self, now: f64) {
+        if std::mem::take(&mut self.play.fresh) {
+            self.play.paid = now;
+        }
+    }
+
     /// The panel changed the play style of the record.
     pub fn restyle(&mut self) {
         self.style = Style::of(&mut self.k["personality"]);

@@ -78,7 +78,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     `state.rs` (the record, the play style, sessions, rewards, events and deaths step by step; `gen_state.py`, with `TZ=Europe/Paris`),
     `economy.rs` (shopping, ammunition, extras, modules, laboratory, Skylab, boxes, Assembly; `gen_economy.py`; to look for a difference, write the
     fixture with `--full` elsewhere and name it in `BOTS_ECONOMY`), `activities.rs` (gates, modes, events, passes, Palladium, Black Light, quests;
-    `gen_activities.py`, with `TZ=Europe/Paris`; same `--full`, `BOTS_ACTIVITIES`);
+    `gen_activities.py`, with `TZ=Europe/Paris`; same `--full`, `BOTS_ACTIVITIES`), `crowd.rs` (whole packs played by the manager: sessions, decisions,
+    goals, encounters, team matches, raids, jumpstart; `gen_crowd.py`, with `TZ=Europe/Paris`; `--full --only=<pack> --ticks=<n>`, `BOTS_CROWD`; about
+    2 minutes, 40 s with `--release`);
   * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
     warp for a voucher, its refusals and its cancelation; about 90 s);
   * the panel's game menus: `tools/panel_diff/channel_compare.py`, same arguments (Shop, Hangar, Skylab, Auction and Season pages, every operation and
@@ -114,7 +116,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy and activities so far); target crates still empty (see MIGRATION.md): lo-client, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions and manager so far; not started by the server yet); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

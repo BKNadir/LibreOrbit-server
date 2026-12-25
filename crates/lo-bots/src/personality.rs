@@ -58,7 +58,7 @@ pub const ARCHETYPES: [Archetype; 7] = [
 ];
 
 /// Habit: share, tendency to be online by hour, minutes of a session.
-type Habit = (&'static str, f64, [f64; 24], (f64, f64));
+pub(crate) type Habit = (&'static str, f64, [f64; 24], (f64, f64));
 #[rustfmt::skip]
 const HABITS: [Habit; 4] = [
     (
@@ -577,7 +577,7 @@ pub fn taste(p: &mut Value) -> String {
     z.to_string()
 }
 
-fn habit(p: &Value) -> &'static Habit {
+pub(crate) fn habit(p: &Value) -> &'static Habit {
     let name = p["habit"].as_str().unwrap_or_default();
     HABITS.iter().find(|h| h.0 == name).unwrap_or(&HABITS[0])
 }

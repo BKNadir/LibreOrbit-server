@@ -28,6 +28,13 @@ pub fn dumps_compact(v: &Value) -> String {
     out
 }
 
+/// The same with the letters as they are (`ensure_ascii=False`): the bots' `state.json`.
+pub fn dumps_compact_utf8(v: &Value) -> String {
+    let mut out = String::new();
+    write(&mut out, v, false, None, 0, true);
+    out
+}
+
 /// A JSON string literal (`json.dumps(s)` for a str).
 pub fn string(s: &str, ensure_ascii: bool) -> String {
     let mut out = String::with_capacity(s.len() + 2);

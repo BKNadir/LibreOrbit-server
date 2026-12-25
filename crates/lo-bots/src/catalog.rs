@@ -10,6 +10,8 @@ use lo_core::Layout;
 use lo_core::settings::Settings;
 use lo_data::GameData;
 use lo_game::event_calendar::EventCalendar;
+use lo_game::galactic_strife::Strife;
+use lo_game::loot::Loot;
 use lo_game::map_links::MapLinks;
 use lo_game::qfc::Qfc;
 use lo_game::quest::QuestData;
@@ -92,6 +94,8 @@ pub struct MapValue {
 pub const REWARDS: [&str; 4] = ["ep", "credits", "uridium", "honor"];
 
 type MapKey = (i64, i64, i64, i64);
+/// Keyed boxes and their number.
+pub(crate) type KeyBoxes = Arc<Vec<(String, i64)>>;
 
 pub struct Catalog {
     /// `items.json`.
@@ -127,6 +131,14 @@ pub struct Catalog {
     pub(crate) dispatch: Value,
     /// `extra_events.json` `galaxy_trek`.
     pub(crate) trek: Value,
+    /// `extra_events.json`: the team matches, the ball of 4-4.
+    pub(crate) extra: Value,
+    pub(crate) strife: Strife,
+    /// `ranks.json`: the points of the aliens and of the ships.
+    pub(crate) ranks: Value,
+    pub(crate) key_boxes: Loot,
+    /// Map -> its keyed boxes, looked up once a minute.
+    pub(crate) boxes_on: Mutex<HashMap<i64, (f64, KeyBoxes)>>,
     pub calendar: Arc<EventCalendar>,
     pub(crate) events: Mutex<Arc<OpenEvents>>,
     pub links: Arc<MapLinks>,
@@ -169,6 +181,11 @@ impl Catalog {
             tickets: named("tickets.json", data.raw("tickets.json"))?,
             dispatch: named("dispatch.json", data.raw("dispatch.json"))?,
             trek: extra["galaxy_trek"].take(),
+            extra: extra.take(),
+            strife: Strife::load(data)?,
+            ranks: named("ranks.json", data.load("ranks.json"))?,
+            key_boxes: Loot::load(data)?,
+            boxes_on: Mutex::default(),
             calendar,
             events: Mutex::default(),
             prices: prices(layout, &items, &world_shop["products"]),
@@ -411,6 +428,27 @@ impl Catalog {
             }
         }
         None
+    }
+
+    /// The number of maps from one to another; 99 without a way.
+    pub(crate) fn distance(&self, from: i64, to: i64, company: i64, level: i64) -> usize {
+        let route = self.route(from, to, company, level);
+        route.map_or(99, |r| r.len())
+    }
+
+    /// The rank points of a type of alien.
+    pub(crate) fn alien_points(&self, tip: &str) -> f64 {
+        let id = match &self.npc["types"][tip]["npc_id"] {
+            Value::String(s) => s.clone(),
+            v => v.to_string(),
+        };
+        number(&self.ranks["npc_points"][id]["points"])
+    }
+
+    /// The rank points of a pilot's ship.
+    pub fn ship_points(&self, ship: &str) -> i64 {
+        let row = &self.ranks["ship_points"][ship];
+        row["points"].as_i64().unwrap_or(0)
     }
 
     /// Where pilots of another company are met.

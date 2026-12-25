@@ -54,6 +54,7 @@ pub fn check(rust: &Value, python: &Value, at: &str) {
 }
 
 /// The game's data, for pilots of a fixture.
+#[allow(dead_code)] // each test takes what it needs
 pub struct World {
     pub catalog: Arc<Catalog>,
     settings: Arc<Settings>,
@@ -76,6 +77,7 @@ impl World {
         }
     }
 
+    #[allow(dead_code)]
     /// The pilot of a row `{k, pack, permission, begin}`, and its clock.
     pub fn pilot(&self, row: &Value) -> (Bot, Clock) {
         let clock = Clock::simulated(num(&row["begin"]));

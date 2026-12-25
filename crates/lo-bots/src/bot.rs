@@ -5,6 +5,7 @@
 
 use crate::catalog::{Catalog, Currency, home};
 use crate::gear::{Values, new_gear};
+use crate::goals::{Goal, Plan};
 use crate::number;
 use crate::personality::{Emotion, Memory, Mood, clamp};
 use crate::playstyle::{PlayState, Style};
@@ -15,7 +16,7 @@ use lo_core::pyrandom::Random;
 use lo_core::pytime;
 use lo_save::truthy;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -110,6 +111,34 @@ pub struct Bot {
     pub next_decision: f64,
     /// Destroyed: back at that time.
     pub dead_until: f64,
+    /// Its place among the bots of the pack.
+    pub slot: usize,
+    /// What it does, since when, and how.
+    pub goal: Option<Goal>,
+    pub goal_start: f64,
+    pub plan: Plan,
+    /// The maps still to cross, and when it is on the next one.
+    pub en_route: VecDeque<i64>,
+    pub en_route_time: f64,
+    /// Where it came from (none: its station) and when: the place its ship appears at.
+    pub arrival: Option<(Option<i64>, f64)>,
+    /// The last step of its life without a ship.
+    pub last_step: f64,
+    /// Logging off with a ship: it flies to its station or a portal first.
+    pub exit_request: Option<f64>,
+    pub logout_ready: bool,
+    /// Repaired where it was destroyed: 10% of the hull and a short protection.
+    pub in_place_repair: bool,
+    /// The next look at the modes, and the one it chose.
+    pub(crate) next_modes: f64,
+    pub(crate) mode: Option<usize>,
+    /// No quest until then.
+    pub(crate) no_quest_until: f64,
+    /// A group of bots breaks up then.
+    pub party_until: Option<f64>,
+    pub(crate) next_team: f64,
+    /// Its reputation in Galactic Strife.
+    pub strife: Value,
     /// A ship on a map of the server; without one the bot lives in the abstract simulation.
     pub embodied: bool,
     /// The ship must take the new equipment.
@@ -225,6 +254,23 @@ impl Bot {
             next_login: 0.0,
             next_decision: 0.0,
             dead_until: 0.0,
+            slot: 0,
+            goal: None,
+            goal_start: 0.0,
+            plan: Plan::default(),
+            en_route: VecDeque::new(),
+            en_route_time: 0.0,
+            arrival: None,
+            last_step: now,
+            exit_request: None,
+            logout_ready: false,
+            in_place_repair: false,
+            next_modes: 0.0,
+            mode: None,
+            no_quest_until: 0.0,
+            party_until: None,
+            next_team: 0.0,
+            strife: Value::Null,
             embodied: false,
             refit: false,
             events: Vec::new(),

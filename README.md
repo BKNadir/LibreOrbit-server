@@ -101,7 +101,7 @@ d'OpenOrbit, qui sert de référence de comportement.
 
 * Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
   du client distant.
-* Bots et pilote (`lo-bots`), relais
+* Bots (`lo-bots` : décisions et vie hors carte faites, pas encore présents en jeu) et pilote, relais
   `/api/game/*` du panneau vers le serveur de jeu, gestionnaire de processus, serveur d'amis et
   boîtes de dialogue natives (69 points d'accès bloqués).
 * Le compte exact des modules à porter est dans `PARITY.md`.

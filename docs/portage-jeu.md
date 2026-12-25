@@ -1731,7 +1731,22 @@ extraterrestres et coffres d'événement, Battle Pass et Season Pass, Palladium 
 Comportements d'OpenOrbit gardés tels quels : ses bots n'entrent jamais dans le Frozen Labyrinth (ses heures sont des paires) ni dans les portes
 d'Invasion sans niveau maximal, et ne gagnent rien au Galaxy Trek (les noms des récompenses ne sont pas ceux des données).
 
-Restent à porter de ces fichiers : les matchs entre bots (`modes`, Team Deathmatch et Sector Control), les paliers de Galactic Strife, la
-formation des groupes de raid.
-
 Vérification : `crates/lo-bots/tests/activities.rs`, 48 pilotes sur 70 étapes chacun, réponses et fiches identiques.
+
+### Décisions des bots et vie hors carte (`brain`, `abstract_sim`, `goals/`, `manager`, `simple`, matchs de `modes`)
+
+`lo-bots::crowd` (l'effectif d'un pack : inscriptions, connexions, sessions, décisions, `state.json`), `brain` (choix d'un objectif selon le
+caractère, l'humeur et les événements), `goals` (achats, repos, quêtes, portes, chasse, exploration, modes, PvP, vente, entraide, raids,
+Palladium, files et matchs), `off_map` (trajets, chasse, morts et rencontres d'un bot sans vaisseau sur une carte), `matches` (Team
+Deathmatch et Sector Control entre bots), `fights` (combats entre compagnies et guerres de clans), `simple` (mode simple). Le reste du serveur
+(groupes, clans) passe par le trait `Society`. Côté règles, `lo-game::galactic_strife` contient les points, les séries et les paliers.
+
+**Pas encore branché au serveur** : les bots n'apparaissent pas en jeu.
+
+Restent à porter de ces fichiers : les objectifs groupe, duel et station, les ordres d'un groupe ou d'un clan, les avertissements, le tchat
+(l'appel à la bataille, les bonjours et au revoir sont seulement signalés par `Crowd::cues`), les équipages de station, les matchs où un joueur
+attend des bots, la partie du joueur de Galactic Strife (fenêtres, coffres, protections).
+
+Vérification : `crates/lo-bots/tests/crowd.rs`, dix packs joués par le gestionnaire d'OpenOrbit et par celui de LibreOrbit avec les mêmes graines
+(débutants, vétérans, retour après une absence, départ avancé, mode simple, et les cinq événements entre pilotes) : 367 pilotes suivis du
+début à la fin, aucune différence. Les groupes et les relations de clans y sont simulés des deux côtés ; tchat et vie sociale sont coupés.

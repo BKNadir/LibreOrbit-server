@@ -51,6 +51,7 @@ pub mod extra_portals;
 pub mod extras;
 pub mod fever;
 pub mod fiesta;
+pub mod galactic_strife;
 pub mod gate_check;
 pub mod gate_run;
 pub mod gates;
