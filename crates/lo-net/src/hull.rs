@@ -179,7 +179,7 @@ impl Session {
         game.log(&format!("   repair robot worked ({rate:.0} HP/s)"));
     }
 
-    async fn stop_repair(&mut self) {
+    pub(crate) async fn stop_repair(&mut self) {
         if !std::mem::take(&mut self.hull.repairing) {
             return;
         }

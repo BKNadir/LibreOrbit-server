@@ -4,7 +4,6 @@
 
 use crate::bundles::Msg;
 use crate::event_calendar::EventCalendar;
-use crate::items::ItemData;
 use lo_data::GameData;
 use lo_save::Profile;
 use serde_json::{Value, json};
@@ -47,12 +46,12 @@ impl EventSystems {
     pub fn handles(name: &str) -> bool {
         matches!(
             name,
-            "SpaceSearchRequest" | "DiminishingQuestAcceptQuestRequest" | "ShipWarpRequest"
+            "SpaceSearchRequest" | "DiminishingQuestAcceptQuestRequest"
         )
     }
 
     /// The ships a warp can target (`ship_warp.ships`): the inactive favourites.
-    fn warp_ships(p: &Profile) -> Vec<String> {
+    pub fn warp_ships(p: &Profile) -> Vec<String> {
         let active =
             p.d.get("active_ship")
                 .and_then(|v| {
@@ -84,7 +83,6 @@ impl EventSystems {
         p: &mut Profile,
         cal: &EventCalendar,
         now: f64,
-        items: &ItemData,
         log: &dyn Fn(&str),
     ) -> Option<Vec<Msg>> {
         match name {
@@ -105,24 +103,6 @@ impl EventSystems {
                     return None;
                 }
                 Some(Vec::new())
-            }
-            "ShipWarpRequest" => {
-                let sid = f
-                    .get("shipId")
-                    .map(|v| match v {
-                        Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    })
-                    .unwrap_or_default();
-                if Self::warp_ships(p).contains(&sid) {
-                    return None;
-                }
-                log("   warp refused: msg_swnoactiveships");
-                let (n, m) = items.legacy("0|A|STM|msg_swnoactiveships");
-                Some(vec![
-                    (n.to_string(), m),
-                    ("ShipWarpNotAllowedCommand".to_string(), json!({})),
-                ])
             }
             "CaptainActionRequest" => {
                 match f.get("command").and_then(Value::as_str).unwrap_or("") {

@@ -19,6 +19,7 @@ use lo_save::Profile;
 use lo_save::hangar::{num, py_str};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 /// The shop data the login counters and the prices read.
 pub struct Shop {
@@ -81,6 +82,13 @@ pub struct Shop {
     pub resonator: crate::resonator::Resonator,
     /// The N.O.V.A. captains (`nova.py`).
     pub nova: crate::nova::Nova,
+}
+
+/// What the client's inventory already has in this session (`inst_sent`, `disc_sent`).
+#[derive(Default)]
+pub struct SentItems {
+    items: Option<u64>,
+    discounts: Option<(f64, f64)>,
 }
 
 impl Shop {
@@ -533,6 +541,7 @@ impl Shop {
         skill: &SkillTree,
         menu: &Map<String, Value>,
         p: &mut Profile,
+        sent: &mut SentItems,
         now: f64,
     ) -> Vec<Msg> {
         let stage = p.d.get("expansion_stage").and_then(num).unwrap_or(1.0) as i64;
@@ -547,16 +556,29 @@ impl Shop {
         if shield.1["shieldSkillId"].as_i64().unwrap_or(0) != 0 {
             msgs.push(shield);
         }
-        let counts = self.count_msgs(items, settings, p);
+        let (mut counts, single) = self.count_parts(items, settings, p);
         let hour = upgrades::bonus_hour(cal, items, now);
         let shop = self.discount(items, p, now);
         let modules: Vec<Value> = counts
             .iter()
+            .chain(&single)
             .filter_map(|(_, f)| f.get("item").cloned())
             .collect();
         msgs.extend(self.drone_msgs(items, p));
+        // the items themselves only when they changed (`new_counts`): a large inventory slows the client down
+        let mut key = std::hash::DefaultHasher::new();
+        single
+            .iter()
+            .for_each(|(_, f)| f.to_string().hash(&mut key));
+        let known = sent.items.replace(key.finish()) == Some(key.finish());
+        if !known {
+            counts.extend(single);
+        }
         msgs.extend(counts);
-        if hour != 0.0 || shop != 0.0 {
+        let discounts = (hour, shop);
+        if discounts != (0.0, 0.0)
+            && (sent.discounts.replace(discounts) != Some(discounts) || !known)
+        {
             msgs.push((
                 "UserInventoryModule".to_string(),
                 json!({
@@ -3379,7 +3401,9 @@ impl Shop {
             .get("position")
             .filter(|d| travel && links.parked(whole(d.get("mapId"), 0)))
         {
-            p.d["position"] = dest.clone();
+            for (k, v) in dest.as_object().into_iter().flatten() {
+                p.d["position"][k] = v.clone();
+            }
         }
         let row = crate::stats::ship_row(items, p, Some(sid));
         let hp = whole(row.get("hp"), whole(g.get("hitMax"), 0));
@@ -6104,6 +6128,18 @@ impl Shop {
 
     /// `count_msgs`: the client's item counters at login (`InventoryItemUpdatedCommand`).
     pub fn count_msgs(&self, items: &ItemData, settings: &Settings, p: &Profile) -> Vec<Msg> {
+        let (mut amounts, single) = self.count_parts(items, settings, p);
+        amounts.extend(single);
+        amounts
+    }
+
+    /// `count_msgs(split=True)`: the amounts, then the items one by one.
+    fn count_parts(
+        &self,
+        items: &ItemData,
+        settings: &Settings,
+        p: &Profile,
+    ) -> (Vec<Msg>, Vec<Msg>) {
         let no_traits = upgrades::no_traits(items);
         let held: BTreeSet<String> =
             p.d.get("other_items")
@@ -6165,13 +6201,14 @@ impl Shop {
             })
             .collect();
         ids.sort_unstable();
+        let mut single = Vec::new();
         for iid in ids {
             let loot = p.d["items"]
                 .get(iid.to_string())
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            out.push(self.inv_item(
+            single.push(self.inv_item(
                 p,
                 iid,
                 &loot,
@@ -6181,10 +6218,10 @@ impl Shop {
             ));
         }
         for x in p.d["drones"].as_array().into_iter().flatten() {
-            out.push(self.drone_item(p, x));
+            single.push(self.drone_item(p, x));
         }
         // Clan Battle Station modules (`cbs`, not ported) add nothing yet.
-        out
+        (out, single)
     }
 }
 

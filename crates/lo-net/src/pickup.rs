@@ -3,6 +3,7 @@
 
 use super::*;
 use lo_game::cargo::{self, Ores};
+use lo_game::loot;
 use lo_world::{Found, MapCmd, Placed, Pos};
 
 /// A clicked box is collected if the ship arrives within this many seconds (`COLLECT_WAIT_SEC`).
@@ -198,7 +199,7 @@ impl Session {
         msgs
     }
 
-    /// `CollectBoxRequest` / the P.E.T.'s collector on a box without a key. `false`: not one of these.
+    /// `CollectBoxRequest` / the P.E.T.'s collector. `false`: no such box.
     pub(crate) async fn pickup(&mut self, hash: &str, by_pet: bool) -> bool {
         let Some(player) = self.map.as_ref().map(|l| l.player) else {
             return false;
@@ -214,8 +215,9 @@ impl Session {
         }
         // an event's box may look like a keyed or a cargo box
         let event = found.load["event"].is_object();
-        if !event && self.game.loot.key(&found.tip).is_some() {
-            return by_pet;
+        let keyed = !event && self.game.loot.key(&found.tip).is_some();
+        if by_pet && keyed {
+            return true;
         }
         if by_pet && self.is_coin_box(hash) {
             return true;
@@ -240,6 +242,10 @@ impl Session {
         if self.wish.as_ref().is_some_and(|(h, _)| h == hash) {
             self.wish = None;
         }
+        if keyed {
+            self.open_keyed(hash, &found.tip, now).await;
+            return true;
+        }
         if !event && cargo::is_cargo(&found.tip) {
             self.take_cargo(player, hash, found, by_pet, now).await;
         } else {
@@ -250,6 +256,136 @@ impl Session {
             self.ability_reveal(now);
         }
         true
+    }
+
+    /// `open_booty`: with its key the box begins to open; without one it stays, and the client says why.
+    async fn open_keyed(&mut self, hash: &str, kind: &str, now: f64) {
+        let game = self.game.clone();
+        let Some(key) = game.loot.key(kind) else {
+            return;
+        };
+        if self.opening.is_some() {
+            let busy = self.line("0|LM|ST|BAH");
+            return self.reply(vec![busy]);
+        }
+        let mut msgs = Vec::new();
+        let have = |s: &Session| s.game.lock().resource(&key) >= 1.0;
+        if !have(self) && key == loot::GREEN_KEY {
+            if !game.lock().gameplay("autoBuyGreenBootyKeys") {
+                let off = self.line("0|A|STM|msg_booty-key-green_auto_buy_not_active");
+                return self.reply(vec![off]);
+            }
+            let docked = self.docked();
+            let bought = game.shop.buy(
+                &game.items,
+                &game.ship_modules,
+                &game.skill_tree,
+                &game.settings,
+                Some(&game.cal),
+                &mut game.lock(),
+                &self.menu.status_cache,
+                &mut self.rng,
+                &json!({"lootId": key, "amount": 1}),
+                true,
+                docked,
+                now,
+                &|s: &str| game.log(s),
+            );
+            msgs.extend(bought.unwrap_or_default());
+            if !have(self) {
+                let poor = self.line("0|A|STM|msg_booty-key-green_no_uridium_for_auto_buy");
+                return self.reply(vec![poor]);
+            }
+        }
+        if !have(self) {
+            let missing = game.loot.missing_message(kind).unwrap_or_default();
+            let missing = self.line(&format!("0|A|STM|{missing}"));
+            return self.reply(vec![missing]);
+        }
+        self.opening = Some((hash.to_string(), now + loot::OPEN_SEC as f64));
+        let sec = loot::OPEN_SEC;
+        msgs.push(self.line("0|LM|ST|SLA"));
+        msgs.push(self.line(&format!("0|A|SLA|0|{}|{sec}", self.uid())));
+        self.reply(msgs);
+        let name = game.loot.name(kind);
+        game.log(&format!("   {name} opening ({sec} s)"));
+    }
+
+    /// `booty_tick`: the box opens when the time is up, unless the ship leaves it.
+    pub(crate) async fn opening_tick(&mut self, now: f64) {
+        let Some((hash, until)) = self.opening.clone() else {
+            return;
+        };
+        let game = self.game.clone();
+        let found = match self.map.as_ref().map(|l| l.player) {
+            Some(player) => self.find_item(player, &hash).await.map(|f| (player, f)),
+            None => None,
+        };
+        let hull = game.lock().d["ship"]["hitPoints"].as_f64();
+        let free = hull.unwrap_or(1.0) > 0.0 && self.jump.is_none();
+        let reach = game.combat.harvest_distance;
+        let beside = |f: &Found| f.distance <= reach && f.ahead <= reach;
+        let Some((player, found)) = found.filter(|(_, f)| free && beside(f)) else {
+            self.opening = None;
+            let canceled = self.line("0|A|SLC");
+            self.reply(vec![canceled]);
+            game.log("   loot box opening canceled");
+            return;
+        };
+        if now >= until {
+            self.opening = None;
+            self.open_done(player, &hash, found, now).await;
+        }
+    }
+
+    /// `finish_booty`: the key is spent, the content is given.
+    async fn open_done(&mut self, player: lo_core::PlayerId, hash: &str, found: Found, now: f64) {
+        let game = self.game.clone();
+        let kind = found.tip.as_str();
+        let key = game.loot.key(kind).unwrap_or_default();
+        if game.lock().resource(&key) < 1.0 {
+            // sold or spent meanwhile
+            let missing = game.loot.missing_message(kind).unwrap_or_default();
+            let missing = self.line(&format!("0|A|STM|{missing}"));
+            return self.reply(vec![missing]);
+        }
+        if !self.take_item(player, hash, found.load, None).await {
+            return;
+        }
+        let mut msgs = vec![Self::removed(hash)];
+        let got = {
+            let mut p = game.lock();
+            p.add_resource(&key, -1);
+            if let Some(used) = game.loot.ledger(kind) {
+                ranks::note(&mut p, used, "", 0, None);
+            }
+            let got = game.loot.pick_all(&p, kind, &game.cal, now, &mut self.rng);
+            msgs.extend(game.loot.key_line(&p, kind).map(|l| self.line(&l)));
+            for (loot, n) in &got {
+                msgs.extend(self.grant_loot(&mut p, loot, *n, "box", now));
+            }
+            p.ach("box", json!({"tip": kind, "pet": false}));
+            got
+        };
+        if game.loot.comes_back(kind) {
+            let delay = game.loot.respawn_delay(kind, &mut self.rng)
+                * game.settings.multiplier("box_respawn", None);
+            let pos = self.free_spot(700.0);
+            let tip = kind.to_string();
+            let item = Placed::Box {
+                tip,
+                life: 0.0,
+                load: Value::Null,
+                tag: None,
+                only: None,
+            };
+            self.place(delay, pos, item);
+        }
+        self.finish(msgs, Events::new(), now);
+        self.ability_reveal(now);
+        let list: Vec<String> = got.iter().map(|(l, n)| format!("{l} x{n}")).collect();
+        let name = game.loot.name(kind);
+        game.log(&format!("   {name} opened ({key}): {}", list.join(", ")));
     }
 
     /// `collect_tick`: the clicked box, once the ship arrives.

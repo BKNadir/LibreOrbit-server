@@ -264,7 +264,7 @@ côtés.
 ## Fenêtres et sortie (`UIButtonTriggerRequest`, `LogoutCancelRequest`)
 
 `UIButtonTriggerRequest { itemId }` : une fenêtre ordinaire ne reçoit pas de réponse (le fork ne répond qu'à la
-fenêtre de saut `ship_warp` et à Plutus, non portées ; la notification doublée au démarrage est filtrée par
+fenêtre de saut `ship_warp` et à Plutus ; la notification doublée au démarrage est filtrée par
 `social.last_window`). `itemId = "logout"` lance le décompte de sortie (Premium : 5 s) : `exit: in 5.0 s`, puis
 `0|l` et la fermeture de la connexion. `LogoutCancelRequest` annule le décompte s'il tourne (journal
 `exit cancelled`) et envoie toujours `0|t` (`-> exit cancelled`). Vérification : `tools/game_diff … "version,login,
@@ -1297,6 +1297,32 @@ Vérifications : `tests/apotheosis_run.rs` (15 combats entiers et 500 demandes a
 `tools/mode_diff/apotheosis_compare.py` (26 étapes, 0 écart). Le scénario se joue sur une carte plus grande que la 510 : OpenOrbit y fait
 arriver le pilote sous le bord de la carte (10500, 9050 alors qu'elle s'arrête à 6550), dans la radiation. LibreOrbit fait pareil.
 
+## Boîtes à clé : l'ouverture en 3 s (`world.open_booty`, `booty_tick`, `finish_booty`)
+
+Une boîte à clé ne s'ouvre plus d'un coup : le rayon de collecte et son compte à rebours durent 3 s (`loot::OPEN_SEC`). Un second clic répond
+que la collecte est en cours ; partir, sauter ou mourir l'annule, sans perdre la clé. À la fin, la clé est dépensée (avec sa ligne au journal
+de bord), le contenu est donné par la fonction de récompense commune, réglages du panneau compris, et la boîte reviendra ailleurs. La session
+tient l'ouverture (`Session::opening`, `lo-net::pickup`) ; `MapCmd::BoxCheck` et `TakeBox`, devenus inutiles, sont retirés.
+
+Vérification : `tools/booty_diff/compare.py` (21 étapes, 0 écart : sans clé, achat automatique, double clic, départ, argent, paquet, objet).
+
+## Changer de vaisseau (`world.reload_ship`, `ship_warp.py`)
+
+`lo-net::hangar` recharge le vaisseau après un changement dans le hangar ou une nouvelle apparence : `ShipInitializationCommand` et les objets
+de la carte, puis le client redemande le reste (`ReadyRequest`). Chaque vaisseau attend là où il a été laissé : si c'est sur une autre carte,
+le pilote y est emmené. Le téléport de vaisseau (fenêtre, coupon ou 200 uridium moins la remise Premium, décompte de 10 s, annulé par un
+déplacement ou une attaque) suit le même chemin. Différence voulue : un saut de carte pendant le décompte l'annule ; dans OpenOrbit, plus aucun
+téléport n'était alors possible jusqu'à la reconnexion.
+
+Corrigé au passage :
+
+* « à la station » (`docked`) suit la règle d'OpenOrbit : position réelle du vaisseau, en vie, hors combat, sans saut en cours ;
+* l'inventaire complet n'est renvoyé au client que s'il a changé (`SentItems`, `new_counts`), et non plus à chaque changement de carte ;
+* une carte rechargée (réparation, vaisseau) ne compte plus comme une nouvelle connexion pour les quêtes du passe ;
+* une réparation ne remet plus le pilote en combat pendant 5 s.
+
+Vérification : `tools/hangar_diff/compare.py` (25 étapes, 0 écart).
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par
@@ -1521,7 +1547,7 @@ répondent l'état d'inscription (`RzoneRegistrationStatusModule`), comme `Refra
 `event_systems.rs` porte les réponses déterministes de plusieurs systèmes hors de leur état de jeu : Galactic Trek
 (`SpaceSearchRequest` silencieux hors événement, comme `galaxy_trek.handle`) ; la mission urgente
 (`DiminishingQuestAcceptQuestRequest` silencieuse sans mission en attente) ; le warp de vaisseau
-(`ShipWarpRequest` vers un vaisseau sans favori : `msg_swnoactiveships` et `ShipWarpNotAllowedCommand`, journal
+(`ShipWarpRequest`, porté en entier depuis, voir « Changer de vaisseau » ; sans favori : `msg_swnoactiveships` et `ShipWarpNotAllowedCommand`, journal
 `   warp refused: msg_swnoactiveships`) ; le N.O.V.A. (`CaptainActionRequest` `getRosterList` → roster du profil,
 `getResources` → ressource `nova.chip`) ; l'Hyperforge (`QuantumFluidCoreRequest` sans QFC : journal
 `   Hyperforge: no such QFC (N)` et `QuantumFluidCoreDataListCommand` vide) ; et les verrous de sous-attributs

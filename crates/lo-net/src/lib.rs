@@ -14,6 +14,7 @@ mod fire;
 mod gates;
 mod gear;
 mod groups;
+mod hangar;
 mod hits;
 mod hull;
 mod jumps;
@@ -1430,6 +1431,12 @@ struct Session {
     gear_shown: std::collections::HashMap<String, Value>,
     /// The clicked box the ship is flying to, and until when (`collect_wish`).
     wish: Option<(String, f64)>,
+    /// The keyed box that is opening, and until when.
+    opening: Option<(String, f64)>,
+    /// The items the client was told about.
+    sent_items: lo_game::shop::SentItems,
+    /// The ship warp that counts down.
+    warp: Option<hangar::Warp>,
     /// The repair robot, the shield refill and the combat music.
     hull: hull::Hull,
     /// When the map's last hit reached the ship (`last_hurt`).
@@ -1706,6 +1713,9 @@ impl Session {
             abilities: Default::default(),
             gear_shown: Default::default(),
             wish: None,
+            opening: None,
+            sent_items: Default::default(),
+            warp: None,
             hull: Default::default(),
             hurt_at: Default::default(),
             rng: Random::default(),
@@ -2531,6 +2541,8 @@ impl Session {
                     self.fire_tick(now).await;
                     self.hull_tick(now).await;
                     self.wish_tick(now).await;
+                    self.opening_tick(now).await;
+                    let _ = self.warp_tick(now).await;
                     self.gear_tick(now);
                     self.jump_cpu_tick(now).await;
                     self.ability_tick(now).await;
@@ -3980,6 +3992,7 @@ impl Session {
                         &game.skill_tree,
                         &self.menu.status_cache,
                         &mut p,
+                        &mut self.sent_items,
                         now,
                     ));
                     msgs.extend(pet::login_msgs(&game.items, &game.settings, &mut p, now));
@@ -4118,6 +4131,8 @@ impl Session {
                     let _ = link.handle.try_send(lo_world::MapCmd::Resync {
                         player: link.player,
                     });
+                    (self.near_gate, self.gate_peace) = (None, false);
+                    (self.station_inside, self.equip_ready) = (None, None);
                     let again = self.mode_resend(self.here());
                     self.reply(again);
                 }
@@ -4163,67 +4178,8 @@ impl Session {
                     let _ = self.write(self.game.encode_msgs(cbs));
                 }
                 let now = lo_core::pytime::now();
-                // game.py: another company's map or 4-X: the PvP warning hint (once).
-                let pvp = {
-                    let map_name = self.game.links.name(map_id);
-                    let comp = self.game.links.company(map_id);
-                    let own = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        p.d["pilot"].get("factionId").and_then(Value::as_i64)
-                    };
-                    (comp.is_some() && comp != own) || map_name.starts_with("4-")
-                };
-                if pvp {
-                    let hint = {
-                        let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        let log = |s: &str| self.game.log(s);
-                        lo_game::tips::show(
-                            &self.game.settings,
-                            &mut p,
-                            lo_game::tips::PVP_WARNING,
-                            &log,
-                        )
-                    };
-                    if !hint.is_empty() {
-                        self.send_bundle(hint, "quest: map").await?;
-                    }
-                }
-                // game.py: ach_event('login') — the level completes the achievement counters. The notices come
-                // after the world started (the client drops ACG while its map is not loaded).
-                let ach = {
-                    let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let log = |s: &str| self.game.log(s);
-                    let mut msgs = self.game.achievement.sync(&mut p, now, &log);
-                    msgs.extend(self.game.achievement.title_msgs(&p, &self.game.items));
-                    p.mark_dirty();
-                    msgs
-                };
-                if !ach.is_empty() {
-                    self.send_bundle(ach, "achievement").await?;
-                }
-                // game.py: pass_event('login'), then pass_event('level', value=level)
-                self.pass_event("login", None, now).await?;
-                let level = {
-                    let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    p.d["pilot"]
-                        .get("level")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(1)
-                };
-                self.pass_event("level", Some(level), now).await?;
-                // game.py: event_tips — the running event's description once per period.
-                let tips = {
-                    let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let specs = lo_game::event_maps::specs(&self.game.cal, now);
-                    let period =
-                        |k: &str| self.game.cal.period(k, now).map_or(0.0, |(start, _)| start);
-                    let log = |s: &str| self.game.log(s);
-                    lo_game::tips::event_tips(&self.game.settings, &mut p, &specs, &period, &log)
-                };
-                if !tips.is_empty() {
-                    self.send_bundle(tips, "event notice").await?;
-                }
                 if !had_map {
+                    self.map_started(map_id, now).await?;
                     self.group_login().await?;
                 }
                 self.trade_ready();
@@ -4731,10 +4687,7 @@ impl Session {
                 };
                 self.send_bundle(msgs, "hangar: design").await?;
                 if reload {
-                    // the design's own values on the ship; the full reload is the ship initialization, sent at login
-                    self.game.log(
-                        "   LibreOrbit: ship reload after a change of appearance not ported yet",
-                    );
+                    self.hangar_model().await?;
                 }
                 Ok(())
             }
@@ -5575,13 +5528,13 @@ impl Session {
                     .await
             }
             "CaptainActionRequest" => {
+                let at_station = self.docked();
                 let msgs = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let now = lo_core::pytime::now();
                     let log = |s: &str| game.log(s);
-                    let at_station = self.at_station(&p);
                     let items = &game.items;
                     let modules = &game.ship_modules;
                     let skills = &game.skill_tree;
@@ -5609,6 +5562,14 @@ impl Session {
                 self.send_bundle(msgs, "yeni sistem: CaptainActionRequest")
                     .await
             }
+            "ShipWarpRequest" => {
+                let sid = d.msg.int("shipId").unwrap_or(0).to_string();
+                let msgs = self.warp_request(&sid).await;
+                if msgs.is_empty() {
+                    return Ok(());
+                }
+                self.send_bundle(msgs, "sosyal: ShipWarpRequest").await
+            }
             _ if event_systems::EventSystems::handles(name) => {
                 let kind = name.to_string();
                 let msgs = {
@@ -5618,12 +5579,11 @@ impl Session {
                     let now = lo_core::pytime::now();
                     let log = |s: &str| game.log(s);
                     game.event_systems
-                        .handle(&kind, &f, &mut p, &game.cal, now, &game.items, &log)
+                        .handle(&kind, &f, &mut p, &game.cal, now, &log)
                 };
                 match msgs {
                     Some(msgs) if !msgs.is_empty() => {
                         let note = match name {
-                            "ShipWarpRequest" => format!("sosyal: {name}"),
                             "CaptainActionRequest"
                             | "QuantumFluidCoreRequest"
                             | "LockAttributeItemRerollRequest" => {
@@ -7081,176 +7041,7 @@ impl Session {
                     self.game.log(&format!("   Spaceball box {h}"));
                     return Ok(());
                 }
-                if self.pickup(&h, false).await {
-                    return Ok(());
-                }
-                let Some(player) = self.map.as_ref().map(|l| l.player) else {
-                    return Ok(());
-                };
-                let Some(mut kind) = self
-                    .map_ask(|reply| lo_world::MapCmd::BoxCheck {
-                        player,
-                        hash: h.clone(),
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                else {
-                    return Ok(());
-                };
-                // A keyed box stays on the ground without its key (`world.py`: `open_booty`). The green key may
-                // be bought silently when Settings > Gameplay has `autoBuyGreenBootyKeys` on.
-                if let Some(key) = self.game.loot.key(&kind) {
-                    let has_key = {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        p.resource(&key) >= 1.0
-                    };
-                    if !has_key {
-                        if key == "resource_booty-key" {
-                            let auto = {
-                                let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                p.gameplay("autoBuyGreenBootyKeys")
-                            };
-                            if !auto {
-                                let _ = self.write(self.game.encode_msgs(vec![(
-                                    "LegacyModule".to_string(),
-                                    json!({"message": "0|A|STM|msg_booty-key-green_auto_buy_not_active"}),
-                                )]));
-                                return Ok(());
-                            }
-                            let docked = self.docked();
-                            let bought = {
-                                let game = self.game.clone();
-                                let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                let f = json!({"lootId": &key, "amount": 1});
-                                let log = |s: &str| game.log(s);
-                                game.shop.buy(
-                                    &game.items,
-                                    &game.ship_modules,
-                                    &game.skill_tree,
-                                    &game.settings,
-                                    Some(&game.cal),
-                                    &mut p,
-                                    &self.menu.status_cache,
-                                    &mut self.rng,
-                                    &f,
-                                    true,
-                                    docked,
-                                    now,
-                                    &log,
-                                )
-                            };
-                            if let Some(msgs) = bought.filter(|m| !m.is_empty()) {
-                                self.send_bundle(msgs, "auto-buy green key").await?;
-                            }
-                            let has_key = {
-                                let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                p.resource(&key) >= 1.0
-                            };
-                            if !has_key {
-                                let _ = self.write(self.game.encode_msgs(vec![(
-                                    "LegacyModule".to_string(),
-                                    json!({"message": "0|A|STM|msg_booty-key-green_no_uridium_for_auto_buy"}),
-                                )]));
-                                return Ok(());
-                            }
-                        } else {
-                            let message = self.game.loot.missing_message(&kind).unwrap_or_default();
-                            let _ = self.write(self.game.encode_msgs(vec![(
-                                "LegacyModule".to_string(),
-                                json!({"message": format!("0|A|STM|{message}")}),
-                            )]));
-                            return Ok(());
-                        }
-                    }
-                }
-                // Take the box (it may have been removed while the purchase ran).
-                let mut taken = false;
-                if let Some(current) = self
-                    .map_ask(|reply| lo_world::MapCmd::TakeBox {
-                        player,
-                        hash: h.clone(),
-                        reply,
-                    })
-                    .await
-                    .flatten()
-                {
-                    kind = current;
-                    taken = true;
-                }
-                if taken {
-                    // The contents: `npc.json`'s bonus_boxes for a BONUS_BOX, `loot.py`'s draw for a keyed box.
-                    let mut gained: Vec<(String, i64)> = Vec::new();
-                    if self.game.loot.key(&kind).is_some() {
-                        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        gained =
-                            self.game
-                                .loot
-                                .pick_all(&p, &kind, &self.game.cal, now, &mut self.rng);
-                    }
-                    // The map sends the box's `RemoveCollectableCommand`; here come the key and the loot lines.
-                    let mut msgs: Vec<Msg> = Vec::new();
-                    if let Some(key) = self.game.loot.key(&kind) {
-                        let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        p.add_resource(&key, -1);
-                        if let Some(line) = self.game.loot.key_line(&p, &kind) {
-                            msgs.push(("LegacyModule".to_string(), json!({"message": line})));
-                        }
-                    }
-                    if !gained.is_empty() {
-                        let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                        for (loot, n) in &gained {
-                            match loot.as_str() {
-                                "credits" | "currency_credits" => {
-                                    self.game.tax(&mut p, *n, "collect_bonusbox");
-                                    lo_game::ranks::gain_currency(
-                                        &mut p,
-                                        "credits",
-                                        *n,
-                                        Some("collect_bonusbox"),
-                                        "",
-                                    );
-                                }
-                                "uridium" | "currency_uridium" => lo_game::ranks::gain_currency(
-                                    &mut p,
-                                    "uridium",
-                                    *n,
-                                    Some("collect_bonusbox"),
-                                    "",
-                                ),
-                                "currency_experience" => lo_game::ranks::gain_currency(
-                                    &mut p,
-                                    "ep",
-                                    *n,
-                                    Some("collect_bonusbox"),
-                                    "",
-                                ),
-                                "currency_honour" => lo_game::ranks::gain_currency(
-                                    &mut p,
-                                    "honourPoints",
-                                    *n,
-                                    Some("collect_bonusbox"),
-                                    "",
-                                ),
-                                _ => {
-                                    lo_game::ranks::add_resource(
-                                        &self.game.items,
-                                        &mut p,
-                                        loot,
-                                        *n,
-                                    );
-                                }
-                            }
-                            msgs.push((
-                                "LegacyModule".to_string(),
-                                json!({"message": format!("0|LM|ST|LOT|{loot}|{n}")}),
-                            ));
-                        }
-                        p.mark_dirty();
-                    }
-                    self.write(self.game.encode_msgs(msgs))?;
-                    self.game.log(&format!("   collected box {h} ({kind})"));
-                }
+                self.pickup(&h, false).await;
                 Ok(())
             }
             "HarvestRequest" => {
@@ -7489,37 +7280,7 @@ impl Session {
                     self.game
                         .log(&format!("   repair coupon used (left {})", vouchers - 1));
                 }
-                // `world.reload_msgs`: `@gemi` and the map's objects; the client's `ReadyRequest` then rebuilds
-                // the ready bundle and the map announces itself again (`world.resend`).
-                let seed = self
-                    .game
-                    .templates
-                    .entry
-                    .get("seed")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let reload = {
-                    let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let w = self.game.world(&seed, now);
-                    let mut msgs = Vec::new();
-                    if let Some(g) = bundles::gemi(&w, &mut p) {
-                        msgs.push(g);
-                    }
-                    for (name, a) in
-                        self.game
-                            .templates
-                            .world_msgs(&self.game.links, map_id, "entry", None)
-                    {
-                        if name == "AssetCreateCommand" {
-                            msgs.push((name, a));
-                        }
-                    }
-                    msgs
-                };
-                self.map_ready
-                    .store(false, std::sync::atomic::Ordering::SeqCst);
-                self.map_pending = true;
-                self.write(self.game.encode_msgs(reload))?;
+                self.reload_client()?;
                 Ok(())
             }
             "JumpRequest" => {
@@ -7856,14 +7617,16 @@ impl Session {
                 if item == "logout" {
                     self.logout_start();
                 } else {
-                    // `social.window`: the notification arrives twice at startup, the reply goes once; the warp
-                    // window (`ship_warp.py`) is not ported
+                    // `social.window`: the notification arrives twice at startup, the reply goes once
                     let now = lo_core::pytime::now();
                     let duplicate = self
                         .last_window
                         .as_ref()
                         .is_some_and(|(last, at)| *last == item && now - *at < 1.0);
-                    let _ = duplicate;
+                    if item == "ship_warp" && !duplicate {
+                        let msgs = self.warp_window();
+                        self.send_bundle(msgs, "pencere: ship_warp").await?;
+                    }
                     if item == "plutus" {
                         self.reply(self.plutus_window(now));
                     }
@@ -8820,39 +8583,8 @@ impl Session {
                 self.send_bundle(msgs, "sosyal: AuctionTestRequest").await
             }
             "HangarShipActivateShipRequest" => {
-                // switching ships in the hangar at the station (the reload that follows is not ported)
                 let sid = d.msg.int("shipId").unwrap_or(0).to_string();
-                let (msgs, reload) = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let in_station = self.at_station(&p);
-                    let (mut msgs, reload) = game.shop.activate(
-                        &game.items,
-                        &game.ship_modules,
-                        &game.skill_tree,
-                        &game.settings,
-                        Some(&game.cal),
-                        &game.links,
-                        &mut p,
-                        &mut self.rng,
-                        &sid,
-                        in_station,
-                        true,
-                        lo_core::pytime::now(),
-                        &|s| game.log(s),
-                    );
-                    if reload {
-                        msgs.extend(self.after_fitting(&mut p, false));
-                    }
-                    (msgs, reload)
-                };
-                self.send_bundle(msgs, "hangar: activate ship").await?;
-                if reload {
-                    self.game.log(
-                        "   LibreOrbit: ship reload after the switch not ported yet (ShipInitializationCommand)",
-                    );
-                }
-                Ok(())
+                self.hangar_activate(&sid).await
             }
             "AchievementListRequest" => {
                 let msgs = {
@@ -9131,10 +8863,68 @@ impl Session {
         )
     }
 
-    /// `docked`: can the equipment change now — at a station or with no map loaded (`shop.docked`).
-    fn docked(&self) -> bool {
-        let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-        self.at_station(&p)
+    /// What comes with a new map, not with the same one loaded again.
+    async fn map_started(&mut self, map_id: i64, now: f64) -> std::io::Result<()> {
+        // game.py: another company's map or 4-X: the PvP warning hint (once).
+        let pvp = {
+            let map_name = self.game.links.name(map_id);
+            let comp = self.game.links.company(map_id);
+            let own = {
+                let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+                p.d["pilot"].get("factionId").and_then(Value::as_i64)
+            };
+            (comp.is_some() && comp != own) || map_name.starts_with("4-")
+        };
+        if pvp {
+            let hint = {
+                let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+                let log = |s: &str| self.game.log(s);
+                lo_game::tips::show(
+                    &self.game.settings,
+                    &mut p,
+                    lo_game::tips::PVP_WARNING,
+                    &log,
+                )
+            };
+            if !hint.is_empty() {
+                self.send_bundle(hint, "quest: map").await?;
+            }
+        }
+        // game.py: ach_event('login') — the level completes the achievement counters. The notices come
+        // after the world started (the client drops ACG while its map is not loaded).
+        let ach = {
+            let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            let log = |s: &str| self.game.log(s);
+            let mut msgs = self.game.achievement.sync(&mut p, now, &log);
+            msgs.extend(self.game.achievement.title_msgs(&p, &self.game.items));
+            p.mark_dirty();
+            msgs
+        };
+        if !ach.is_empty() {
+            self.send_bundle(ach, "achievement").await?;
+        }
+        // game.py: pass_event('login'), then pass_event('level', value=level)
+        self.pass_event("login", None, now).await?;
+        let level = {
+            let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            p.d["pilot"]
+                .get("level")
+                .and_then(Value::as_i64)
+                .unwrap_or(1)
+        };
+        self.pass_event("level", Some(level), now).await?;
+        // game.py: event_tips — the running event's description once per period.
+        let tips = {
+            let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            let specs = lo_game::event_maps::specs(&self.game.cal, now);
+            let period = |k: &str| self.game.cal.period(k, now).map_or(0.0, |(start, _)| start);
+            let log = |s: &str| self.game.log(s);
+            lo_game::tips::event_tips(&self.game.settings, &mut p, &specs, &period, &log)
+        };
+        if !tips.is_empty() {
+            self.send_bundle(tips, "event notice").await?;
+        }
+        Ok(())
     }
 
     /// Portal jump (`game.change_map`): leaves the old map, `JumpToServerCommand`, then the new map's entry.
@@ -9251,9 +9041,9 @@ impl Session {
     /// `world.check_gates`: on entering or leaving a portal or a safe zone, and when the equipment-ready state
     /// changes, the beacon goes out with the portal's availability and the equipment notice.
     async fn check_gates(&mut self, now: f64) {
-        // `world.step`: no gate check while the jump countdown runs, and no world before the client's
+        // `world.step`: no gate check while the jump countdown runs, nor on a new map before the client's
         // `ReadyRequest` starts it (OpenOrbit builds the new map's World only then).
-        if self.jump.is_some() || self.map_pending || self.map.is_none() {
+        if self.jump.is_some() || self.map.is_none() {
             return;
         }
         let Some(pos) = self.map_pos().await else {
@@ -10457,6 +10247,7 @@ impl Session {
             self.map = Some(link);
             self.forget_stance();
             self.carry_infection();
+            (self.opening, self.warp) = (None, None);
             self.jump_cpu = jumps::JumpCpu::new(now);
             self.tech = tech::Tech::new(game, map_id, now);
             self.abilities = abilities::Abilities::new(game, now);

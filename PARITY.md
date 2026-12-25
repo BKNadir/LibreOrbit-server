@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **64 complets**, 35 partiels,
+- Modules Python : **65 complets**, 34 partiels,
   22 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -184,9 +184,9 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `HallOfFameDataListRequest` — `tools/game_diff` hof_events (types 0, 2, 4 : identiques octet pour octet)
 - [x] `HallOfFamePagesRequest` — `tools/game_diff` hof_pages (types 1 et 2 : identiques octet pour octet)
 - [x] `HallOfFameTopRequest` — `tools/game_diff` hof_top (pages 18, 1, 2, 17 : identiques octet pour octet, page des PNJ comprise) ; pages des clans : `tools/clan_diff`
-- [x] `HangarShipActivateShipRequest` — `tools/game_diff` activate (vaisseau inconnu, vaisseau déjà actif, bascule vers un vaisseau acheté : réponses et stats identiques) ; rechargement du vaisseau (`ShipInitializationCommand`, monde) non porté
+- [x] `HangarShipActivateShipRequest` — `tools/game_diff` activate (vaisseau inconnu, vaisseau déjà actif, bascule vers un vaisseau acheté : réponses et stats identiques) ; rechargement du vaisseau et changement de carte : `tools/hangar_diff`
 - [x] `HangarShipAutoBuyCpuAmmoRequest` — `tools/game_diff` auto_buy_ammo (CPU acheté puis munition choisie : succès et refus identiques octet pour octet)
-- [x] `HangarShipChangeShipModelRequest` — `tools/game_diff` model (refus vaisseau inconnu, refus design inconnu, apparence inchangée ; rechargement du vaisseau à faire)
+- [x] `HangarShipChangeShipModelRequest` — `tools/game_diff` model (refus vaisseau inconnu, refus design inconnu, apparence inchangée) et `tools/hangar_diff` (nouvelle apparence, rechargement)
 - [x] `HangarShipMoveItemsRequest` — `tools/game_diff` hangar_move (retirer, remettre, sur un drone)
 - [x] `HarvestRequest` — `crates/lo-testkit/tests/network_scenario.rs` (objet du scénario ramassé, minerai couvert par `map_sim`) ; `tools/game_diff` harvest (hash inconnu : silence identique)
 - [x] `HintWindowClosedRequest` — `tools/game_diff` hint (aucune réponse ; `hints_closed` identique dans les deux profils)
@@ -225,7 +225,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `TrackVariableRequest` — aucune réponse ni journal, comme le fork (requête silencieuse)
 - [x] `TradeRequest` — `tools/trade_diff` (raffinerie, marchand 5-2, HM-7, P.E.T. ; 0 écart) ; station de combat à porter
 - [x] `TradeSellOreRequest` — `tools/trade_diff` (ventes, refus, Palladium, HM-7, P.E.T. ; 0 écart) ; station de combat à porter
-- [x] `UIButtonTriggerRequest` — `tools/game_diff` button (aucune réponse ; sortie : décompte de 5 s, `0|l`, déconnexion) — fenêtres ship_warp/Plutus non portées
+- [x] `UIButtonTriggerRequest` — `tools/game_diff` button (aucune réponse ; sortie : décompte de 5 s, `0|l`, déconnexion) ; fenêtre du téléport de vaisseau : `tools/hangar_diff`
 - [x] `UIWindowUpdateRequest` — `tools/game_diff` window_update (position/taille dans `ui` identiques, journal identique) ; fenêtres d'événement et bouton de paiement non portés
 - [x] `UpLevelSkillTreeRequest` — `tools/game_diff` skill_up (aucune compétence, prérequis : refus identiques octet pour octet) ; succès (points, Seprom du Skylab) sans réponse
 - [x] `UridiumBankClaimRequest` — `tools/game_diff` bank (refus sans accumulation, achat avec `--bank` : journal, monnaie et `UridiumBankInfoCommand` identiques) ; `BANK.accrue` suit `Profile.gain` (quêtes/monde), non porté
@@ -368,7 +368,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.31 `ship_warp.py` (1)
 
-- [x] `ShipWarpRequest` — `tools/game_diff` ship_warp (vaisseau sans favori : `msg_swnoactiveships` et `ShipWarpNotAllowedCommand`, journal `warp refused`, identiques) ; warp réel à porter
+- [x] `ShipWarpRequest` — `tools/game_diff` ship_warp (vaisseau sans favori : `msg_swnoactiveships` et `ShipWarpNotAllowedCommand`, journal `warp refused`, identiques) et `tools/hangar_diff` (téléport contre un coupon, annulation par un déplacement, uridium manquant)
 
 ### 1.32 `shop.py` (19)
 
@@ -522,7 +522,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `legacy_protocol.py` | 88 | lo-game::items (`legacy`, `loot_line`, `stm`, `parse`) et lo-protocol ; les clés `i` et `XCP` relèvent de `world.py` |
 | [ ] | `live_status.py` | 105 | à porter |
 | [x] | `login_calendar.py` | 79 | lo-game::login_calendar (`tools/profile_diff`) |
-| [x] | `loot.py` | 123 | lo-game::loot (`crates/lo-game/tests/loot.rs`, fixture de `tools/loot_diff/gen_fixture.py` : apparitions, délais, objets uniques, tirages semés, compteurs de clés) ; la collecte par le monde reste à faire |
+| [x] | `loot.py` | 123 | lo-game::loot (`crates/lo-game/tests/loot.rs`, fixture de `tools/loot_diff/gen_fixture.py` : apparitions, délais, objets uniques, tirages semés, compteurs de clés) et lo-net::pickup (ouverture en 3 s, `tools/booty_diff`) |
 | [ ] | `low.py` | 338 | à porter |
 | [x] | `mail.py` | 317 | lo-game::mail (`tools/game_diff` mail_*) |
 | [x] | `map_layout.py` | 253 | lo-game::map_layout (`tools/map_diff`) |
@@ -567,7 +567,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres à porter |
 | [~] | `ship_ability.py` | 781 | lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus |
 | [x] | `ship_module.py` | 344 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
-| [~] | `ship_warp.py` | 126 | refus sans vaisseau favori et fenêtre du warp ; warp réel (paiement, décompte, changement de vaisseau) à faire |
+| [x] | `ship_warp.py` | 126 | lo-net::hangar (`tools/hangar_diff`) |
 | [~] | `shop.py` | 2733 | connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire |
 | [x] | `skill_tree.py` | 181 | lo-game::skill_tree (état, niveaux, prérequis, mods, bouclier, liste, conversion, montée de niveau, reset ; tests `cargo test -p lo-game skill_tree`) |
 | [x] | `skylab.py` | 623 | lo-game::skylab (page des modules, production hors ligne, événements d'une seconde, upgrades et achats instantanés, abandon, marche/arrêt, transport normal/rapide/fini, robots, reçus ; `tools/game_diff` skylab_* et tick) |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **154 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 64 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **154 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

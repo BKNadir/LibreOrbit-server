@@ -453,12 +453,6 @@ pub enum MapCmd {
         type_id: i64,
         pos: Pos,
     },
-    /// Is a box within the harvest reach? -> its type (the box stays).
-    BoxCheck {
-        player: PlayerId,
-        hash: String,
-        reply: tokio::sync::oneshot::Sender<Option<String>>,
-    },
     /// The box or ore of that hash.
     FindItem {
         player: PlayerId,
@@ -478,12 +472,6 @@ pub enum MapCmd {
         delay: f64,
         pos: Pos,
         item: crate::loot::Placed,
-    },
-    /// Takes a box within the reach -> its type and its `RemoveCollectableCommand`.
-    TakeBox {
-        player: PlayerId,
-        hash: String,
-        reply: tokio::sync::oneshot::Sender<Option<String>>,
     },
     /// Mines an ore within the reach -> its type and its `RemoveCollectableCommand`.
     HarvestOre {

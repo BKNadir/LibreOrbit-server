@@ -472,14 +472,6 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     type_id,
                     pos,
                 }) => state.add_mine(hash, type_id, pos),
-                Some(MapCmd::BoxCheck {
-                    player,
-                    hash,
-                    reply,
-                }) => {
-                    let kind = state.box_check(player, &hash, clock.now());
-                    let _ = reply.send(kind);
-                }
                 Some(MapCmd::FindItem {
                     player,
                     hash,
@@ -498,14 +490,6 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 }
                 Some(MapCmd::Place { delay, pos, item }) => {
                     state.place(clock.now() + delay, pos, item);
-                }
-                Some(MapCmd::TakeBox {
-                    player,
-                    hash,
-                    reply,
-                }) => {
-                    let kind = state.take_box(player, &hash, clock.now());
-                    let _ = reply.send(kind);
                 }
                 Some(MapCmd::HarvestOre {
                     player,

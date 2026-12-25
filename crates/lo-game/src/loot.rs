@@ -12,6 +12,9 @@ use std::collections::HashMap;
 /// The Epic package row (`PACKAGE`).
 const PACKAGE: &str = "package";
 const BL_CACHE: &str = "UNSTABLE_BLACKLIGHT_CACHE";
+pub const GREEN_KEY: &str = "resource_booty-key";
+/// How long a box takes to open: whole seconds, for the client's counter.
+pub const OPEN_SEC: i64 = 3;
 
 pub struct Loot {
     /// `boxes.json`'s `boxes`.
@@ -402,6 +405,22 @@ impl Loot {
             .get("key")
             .and_then(Value::as_str)
             .map(str::to_string)
+    }
+
+    pub fn name<'a>(&'a self, kind: &'a str) -> &'a str {
+        let name = self.box_(kind).and_then(|b| b.get("name"));
+        name.and_then(Value::as_str).unwrap_or(kind)
+    }
+
+    /// The logbook's line for its key.
+    pub fn ledger(&self, kind: &str) -> Option<&str> {
+        self.box_(kind)?.get("ledger")?.as_str()
+    }
+
+    /// Another one appears after it.
+    pub fn comes_back(&self, kind: &str) -> bool {
+        self.box_(kind)
+            .is_some_and(|b| b.get("renew_sec").is_some_and(Value::is_array))
     }
 
     /// `key_line`: the HUD key counter (`0|A|<code>|<count>`), or None for a key with no counter.

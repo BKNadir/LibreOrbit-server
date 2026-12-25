@@ -68,6 +68,10 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Kristallon Apotheosis: `tools/mode_diff/apotheosis_compare.py`, same arguments (last week's ranking, the collection, the portal, the fight won,
     a death and the fight taken up again, the escape; about 9 minutes, on a larger map and with short delays in a copy of the data; run it in the
     background); whole fights with one seed in `crates/lo-game/tests/apotheosis_run.rs` (fixture from `gen_apotheosis_fixture.py`);
+  * keyed loot boxes: `tools/booty_diff/compare.py`, same arguments (no key, a green key bought by itself, a second click, a box left while it
+    opens, money, a package and an item; about 90 s, with one known reward a box in a copy of the data);
+  * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
+    warp for a voucher, its refusals and its cancelation; about 90 s);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

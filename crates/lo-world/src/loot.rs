@@ -45,6 +45,8 @@ pub struct OreEntity {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub distance: f64,
+    /// From where the ship is heading.
+    pub ahead: f64,
     pub pos: Pos,
     pub home: Pos,
     /// The client's `boxType`, or the ore's type.
@@ -102,7 +104,7 @@ impl MapState {
             return None;
         }
         self.take_box(player, &hash, now)?;
-        // The skeleton's fixed reward (the session computes the real loot on `TakeBox`).
+        // The skeleton's fixed reward (the session gives the real one).
         self.reward(player, reward.clone());
         Some(reward)
     }
@@ -118,13 +120,6 @@ impl MapState {
         }
         self.remove_ore(player, &hash);
         Some(amount)
-    }
-
-    /// The box's type if it is within the reach (`BoxCheck`: the box stays).
-    pub fn box_check(&self, player: PlayerId, hash: &str, now: f64) -> Option<String> {
-        let p = self.pos_of(player, now)?;
-        let b = self.boxes.values().find(|b| b.hash == hash)?;
-        (b.pos.distance(p) <= self.harvest.max(0.0)).then(|| b.tip.clone())
     }
 
     /// Takes a box within the reach: removes it, tells the client and returns its type.
@@ -147,10 +142,13 @@ impl MapState {
     /// The box or ore of that hash, wherever the ship is.
     pub fn find_item(&self, player: PlayerId, hash: &str, now: f64) -> Option<Found> {
         let here = self.pos_of(player, now)?;
+        let mover = &self.ship(player)?.mover;
+        let bound = Pos::new(mover.x1, mover.y1);
         if let Some(b) = self.boxes.values().find(|b| b.hash == hash) {
             let faction = |p| self.ship(p).map_or(0, |s| i64::from(s.faction));
             return Some(Found {
                 distance: b.pos.distance(here),
+                ahead: b.pos.distance(bound),
                 pos: b.pos,
                 home: b.pos,
                 tip: b.tip.clone(),
@@ -165,6 +163,7 @@ impl MapState {
         let o = self.ores.values().find(|o| o.hash == hash)?;
         Some(Found {
             distance: o.pos.distance(here),
+            ahead: o.pos.distance(bound),
             pos: o.pos,
             home: o.home,
             tip: String::new(),

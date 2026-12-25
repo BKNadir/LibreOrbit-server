@@ -1762,7 +1762,6 @@ impl MapState {
                                  "additionalAttribute": "", "count": 1, "activated": true}),
                 }]));
             }
-            let _ = ship.out.send(SessionMsg::Damaged { hp, shield });
         }
     }
 
