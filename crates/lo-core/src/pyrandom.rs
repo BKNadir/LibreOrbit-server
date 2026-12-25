@@ -149,6 +149,55 @@ impl Random {
         mu + z * sigma
     }
 
+    /// `normalvariate(mu, sigma)` (Kinderman and Monahan).
+    pub fn normalvariate(&mut self, mu: f64, sigma: f64) -> f64 {
+        let magic = 4.0 * (-0.5f64).exp() / 2f64.sqrt();
+        loop {
+            let u1 = self.random();
+            let u2 = 1.0 - self.random();
+            let z = magic * (u1 - 0.5) / u2;
+            if z * z / 4.0 <= -u2.ln() {
+                return mu + z * sigma;
+            }
+        }
+    }
+
+    /// `lognormvariate(mu, sigma)`.
+    pub fn lognormvariate(&mut self, mu: f64, sigma: f64) -> f64 {
+        self.normalvariate(mu, sigma).exp()
+    }
+
+    /// `gammavariate(alpha, 1.0)` for alpha > 1 (Cheng).
+    fn gamma(&mut self, alpha: f64) -> f64 {
+        assert!(alpha > 1.0, "gamma: only for alpha > 1");
+        let ainv = (2.0 * alpha - 1.0).sqrt();
+        let bbb = alpha - 4f64.ln();
+        let ccc = alpha + ainv;
+        loop {
+            let u1 = self.random();
+            if !(1e-7 < u1 && u1 < 0.9999999) {
+                continue;
+            }
+            let u2 = 1.0 - self.random();
+            let v = (u1 / (1.0 - u1)).ln() / ainv;
+            let x = alpha * v.exp();
+            let z = u1 * u1 * u2;
+            let r = bbb + ccc * v - x;
+            if r + 1.0 + 4.5f64.ln() - 4.5 * z >= 0.0 || r >= z.ln() {
+                return x;
+            }
+        }
+    }
+
+    /// `betavariate(alpha, beta)` for parameters above 1.
+    pub fn betavariate(&mut self, alpha: f64, beta: f64) -> f64 {
+        let y = self.gamma(alpha);
+        if y == 0.0 {
+            return 0.0;
+        }
+        y / (y + self.gamma(beta))
+    }
+
     /// `getrandbits(k)` for k <= 64.
     pub fn getrandbits(&mut self, k: u32) -> u64 {
         assert!(k <= 64, "getrandbits: at most 64 bits");

@@ -74,7 +74,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     `--prime` for the aliens' raid at 19 h); two days of one pilot's asteroids with one seed in `crates/lo-game/tests/cbs_run.rs`
     (fixture from `tools/cbs_diff/gen_fixture.py`);
   * bots: `crates/lo-bots/tests/personality.rs` (names, rosters, moods, memories and habits with the same seeds; fixture from
-    `tools/bots_diff/gen_personality.py`), `catalog.rs` (worth of drawn equipments and of the maps, prices, routes; `gen_catalog.py`);
+    `tools/bots_diff/gen_personality.py`), `catalog.rs` (worth of drawn equipments and of the maps, prices, routes; `gen_catalog.py`),
+    `state.rs` (the record, the play style, sessions, rewards, events and deaths step by step; `gen_state.py`, with `TZ=Europe/Paris`);
   * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
     warp for a voucher, its refusals and its cancelation; about 90 s);
   * the panel's game menus: `tools/panel_diff/channel_compare.py`, same arguments (Shop, Hangar, Skylab, Auction and Season pages, every operation and
@@ -110,7 +111,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; target crates still empty (see MIGRATION.md): lo-client, lo-bots, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records and habits so far); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

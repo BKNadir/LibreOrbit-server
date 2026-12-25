@@ -1702,3 +1702,12 @@ armes à particules, P.E.T.), rendement et danger d'une carte, trajets, minerais
 panneau, est maintenant dans `lo-game::shop_catalog` pour servir aux deux.
 
 Vérification : `crates/lo-bots/tests/catalog.rs` (400 équipements tirés, tous les prix, 500 évaluations de cartes, 500 trajets).
+
+### Dossier et style de jeu d'un bot (`bot/state.py`, `bot/playstyle.py`, `bot/game_settings.py`)
+
+`lo-bots::bot` : fiche du pilote (progression, dépenses, bonus, statistiques, événements), horloge réelle ou simulée. `lo-bots::playstyle` :
+talents, goûts, manies, façon de dépenser, apprentissage, motivation, sessions, forfaits d'uridium, cartes évitées après une mort.
+`lo-bots::rules` : réglages de jeu propres au pack. L'humeur, la mémoire et le style vivent à part pendant l'exécution et retournent dans la
+fiche à l'enregistrement.
+
+Vérification : `crates/lo-bots/tests/state.rs`, 45 pilotes suivis sur 45 étapes chacun, toutes les réponses comparées après chaque étape.

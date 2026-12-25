@@ -1,10 +1,13 @@
 //! Bots and pilot: server-side players (`bot/`, `pilot/`).
 
+pub mod bot;
 pub mod catalog;
 pub mod gear;
 pub mod languages;
 pub mod name_style;
 pub mod personality;
+pub mod playstyle;
+pub mod rules;
 
 use serde_json::Value;
 

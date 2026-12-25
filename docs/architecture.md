@@ -56,7 +56,8 @@ crates/
   lo-server/     assemblage des services (`libreorbit serve`)          ✅
   lo-probe/      client de test scripté (outil de développement)        ✅
   lo-testkit/    exemples de comparaison et scénario réseau            ✅
-  lo-client/, lo-bots/  crates cibles encore vides (voir MIGRATION.md)
+  lo-bots/              bots (fiches, style de jeu, catalogue ; pas encore en jeu)
+  lo-client/            crate cible encore vide (voir MIGRATION.md)
   libreorbit/    l'exécutable (`web`, `game`, `panel`, `serve`)        ✅
 frontend/        copie versionnée, voir docs/frontend.md
   openorbit/     interface d'OpenOrbit (server/panel/ui), inchangée

@@ -37,6 +37,24 @@ pub enum Currency {
     Uridium,
 }
 
+impl Currency {
+    /// Its field in a bot's record.
+    pub fn key(self) -> &'static str {
+        match self {
+            Currency::Credits => "credits",
+            Currency::Uridium => "uridium",
+        }
+    }
+
+    /// The name in the prices.
+    pub fn code(self) -> &'static str {
+        match self {
+            Currency::Credits => "C",
+            Currency::Uridium => "U",
+        }
+    }
+}
+
 /// An alien for a bot.
 #[derive(Clone, Debug)]
 pub struct Alien {
