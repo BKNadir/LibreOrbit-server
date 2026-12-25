@@ -314,8 +314,12 @@ impl MapState {
                     .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0))
     }
 
-    /// The hull after a hit, not below the alien's floor (`hp_floor`).
+    /// The hull after a hit, not below the alien's floor (`hp_floor`); Plutus' tower loses nothing.
     pub(crate) fn floored(&self, id: EntityId, hp: i64) -> i64 {
+        let kept = self.aliens.get(&id);
+        if let Some(a) = kept.filter(|a| a.unbreakable()) {
+            return a.hp;
+        }
         hp.max(
             self.aliens
                 .get(&id)
@@ -336,6 +340,7 @@ impl MapState {
             id: a.id,
             hp: a.hp,
             shield: a.shield,
+            taken: a.taken,
             at: a.pos(now),
             helper: a.ab.contains_key("helper"),
         };
@@ -667,7 +672,11 @@ impl MapState {
                 (a.kind.shield_absorb - blow.pierce).clamp(0.0, 1.0),
             )
         };
-        let to_shield = if self.aliens[&target].kind.managed || blow.hull_only || damage == 0 {
+        let to_shield = if self.aliens[&target].kind.managed
+            || self.aliens[&target].unbreakable()
+            || blow.hull_only
+            || damage == 0
+        {
             0
         } else if let Some((shield, _)) = blow.split {
             shield.min(target_shield)

@@ -6,6 +6,7 @@
 mod abilities;
 mod clans;
 mod event_gates;
+mod experiment;
 mod fire;
 mod gates;
 mod gear;
@@ -162,6 +163,7 @@ pub struct Game {
     pub vortex: vortex::Vortex,
     /// The event systems' extra portals (`event_gate.entry_portals`, Fiesta, Mimesis, World Boss).
     pub event_portals: event_portals::EventPortals,
+    pub experiment: lo_game::experiment::Experiment,
     /// Capture the Beacon's data (`capture_beacon.py`).
     pub ctb: ctb::CtbData,
     /// Spaceball's data (`spaceball.py`).
@@ -319,6 +321,7 @@ impl Game {
         let ebl = ebl::Ebl::load(&data)?;
         let vortex = vortex::Vortex::load(&data)?;
         let event_portals = event_portals::EventPortals::load(&data)?;
+        let experiment = lo_game::experiment::Experiment::load(&data)?;
         let ctb = ctb::CtbData::load(&data)?;
         let spaceball = spaceball::SpaceballData::load(&data)?;
         let labyrinth = lo_game::labyrinth::Labyrinth::load(&data)?;
@@ -394,6 +397,7 @@ impl Game {
             ebl,
             vortex,
             event_portals,
+            experiment,
             ctb,
             spaceball,
             labyrinth,
@@ -1495,6 +1499,8 @@ struct Session {
     gate_visit: Option<gates::Visit>,
     /// What the gate's run asked for before the map was there.
     gate_todo: Vec<lo_game::gate_run::Act>,
+    /// Plutus' Experiments: the tower or its alien.
+    encounter: Option<experiment::Encounter>,
     /// When the first wave of a gate began.
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
@@ -1701,6 +1707,7 @@ impl Session {
             visit: None,
             gate_visit: None,
             gate_todo: Vec::new(),
+            encounter: None,
             gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
@@ -2337,6 +2344,9 @@ impl Session {
             }
             if part.own {
                 msgs.extend(self.event_gate_kill(&mut p, &data, now));
+                if let Some(at) = d.at {
+                    self.experiment_kill(&data, at);
+                }
             }
             if part.own
                 && let Some((n, key)) = self.streak.kill(now)
@@ -2432,6 +2442,7 @@ impl Session {
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
+                        self.experiment_tick(now).await;
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -4050,6 +4061,9 @@ impl Session {
                 };
                 if !attach.is_empty() {
                     let _ = self.write(self.game.encode_msgs(attach));
+                }
+                if let Some(m) = self.experiment_attach(lo_core::pytime::now()) {
+                    self.reply(vec![m]);
                 }
                 // The map's CBS asteroids (`show_assets`; vacant ones here).
                 let cbs = {
@@ -9723,6 +9737,7 @@ impl Session {
             .clear();
         game.lock().ach("map", json!({"map": map_id}));
         self.labyrinth_enter(map_id, now);
+        self.encounter = None;
         self.events_here = Default::default();
         self.travel.last = None;
         self.ball_next = now + 1.0;

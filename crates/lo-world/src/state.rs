@@ -1432,7 +1432,8 @@ impl MapState {
         };
         let (hp, shield, absorb) = (alien.hp, alien.shield, alien.kind.shield_absorb);
         let damage = if self.guarded(target) { 0 } else { damage };
-        let to_shield = (((damage as f64) * absorb.clamp(0.0, 1.0)).round() as i64).min(shield);
+        let shielded = if alien.unbreakable() { 0 } else { shield };
+        let to_shield = (((damage as f64) * absorb.clamp(0.0, 1.0)).round() as i64).min(shielded);
         let shield_left = shield - to_shield;
         let hp_left = self.floored(target, hp - (damage - to_shield));
         let hit = OutPacket {
@@ -1799,7 +1800,8 @@ impl MapState {
             .filter(|a| a.pending_hit.is_some_and(|(at, _, _)| now >= at))
             .filter_map(|a| {
                 let (_, p, dmg) = a.pending_hit.take()?;
-                Some((a.id, a.kind.name.clone(), p, dmg))
+                // shots without damage (Plutus' tower) say nothing
+                (dmg > 0).then(|| (a.id, a.kind.name.clone(), p, dmg))
             })
             .collect();
         for (id, name, player, damage) in due {
@@ -3177,6 +3179,7 @@ impl MapState {
                     }]));
                 }
             }
+            self.announce_selection(*mid);
         }
         // `periodic_emp`: while fighting, in range, every cooldown_sec (`alien.periodic_emp`).
         for id in self.aliens.keys().copied().collect::<Vec<_>>() {
@@ -3325,6 +3328,7 @@ impl MapState {
                     a.ab.insert("repair".into(), now + 1.0);
                     let hp_sec = r.get("hp_sec").and_then(Value::as_f64).unwrap_or(0.0) as i64;
                     a.hp = (a.hp + hp_sec).min(a.max_hp);
+                    healed.push(*id);
                 }
             }
         }
@@ -3597,6 +3601,7 @@ impl MapState {
             .collect();
         for player in observers {
             if let Some(ship) = self.ships.values().find(|s| s.player == player) {
+                let _ = ship.out.send(SessionMsg::Deselect { id });
                 let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
                     class: "ShipRemoveCommand",
                     data: json!({"userId": id.0}),

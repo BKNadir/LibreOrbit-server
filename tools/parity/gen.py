@@ -350,6 +350,7 @@ DONE_MODULES = {
     'ranks.py': 'lo-game::ranks (`tools/profile_diff`)',
     'event_maps.py': "lo-game::event_maps, lo-world::events, lo-net::map_events (`tools/event_maps_diff`, `tests/event_maps.rs`, `tests/events.rs`)",
     'galaxy_gates.py': "lo-game::gates, lo-game::gate_run, lo-net::gates (`tools/gate_diff`, `tests/gate_run.rs`, `lo-world/tests/gates.rs`)",
+    'plutus_experiments.py': "lo-game::experiment, lo-net::experiment (`tools/gate_diff/experiment_compare.py`)",
     'event_gate.py': "lo-game::event_gates, lo-game::event_portals, lo-game::gate_run, lo-net::event_gates (`tools/gate_diff/event_compare.py`, `tests/gate_run.rs`)",
     'labyrinth.py': "lo-game::labyrinth, lo-net::labyrinth (`tools/labyrinth_diff`, `tests/labyrinth.rs`) ; cartes privées à chaque joueur (`MapRegistry::own_handle`)",
     'group.py': "lo-game::group, lo-net::groups, lo-world::share (`tools/group_diff`, `tests/groups.rs`) ; les bots du groupe attendent `bot`",

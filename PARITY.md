@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **51 complets**, 40 partiels,
-  30 à faire.
+- Modules Python : **52 complets**, 40 partiels,
+  29 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -545,7 +545,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `platform_compat.py` | 45 | `listen_address` et `is_local` portés dans `lo-web` (ports < 1024 sur macOS en 0.0.0.0 filtré) ; les certificats macOS ne concernent que Python (le serveur Rust ne fait pas de requêtes HTTPS) |
 | [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans, groupes |
 | [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
-| [ ] | `plutus_experiments.py` | 233 | à porter |
+| [x] | `plutus_experiments.py` | 233 | lo-game::experiment, lo-net::experiment (`tools/gate_diff/experiment_compare.py`) |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
 | [ ] | `pve_common.py` | 156 | à porter |
 | [ ] | `pve_modes.py` | 250 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **162 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 51 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **161 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 52 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

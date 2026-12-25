@@ -39,6 +39,9 @@ impl MapState {
         {
             a.tag = Some((player, now));
         }
+        // what it really loses, except for an alien that loses nothing
+        let had = (a.hp + a.shield).max(0);
+        a.taken += damage.clamp(0, if a.unbreakable() { i64::MAX } else { had });
         let set = |k: &str| a.kind.data.get(k).is_some_and(lo_core::settings::truthy);
         let together =
             set("shared") || set("chest") || set("boss") || a.kind.tip.starts_with("wb_");
@@ -60,9 +63,12 @@ impl MapState {
         &mut self,
         killer: PlayerId,
         dead: &AlienEntity,
-        reward: RewardDelta,
+        mut reward: RewardDelta,
         now: f64,
     ) {
+        if let Some((_, data)) = &mut reward.alien {
+            data["taken"] = dead.taken.into();
+        }
         let victim = VictimKind::Alien {
             npc: dead
                 .kind

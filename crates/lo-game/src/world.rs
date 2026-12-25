@@ -132,6 +132,7 @@ impl WorldData {
             crate::labyrinth::register(&gates, types);
             crate::gates::Gates::load(data)?.register(types);
             crate::event_portals::EventPortals::load(data)?.register(types);
+            crate::experiment::Experiment::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

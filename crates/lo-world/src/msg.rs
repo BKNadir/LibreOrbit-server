@@ -318,6 +318,8 @@ pub struct Living {
     pub id: EntityId,
     pub hp: i64,
     pub shield: i64,
+    /// The damage it took so far.
+    pub taken: i64,
     pub at: Pos,
     /// Another alien called it.
     pub helper: bool,

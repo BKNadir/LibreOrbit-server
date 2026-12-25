@@ -156,6 +156,8 @@ pub struct AlienEntity {
     pub tag: Option<(PlayerId, f64)>,
     /// The damage of each pilot, for an alien fought together.
     pub dealt: Vec<(PlayerId, i64)>,
+    /// All the damage it took (`damage_hook`).
+    pub taken: i64,
     /// The pilot whose poison works in it.
     pub poisoner: Option<lo_core::PlayerId>,
     /// Summons waiting for their moment: `(due, tip)`.
@@ -234,6 +236,7 @@ impl AlienEntity {
             children: std::collections::HashSet::new(),
             tag: None,
             dealt: Vec::new(),
+            taken: 0,
             poisoner: None,
             pending: Vec::new(),
             next_summon: 0.0,
@@ -281,6 +284,11 @@ impl AlienEntity {
         self.leaving = leave;
         self.parked = None;
         self.next_think = now;
+    }
+
+    /// Counts the damage it takes and loses nothing (Plutus' tower).
+    pub(crate) fn unbreakable(&self) -> bool {
+        self.kind.data["unbreakable"] == true
     }
 
     /// Plutus' runaway: it never fires, it keeps away (`flee_step`).

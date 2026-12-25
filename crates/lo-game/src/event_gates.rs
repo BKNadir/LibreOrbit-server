@@ -48,7 +48,7 @@ pub fn time_score(sec: i64) -> i64 {
     ((1000.0 * (3600 - sec) as f64 / 3600.0).round_ties_even() as i64).max(0)
 }
 
-fn kind(a: &Value, key: Option<&str>, aggressive: bool) -> Value {
+pub(crate) fn kind(a: &Value, key: Option<&str>, aggressive: bool) -> Value {
     let mut d = json!({
         "name": a["display_name"], "model": match &a["type"] {
             Value::String(s) => json!(s),

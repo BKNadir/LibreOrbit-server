@@ -44,6 +44,7 @@ pub mod event_requests;
 pub mod event_schedule;
 pub mod event_systems;
 pub mod expedition;
+pub mod experiment;
 pub mod extra_portals;
 pub mod extras;
 pub mod fever;

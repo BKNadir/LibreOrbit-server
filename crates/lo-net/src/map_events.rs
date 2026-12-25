@@ -289,7 +289,7 @@ impl Session {
     }
 
     /// A box whose contents are drawn when it is opened; `whole`: not a shared kill, everyone sees it.
-    fn event_box(&self, spec: &Value, at: Pos, whole: bool) {
+    pub(crate) fn event_box(&self, spec: &Value, at: Pos, whole: bool) {
         let Some(link) = &self.map else {
             return;
         };
@@ -315,6 +315,9 @@ impl Session {
         tip: &str,
         now: f64,
     ) -> (Vec<Msg>, Events) {
+        if spec["experiment"].is_object() {
+            return (self.experiment_box(&spec["experiment"], now), Events::new());
+        }
         let game = self.game.clone();
         let (mut msgs, mut events) = (Vec::new(), Events::new());
         {

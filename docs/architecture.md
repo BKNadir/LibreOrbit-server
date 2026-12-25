@@ -150,3 +150,5 @@ Pour garder l'interface identique dès le début, deux étapes, toutes deux en p
   l'ancien protocole texte `i|<id>`). Sans combat ni autres joueurs, cela ne change rien à ce que montre le client.
 * Le profil est aussi enregistré à la déconnexion, avec la dernière position du vaisseau (OpenOrbit attend
   l'enregistrement automatique suivant, toutes les 10 s).
+* La tour des expériences de Plutus et l'alien qu'elle appelle quittent la carte avec le pilote (`lo-net::experiment`) ; dans
+  OpenOrbit, une carte partagée les garde après son départ.
