@@ -1,19 +1,43 @@
-//! Vortex of Greed (`vortex.py`), the window and its exchange shop: the Strike and Exit info command and the shop's
-//! item list. The runs on the map and the purchases come next.
+//! Vortex of Greed (`vortex.py`): the sessions, the window and its exchange shop, the portal, what an evacuation credits. The session on the
+//! map is `vortex_run`.
 
 use crate::bundles::Msg;
 use crate::event_calendar::EventCalendar;
+use crate::gate_run::Point;
+use crate::mode_run::Act;
+use crate::shop::Shop;
+use crate::vortex_run::Raid;
 use chrono::Datelike;
 use lo_core::settings::Settings;
 use lo_data::GameData;
 use lo_save::Profile;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
 
 const SESSION_WINDOW: i64 = 15 * 60;
+/// The invisible ship an evacuation zone is drawn on.
+pub const ZONE_TYPE: &str = "vog_evacuation";
+
+/// `fmt`: `h:mm:ss`, or `m:ss` under an hour.
+fn clock(sec: i64) -> String {
+    let (h, m, s) = (sec / 3600, sec / 60 % 60, sec % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// What a purchase gives, for the session to hand out.
+pub struct Bought {
+    pub loot: String,
+    pub count: i64,
+    pub price: i64,
+}
 
 pub struct Vortex {
     /// `major_content.json`'s `vortex`.
-    d: Value,
+    pub(crate) d: Value,
 }
 
 impl Vortex {
@@ -23,6 +47,54 @@ impl Vortex {
             .map_err(|e| format!("major_content.json: {e}"))?["vortex"]
             .clone();
         Ok(Vortex { d })
+    }
+
+    /// `_register`: the aliens, the Deadly Battleray and the zones' ship.
+    pub fn register(&self, types: &mut Map<String, Value>) {
+        let mut add = |tip: &str, kind: &Value, not: [&str; 3]| {
+            let mut t = kind.clone();
+            if let Some(t) = t.as_object_mut() {
+                t.retain(|k, _| !not.contains(&k.as_str()));
+            }
+            types.insert(tip.into(), t);
+        };
+        for (tip, k) in self.d["alien_spawns"].as_object().into_iter().flatten() {
+            add(tip, k, ["count", "sc", "box"]);
+        }
+        add(self.boss(), &self.d["boss"], ["type", "time_sec", "drops"]);
+        let zone = json!({"name": "", "model": "84", "npc_id": 0, "hp": 1, "shield": 0, "damage": 0, "speed": 0, "aggressive": false,
+                          "friendly": true, "reward": {}, "cargo": {}});
+        add(ZONE_TYPE, &zone, [""; 3]);
+    }
+
+    pub(crate) fn boss(&self) -> &str {
+        self.d["boss"]["type"].as_str().unwrap_or("vog_battleray")
+    }
+
+    /// The waves' aliens, in the window's order.
+    pub(crate) fn kinds(&self) -> Vec<(&str, &Value)> {
+        let all = self.d["alien_spawns"].as_object().into_iter().flatten();
+        let mut all: Vec<(&str, &Value)> = all.map(|(k, v)| (k.as_str(), v)).collect();
+        all.sort_by_key(|(_, v)| v["npc_id"].as_i64());
+        all
+    }
+
+    pub fn coin(&self) -> &str {
+        self.d["currency"]
+            .as_str()
+            .unwrap_or("resource_collectable_stellar-coin")
+    }
+
+    pub fn zone_radius(&self) -> &Value {
+        &self.d["evacuation"]["radius"]
+    }
+
+    pub fn has_shop(&self, event: &str) -> bool {
+        self.d["store"].get(event).is_some()
+    }
+
+    pub fn map(&self) -> i64 {
+        self.d["map"].as_i64().unwrap_or(483)
     }
 
     fn event(&self) -> &str {
@@ -150,6 +222,11 @@ impl Vortex {
             .unwrap_or_default()
     }
 
+    pub(crate) fn state<'a>(&self, p: &'a mut Profile, now: f64) -> &'a mut Value {
+        self.ensure(p, now);
+        &mut p.d["vortex"]
+    }
+
     fn ensure(&self, p: &mut Profile, now: f64) {
         let week = Self::week_key(now);
         let d = p.d.as_object_mut().expect("profile");
@@ -167,12 +244,11 @@ impl Vortex {
         p.mark_dirty();
     }
 
-    fn vip(&self, p: &Profile) -> bool {
-        let item = self.d["vip_item"].as_str().unwrap_or("");
-        p.resource(item) > 0.0
+    pub(crate) fn vip(&self, p: &Profile) -> bool {
+        p.resource(self.vanguard()) > 0.0
     }
 
-    fn limit(&self, p: &Profile) -> i64 {
+    pub(crate) fn limit(&self, p: &Profile) -> i64 {
         if self.vip(p) {
             self.d["vip_limit"].as_i64().unwrap_or(0)
         } else {
@@ -219,7 +295,8 @@ impl Vortex {
                 .unwrap_or_default(),
             4 => cal
                 .period(self.event(), now)
-                .map(|p| (p.0 as i64).to_string())
+                // as Python writes a float: the saves keep it
+                .map(|p| format!("{:?}", p.0))
                 .unwrap_or_else(|| "0".to_string()),
             _ => "always".to_string(),
         }
@@ -300,7 +377,167 @@ impl Vortex {
         ))
     }
 
-    /// `handle`: the info and the shop's list (purchases are not ported yet).
+    fn vanguard(&self) -> &str {
+        self.d["vip_item"]
+            .as_str()
+            .unwrap_or("resource_vog-vanguard")
+    }
+
+    // ------------------------------------------------------------ the portal and the map
+    /// `portal_window`: where the portal leads, or why it does not.
+    pub fn enter(
+        &self,
+        p: &Profile,
+        set: &Settings,
+        size: (i64, i64),
+        rng: &mut lo_core::pyrandom::Random,
+        now: f64,
+    ) -> Result<Point, Box<Act>> {
+        let level = self.d["level"].as_i64().unwrap_or(13);
+        if p.d["pilot"]["level"].as_i64().unwrap_or(1) < level {
+            let text = format!("You need to reach level {level} to enter the Vortex of Greed.");
+            return Err(Box::new(Act::Send(vec![Shop::screen(&text)])));
+        }
+        let (open, _, _, _, next) = self.session(set, now);
+        if !open {
+            let left = clock((next - now).max(0.0) as i64);
+            let text = format!("strikeandexit_overview_gate_close|%TIME%|{left}");
+            return Err(Box::new(Act::Line(text)));
+        }
+        let x = rng.randint(1500, size.0 - 1500) as f64;
+        Ok((x, rng.randint(1500, size.1 - 1500) as f64))
+    }
+
+    /// `attach` on the event's map: the session begins there; `None`: none is open.
+    pub fn arrive(
+        self: &Arc<Self>,
+        p: &mut Profile,
+        cal: &EventCalendar,
+        set: &Settings,
+        size: Point,
+        now: f64,
+    ) -> Option<(Vec<Act>, Raid)> {
+        if !self.active(cal, now) {
+            return None;
+        }
+        let (open, start, end, double, _) = self.session(set, now);
+        let mut when = (start?, end?, double);
+        if !open {
+            return None;
+        }
+        if set.switch("session_always_open") {
+            // the session starts when the pilot comes
+            when = (
+                now,
+                now + self.d["session_sec"].as_f64().unwrap_or(900.0),
+                double,
+            );
+        }
+        let run = Raid::new(self.clone(), p, when, size, now);
+        let first = run.first(p, now);
+        Some((vec![Act::Send(first)], run))
+    }
+
+    /// `credit`: the coins of an evacuation, up to the week's limit, and the treasure holder's reward.
+    pub(crate) fn credit(&self, p: &mut Profile, coins: i64, bounty: bool, now: f64) -> Vec<Act> {
+        let limit = self.limit(p);
+        let had = self.state(p, now)["earnings"].as_i64().unwrap_or(0);
+        let treasure = &self.d["treasure"];
+        let extra = if bounty {
+            treasure["sc"].as_i64().unwrap_or(0)
+        } else {
+            0
+        };
+        let got = (coins + extra).min((limit - had).max(0));
+        let mut acts = Vec::new();
+        if got < coins + extra {
+            acts.push(Act::Line("strikeandexit_message_coin_limit".into()));
+        }
+        if got != 0 {
+            p.add_resource(self.coin(), got);
+            p.d["vortex"]["earnings"] = json!(had + got);
+            p.mark_dirty();
+            acts.push(Act::Resource(self.coin().into(), got));
+        }
+        if bounty {
+            for r in treasure["items"].as_array().into_iter().flatten() {
+                let (loot, n) = (r[0].as_str().unwrap_or(""), r[1].as_i64().unwrap_or(0));
+                acts.push(Act::Grant(loot.into(), n));
+            }
+            if let Some(title) = treasure["title"].as_str() {
+                crate::ranks::grant_title(p, title);
+            }
+        }
+        let holder = if bounty { ", hazine" } else { "" };
+        acts.push(Act::Log(format!(
+            "   Vortex evacuation: {got} SC credited (this week {}/{limit}){holder}",
+            had + got
+        )));
+        acts.push(Act::Money);
+        acts
+    }
+
+    /// `tick`: Vanguard is for the event period; a session that began while it was on ends under its rules (`running`).
+    pub fn tick(
+        &self,
+        p: &mut Profile,
+        cal: &EventCalendar,
+        running: bool,
+        now: f64,
+    ) -> Option<String> {
+        let have = p.resource(self.vanguard());
+        if running || have <= 0.0 || self.active(cal, now) {
+            return None;
+        }
+        p.add_resource(self.vanguard(), -(have as i64));
+        Some("   Vortex of Greed ended: Vanguard dropped".into())
+    }
+
+    // ------------------------------------------------------------ the requests
+    /// `buy`: what the coins paid for, or the answer when they did not.
+    pub fn buy(
+        &self,
+        event: &str,
+        eid: i64,
+        cal: &EventCalendar,
+        p: &mut Profile,
+        now: f64,
+    ) -> Result<Bought, Vec<Msg>> {
+        let sh = &self.d["store"][event];
+        let mut rows = sh["items"].as_array().into_iter().flatten();
+        let Some(it) = rows.find(|x| x["eid"] == eid) else {
+            return Err(Vec::new());
+        };
+        if sh["vip"] == true && !self.vip(p) {
+            return Err(vec![Shop::screen("VoG Vanguard required.")]);
+        }
+        let period = self.period_key(it["limit_type"].as_i64().unwrap_or(0), cal, now);
+        let key = eid.to_string();
+        let bought = &mut self.state(p, now)["claimed"][event];
+        if !bought.is_object() {
+            *bought = json!({});
+        }
+        let row = bought.get(&key).cloned().unwrap_or(Value::Null);
+        let n = if row[0] == period.as_str() {
+            row[1].as_i64().unwrap_or(0)
+        } else {
+            0
+        };
+        let price = it["price"].as_i64().unwrap_or(0);
+        if n >= it["cap"].as_i64().unwrap_or(0) || p.resource(self.coin()) < price as f64 {
+            return Err(self.shop_cmd(event, cal, p, now).into_iter().collect());
+        }
+        p.add_resource(self.coin(), -price);
+        p.d["vortex"]["claimed"][event][&key] = json!([period, n + 1]);
+        p.mark_dirty();
+        Ok(Bought {
+            loot: it["reward"].as_str().unwrap_or("").into(),
+            count: it["count"].as_i64().unwrap_or(0),
+            price,
+        })
+    }
+
+    /// `handle`: the info and the shop's list; a purchase is `buy`.
     pub fn handle(
         &self,
         name: &str,
@@ -317,9 +554,6 @@ impl Vortex {
             let ev = f.get("eventName").and_then(Value::as_str).unwrap_or("");
             if self.d["store"].get(ev).is_none() {
                 return Some(Vec::new());
-            }
-            if f.get("action").and_then(Value::as_i64).unwrap_or(0) != 0 {
-                return None;
             }
             return self.shop_cmd(ev, cal, p, now).map(|m| vec![m]);
         }

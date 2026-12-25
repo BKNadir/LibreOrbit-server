@@ -891,6 +891,9 @@ impl MapState {
             class: "ShipCreateCommand",
             data,
         }];
+        if !seen {
+            packets.extend(alien.images.iter().cloned());
+        }
         if !seen
             && alien.mover.t1 > now
             && let Some((tx, ty, _)) = alien.goal
@@ -1581,7 +1584,9 @@ impl MapState {
                     let (sx, sy) = h.pos(now);
                     let mut best: Option<(f64, EntityId, Pos)> = None;
                     for b in self.boxes.values() {
+                        // Vortex of Greed's boxes are not for it
                         if b.pet_wait > now
+                            || b.tip.starts_with("SAE_")
                             || b.tag.is_some_and(|t| {
                                 let me = self.ships.get(&pet.owner).map(|s| s.player);
                                 me.is_some_and(|me| {
@@ -3529,6 +3534,7 @@ impl MapState {
                         class: "ShipCreateCommand",
                         data,
                     });
+                    packets.extend(alien.images.iter().cloned());
                     if alien.mover.t1 > now
                         && let Some((tx, ty, _)) = alien.goal
                     {
@@ -3618,6 +3624,17 @@ impl MapState {
                     data: json!({"message": format!("0|n|INV|{}|0", id.0)}),
                 }]));
             }
+        }
+    }
+
+    /// The next look around tells who saw them.
+    pub(crate) fn drop_boxes(&mut self, hashes: &[String]) {
+        self.boxes.retain(|_, b| !hashes.contains(&b.hash));
+    }
+
+    pub(crate) fn set_images(&mut self, id: EntityId, images: Vec<OutPacket>) {
+        if let Some(a) = self.aliens.get_mut(&id) {
+            a.images = images;
         }
     }
 

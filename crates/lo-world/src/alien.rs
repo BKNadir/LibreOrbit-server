@@ -207,6 +207,8 @@ pub struct AlienEntity {
     pub effects: lo_core::status_effects::Effects,
     /// The effect of the rocket in flight (`items.json` `rockets`: Hexor's `slow`/`frozen`), applied on impact.
     pub rocket_effect: Option<Value>,
+    /// Effects sent again each time it comes into view (`n.images`).
+    pub images: Vec<crate::msg::OutPacket>,
 }
 
 impl AlienEntity {
@@ -250,6 +252,7 @@ impl AlienEntity {
             summoned: false,
             effects: lo_core::status_effects::Effects::new(),
             rocket_effect: None,
+            images: Vec::new(),
         }
     }
 

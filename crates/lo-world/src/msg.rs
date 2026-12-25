@@ -430,6 +430,13 @@ pub enum MapCmd {
     RemoveAlien {
         id: EntityId,
     },
+    /// These boxes disappear: who sees them learns it.
+    DropBoxes(Vec<String>),
+    /// Effects sent again each time the alien comes into view (`n.images`).
+    Images {
+        id: EntityId,
+        images: Vec<OutPacket>,
+    },
     /// The same, with its explosion.
     BlowUp {
         id: EntityId,

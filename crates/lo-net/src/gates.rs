@@ -8,6 +8,7 @@ use lo_core::settings::truthy;
 use lo_game::bundles::Msg;
 use lo_game::gate_run::{Act, Ctx, Run, Spawn, View};
 use lo_game::kill::Amounts;
+use lo_game::mode_run::Free;
 use lo_game::shop::Shop;
 use lo_save::Profile;
 use lo_world::{AlienKind, MapCmd, Pos, Tune};
@@ -18,6 +19,8 @@ use std::collections::{BTreeMap, HashMap};
 const RESPAWN_SEC: f64 = 30.0;
 /// The death screen's option for it.
 pub(crate) const REPAIR_RAID_GATE: i64 = 7;
+/// Vortex of Greed's (`STRIKE_AND_EXIT`).
+pub(crate) const REPAIR_SESSION: i64 = 13;
 
 /// One visit of a gate map.
 pub(crate) struct Visit {
@@ -334,9 +337,8 @@ impl Session {
         let game = self.game.clone();
         let Some(v) = &mut self.gate_visit else {
             // a mode's map: the visit is over; without one, a death like any other
-            let spot = self.mode_visit.as_ref().is_some_and(|v| v.repairs_here());
-            let left = self.mode_death(now).await.map(|n| (n, None));
-            let ctx = death_ctx(&game, pos, Vec::new(), left, spot);
+            let left = self.mode_death(pos, now).await.map(|n| (n, None));
+            let ctx = death_ctx(&game, pos, Vec::new(), left, self.free_repair());
             self.show_death(&killer, cause, ctx);
             return;
         };
@@ -350,7 +352,7 @@ impl Session {
             pos,
             Vec::new(),
             Some((lives, raid.then_some(RESPAWN_SEC as i64 - 1))),
-            false,
+            None,
         );
         if raid {
             // the choice to come back is lifted when its time is over
@@ -381,7 +383,36 @@ impl Session {
             let shown = self.death.lock().unwrap_or_else(|e| e.into_inner());
             shown.as_ref().map_or(Pos::new(0.0, 0.0), |c| c.pos)
         };
-        let ctx = death_ctx(&game, pos, Vec::new(), Some((lives, left)), false);
+        let ctx = death_ctx(&game, pos, Vec::new(), Some((lives, left)), None);
+        self.reply(vec![(
+            "KillScreenUpdateCommand".to_string(),
+            json!({"options": ctx.options}),
+        )]);
+        *self.death.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
+    }
+
+    fn free_repair(&self) -> Option<Free> {
+        let v = self.mode_visit.as_ref()?;
+        v.free_repair(lo_core::pytime::now())
+    }
+
+    /// The same on a mode's map.
+    pub(crate) fn death_again(&mut self, now: f64) {
+        if self.gate_visit.is_some() {
+            return self.raid_over(now);
+        }
+        let game = self.game.clone();
+        let shown = self.death.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(shown) = shown else {
+            return;
+        };
+        let ctx = match &self.mode_visit {
+            Some(_) => {
+                let free = self.free_repair();
+                death_ctx(&game, shown.pos, Vec::new(), Some((0, None)), free)
+            }
+            None => shown,
+        };
         self.reply(vec![(
             "KillScreenUpdateCommand".to_string(),
             json!({"options": ctx.options}),

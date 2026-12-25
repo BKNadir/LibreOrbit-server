@@ -150,19 +150,28 @@ impl Session {
         self.chest_tick(now).await;
     }
 
-    /// `on_kill` of the mode's own rules. The save is locked by the caller.
-    pub(crate) fn mode_kill(&mut self, p: &mut Profile, alien: &Value, now: f64) -> Vec<Msg> {
+    /// `on_kill` of the mode's own rules, where the alien fell. The save is locked by the caller: what needs it comes at the next step.
+    pub(crate) fn mode_kill(
+        &mut self,
+        p: &mut Profile,
+        alien: &Value,
+        at: (f64, f64),
+        now: f64,
+    ) -> Vec<Msg> {
         let game = self.game.clone();
         let (Some(v), Some(tip)) = (&mut self.mode_visit, alien["tip"].as_str()) else {
             return Vec::new();
         };
         let mut msgs = Vec::new();
-        for act in v.rules().kill(tip, p, &mut self.rng, now) {
+        let acts = v
+            .rules()
+            .kill(tip, at, p, &mut self.rng, &game.settings, now);
+        for act in acts {
             match act {
                 Act::Send(m) => msgs.extend(m),
                 Act::Log(line) => game.log(&line),
                 Act::Resource(loot, n) => msgs.extend(self.resource_now(p, &loot, n)),
-                _ => {}
+                act => self.mode_todo.push(act),
             }
         }
         msgs

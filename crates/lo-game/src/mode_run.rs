@@ -97,6 +97,24 @@ pub struct Spawn {
     pub lair: Option<(f64, u64)>,
 }
 
+/// A box of Stellar Coins (Vortex of Greed): its number in the run, its type, what it holds, the seconds it stays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coins {
+    pub unit: u64,
+    pub tip: String,
+    pub at: Point,
+    pub amount: i64,
+    pub life: i64,
+}
+
+/// The death screen's free repair on a mode's map, besides the one at the base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Free {
+    Spot,
+    /// Vortex of Greed's, at a random place in so many seconds.
+    Session(i64),
+}
+
 /// What must happen, in this order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -136,6 +154,16 @@ pub enum Act {
     Money,
     /// To this map's station, after a delay.
     Home(i64, f64),
+    /// An alien that lives there like a map's own, instead of coming for the pilot.
+    Wild(Spawn),
+    Coins(Coins),
+    /// These boxes are gone.
+    CoinsGone(Vec<u64>),
+    /// An evacuation zone of Vortex of Greed, and the end of them all.
+    Zone(Point),
+    ZonesOff,
+    /// The death screen's options changed.
+    Repairs,
 }
 
 /// What comes after a finished wave.
@@ -206,16 +234,32 @@ pub trait Mode: Send + Sync {
         Vec::new()
     }
     /// The pilot destroyed an alien of this type.
-    fn kill(&mut self, _tip: &str, _p: &mut Profile, _rng: &mut Random, _now: f64) -> Vec<Act> {
+    fn kill(
+        &mut self,
+        _tip: &str,
+        _at: Point,
+        _p: &mut Profile,
+        _rng: &mut Random,
+        _set: &Settings,
+        _now: f64,
+    ) -> Vec<Act> {
+        Vec::new()
+    }
+    /// The pilot took one of the run's boxes of coins.
+    fn collect(&mut self, _unit: u64, _amount: i64) -> Vec<Msg> {
         Vec::new()
     }
     /// The pilot leaves the map or the game.
     fn leave(&mut self, _p: &mut Profile, _now: f64) -> Vec<Act> {
         Vec::new()
     }
-    /// The death screen also repairs on the spot, for free.
-    fn repairs_here(&self) -> bool {
-        false
+    /// The death screen's own free repair.
+    fn free_repair(&self, _now: f64) -> Option<Free> {
+        None
+    }
+    /// Where that repair brings the pilot back, `None` when it must wait.
+    fn revive(&mut self, _rng: &mut Random, _now: f64) -> Option<Point> {
+        None
     }
 }
 
@@ -307,10 +351,13 @@ impl Run {
     }
 
     pub fn on_death(&mut self, mode: &mut dyn Mode, s: &mut Stage) -> Option<i64> {
-        if self.phase == Phase::Done || mode.own_loop() {
+        if self.phase == Phase::Done {
             return None;
         }
         let left = mode.on_death(s);
+        if mode.own_loop() {
+            return None;
+        }
         self.before_death = self.phase;
         self.phase = Phase::Dead;
         Some(left)

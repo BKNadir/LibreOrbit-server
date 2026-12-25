@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **61 complets**, 37 partiels,
+- Modules Python : **62 complets**, 36 partiels,
   23 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -446,7 +446,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.41 `vortex.py` (2)
 
-- [x] `ExchangeShopRequest` — `tools/game_diff` vortex_shop (`ExchangeShopCommand` de StrikeAndExit identique octet pour octet : limites, prix, pièce, VIP) ; achat et boutique VIP à porter
+- [x] `ExchangeShopRequest` — `tools/game_diff` vortex_shop (`ExchangeShopCommand` de StrikeAndExit identique octet pour octet : limites, prix, pièce, VIP) ; achats : `tools/mode_diff/vortex_compare.py`
 - [x] `StrikeAndExitInfoRequest` — `tools/game_diff` vortex_info (`StrikeAndExitInfoCommand` identique octet pour octet : session ouverte/fermée, double, VIP, limite hebdomadaire)
 
 ### 1.42 `world_boss.py` (2)
@@ -500,7 +500,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `event_maps.py` | 449 | lo-game::event_maps, lo-world::events, lo-net::map_events (`tools/event_maps_diff`, `tests/event_maps.rs`, `tests/events.rs`) |
 | [x] | `event_points.py` | 165 | lo-game::event_points (`crates/lo-game/tests/event_points.rs`, fixture de `tools/points_diff/gen_fixture.py` : points, seuils, récompenses, kills, portes, participation, fin d'événement) ; le tick de 5 s est lancé au démarrage du monde |
 | [x] | `event_schedule.py` | 121 | lo-game::event_schedule (`crates/lo-game/tests/event_schedule.rs`, fixture de `tools/schedule_diff/gen_fixture.py` : intervalles, sections, sessions des contenus majeurs, choix manuels, prochains intervalles) |
-| [~] | `extra_events.py` | 186 | Fiesta, Vortex (fenêtre, boutique, portail), World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire |
+| [~] | `extra_events.py` | 186 | Fiesta, Vortex, World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire |
 | [x] | `extras.py` | 127 | lo-game::extras (équipement, propriétés, bonus, facteurs cargo/roquettes/mines, utilisations et charges, munitions attachées, usage) |
 | [x] | `fever.py` | 177 | lo-game::fever (créneaux hebdomadaires, fenêtre et compte à rebours, vaisseau et carte, effets lus par `stats`, commandes et tick ; fixture `fever`, 336 instants) |
 | [x] | `fiesta.py` | 210 | lo-game::fiesta, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`) |
@@ -582,7 +582,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `title_hunt.py` | 376 | à porter |
 | [ ] | `upgrades.py` | 534 | à porter |
 | [ ] | `urgent_quests.py` | 283 | à porter |
-| [~] | `vortex.py` | 615 | fenêtre Strike and Exit, boutique et portail X-1 ; run et boutique VIP à faire |
+| [x] | `vortex.py` | 615 | lo-game::vortex, lo-game::vortex_run, lo-net::raid (`tools/mode_diff/vortex_compare.py`, `tests/vortex_run.rs`) |
 | [x] | `web.py` | 557 | lo-web (`tools/web_diff`) |
 | [x] | `websocket.py` | 187 | lo-gateway::stream (tokio-tungstenite ; `tools/gateway_diff`) |
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 61 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 62 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

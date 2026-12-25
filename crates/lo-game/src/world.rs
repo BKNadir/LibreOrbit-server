@@ -135,6 +135,7 @@ impl WorldData {
             crate::experiment::Experiment::load(data)?.register(types);
             crate::arena::Arena::load(data)?.register(types);
             crate::mimesis::Mimesis::load(data)?.register(types);
+            crate::vortex::Vortex::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

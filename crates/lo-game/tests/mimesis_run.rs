@@ -241,7 +241,14 @@ fn escorts_and_the_portal() {
                 let tip = tip.unwrap()[2].as_str().unwrap();
                 // after the explosion that ends the run, a kill counts for nothing
                 if !boom {
-                    acts.extend(visit.kill(tip, &mut p, &mut rng, s.view.now));
+                    acts.extend(visit.kill(
+                        tip,
+                        (0.0, 0.0),
+                        &mut p,
+                        &mut rng,
+                        &settings,
+                        s.view.now,
+                    ));
                 }
             }
             if step[2] == "lost" {

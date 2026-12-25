@@ -7,7 +7,7 @@ use crate::event_calendar::EventCalendar;
 use crate::event_portals::PORTAL_BASE;
 use crate::gate_run::Point;
 use crate::map_links::MapLinks;
-use crate::mode_run::{Act, After, Mode, Scale, Spawn, Stage};
+use crate::mode_run::{Act, After, Free, Mode, Scale, Spawn, Stage};
 use crate::rankings::{Rankings, mimesis_table};
 use crate::shop::Shop;
 use chrono::Timelike;
@@ -832,7 +832,15 @@ impl Mode for Escort {
     }
 
     /// `on_kill`: the score; an elite may leave a key.
-    fn kill(&mut self, tip: &str, p: &mut Profile, rng: &mut Random, now: f64) -> Vec<Act> {
+    fn kill(
+        &mut self,
+        tip: &str,
+        _: Point,
+        p: &mut Profile,
+        rng: &mut Random,
+        _: &Settings,
+        now: f64,
+    ) -> Vec<Act> {
         let me = self.me.clone();
         let kind = &me.d["kinds"][tip];
         if kind.is_null() || self.phase == Phase::Finished {
@@ -857,8 +865,8 @@ impl Mode for Escort {
         self.me.finish_run(p, self.score, success, true, now)
     }
 
-    fn repairs_here(&self) -> bool {
-        true
+    fn free_repair(&self, _: f64) -> Option<Free> {
+        Some(Free::Spot)
     }
 }
 

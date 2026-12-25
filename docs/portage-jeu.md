@@ -1257,6 +1257,17 @@ Vérifications : `tests/mimesis_run.rs` (24 escortes entières et 400 demandes a
 comme pour l'Invasion : un alien compte dès sa chute, OpenOrbit 0,3 s après. Corrigé au passage : les aliens des vagues n'écrivent plus
 « attacking » dans le journal, comme chez OpenOrbit.
 
+## Vortex of Greed, la séance (`vortex.py`)
+
+`vortex.rs` tient la semaine, le plafond de pièces, le Vanguard, l'achat dans les deux boutiques et l'entrée par le portail (niveau 13,
+séance ouverte). `vortex_run.rs` (`Raid`) est un `Mode` avec sa propre boucle : vagues de boîtes et d'aliens, Deadly Battleray, porteur
+du trésor, zones d'évacuation, indication de la zone la plus proche, compteurs. `lo-net::raid` branche les boîtes à pièces, les zones
+et la réparation gratuite sur place après dix secondes (option 13).
+
+Vérifications : `tests/vortex_run.rs` (16 séances entières et 400 demandes avec la même graine, identiques) et
+`tools/mode_diff/vortex_compare.py` (28 étapes, 0 écart ; les aliens y sont agressifs, avec des délais courts et des récompenses égales).
+Différences voulues : un alien compte dès sa chute, OpenOrbit 0,3 s après ; une ligne de journal en plus par boîte ramassée.
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par

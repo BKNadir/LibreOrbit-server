@@ -106,6 +106,7 @@ pub mod templates;
 pub mod tips;
 pub mod upgrades;
 pub mod vortex;
+pub mod vortex_run;
 pub mod world;
 
 /// Characters a pilot name rejects (`names.ILLEGAL`), and how messages show them.

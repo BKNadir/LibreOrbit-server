@@ -10,7 +10,9 @@ use lo_game::astral;
 use lo_game::bundles::Msg;
 use lo_game::echoes::{self, HALL_ARRIVAL, Level};
 use lo_game::expedition::Expedition;
-use lo_game::mode_run::{Act, Ctx, Foe, Hangar, Mode, Phase, Run, Scale, Spawn, Stage, View};
+use lo_game::mode_run::{
+    Act, Coins, Ctx, Foe, Free, Hangar, Mode, Phase, Run, Scale, Spawn, Stage, View,
+};
 use lo_save::Profile;
 use lo_world::{AlienKind, MapCmd, Pos, Tune};
 use serde_json::{Map, Value};
@@ -27,13 +29,17 @@ pub(crate) struct ModeVisit {
     run: Run,
     mode: Box<dyn Mode>,
     ids: BTreeMap<u64, EntityId>,
-    kinds: std::collections::HashMap<String, AlienKind>,
+    pub(crate) kinds: std::collections::HashMap<String, AlienKind>,
     /// The friendly ship.
     ally: Option<EntityId>,
     /// Where it was last seen.
     ally_at: Option<(f64, f64)>,
     /// An alien fell: its reward comes before what its end brings.
     fell: bool,
+    /// Vortex of Greed: a session, its boxes by their hash, its evacuation zones.
+    pub(crate) raid: bool,
+    pub(crate) coins: BTreeMap<String, Coins>,
+    pub(crate) zones: Vec<EntityId>,
 }
 
 impl ModeVisit {
@@ -43,11 +49,11 @@ impl ModeVisit {
 
     /// Mimesis Mutiny's escort, still under way or not.
     pub(crate) fn escort(&self) -> bool {
-        self.mode.own_loop() && !self.mode.over()
+        self.mode.own_loop() && !self.raid && !self.mode.over()
     }
 
-    pub(crate) fn repairs_here(&self) -> bool {
-        self.mode.repairs_here()
+    pub(crate) fn free_repair(&self, now: f64) -> Option<Free> {
+        self.mode.free_repair(now)
     }
 
     /// Whether the mode's radiation spares this place.
@@ -135,6 +141,10 @@ impl Session {
             }
             Some("mimesis") => {
                 self.escort_portal(now).await;
+                return true;
+            }
+            Some("vortex") => {
+                self.raid_portal(now).await;
                 return true;
             }
             Some("fiesta") => {
@@ -419,6 +429,18 @@ impl Session {
                 let _ = link.handle.try_send(MapCmd::OpenGate { wide: false });
             }
             self.mode_start(Box::new(run), (0.0, 0.0), ARENA_WAIT, now);
+        } else if map_id == self.game.vortex.map() {
+            let (acts, run) = self.raid_enter(map_id, now);
+            first.extend(acts);
+            if let Some(run) = run {
+                if let Some(link) = &self.map {
+                    let _ = link.handle.try_send(MapCmd::OpenGate { wide: false });
+                }
+                self.mode_start(Box::new(run), (0.0, 0.0), ARENA_WAIT, now);
+                self.mode_visit.iter_mut().for_each(|v| v.raid = true);
+                self.escorting
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         } else {
             self.mode_open(map_id, now);
         }
@@ -509,6 +531,9 @@ impl Session {
             ally: None,
             ally_at: None,
             fell: false,
+            raid: false,
+            coins: BTreeMap::new(),
+            zones: Vec::new(),
         });
     }
 
@@ -599,7 +624,13 @@ impl Session {
                     let (name, f) = game.items.legacy(&format!("0|A|STM|{key}"));
                     self.reply(vec![(name.to_string(), f)]);
                 }
-                Act::Spawn(s) => self.mode_spawn(s, now).await,
+                Act::Spawn(s) => self.mode_spawn(s, true, now).await,
+                Act::Wild(s) => self.mode_spawn(s, false, now).await,
+                Act::Coins(c) => self.coin_box(c, now),
+                Act::CoinsGone(units) => self.coins_gone(&units),
+                Act::Zone(at) => self.raid_zone(at).await,
+                Act::ZonesOff => self.zones_off(),
+                Act::Repairs => self.death_again(now),
                 Act::Guard(u, on) => {
                     let id = self.mode_visit.as_ref().and_then(|v| v.ids.get(&u));
                     if let (Some(alien), Some(link)) = (id.copied(), &self.map) {
@@ -732,7 +763,8 @@ impl Session {
         }
     }
 
-    async fn mode_spawn(&mut self, s: Spawn, now: f64) {
+    /// `wave`: it comes for the pilot; otherwise it lives there like a map's own.
+    async fn mode_spawn(&mut self, s: Spawn, wave: bool, now: f64) {
         let kind = self.mode_visit.as_ref().and_then(|v| v.kinds.get(&s.tip));
         let Some(mut kind) = kind.cloned() else {
             return;
@@ -740,9 +772,12 @@ impl Session {
         if let Some(scale) = &s.scale {
             strengthen(&mut kind, scale);
         }
-        kind.hunt = s.lair.is_none();
+        kind.hunt = wave && s.lair.is_none();
         kind.respawn = 0.0;
-        tough(&mut kind, &self.game.settings, "wave");
+        // the kinds have the maps' toughness
+        if wave {
+            tough(&mut kind, &self.game.settings, "wave");
+        }
         let made = self.map_ask(|reply| MapCmd::WaveAlien {
             kind: Box::new(kind),
             pos: Pos::new(s.at.0, s.at.1),
@@ -756,14 +791,22 @@ impl Session {
         }
     }
 
+    /// The mode's own free repair: where it brings the pilot back.
+    pub(crate) fn mode_revive(&mut self, now: f64) -> Option<Pos> {
+        let v = self.mode_visit.as_mut()?;
+        let at = v.mode.revive(&mut self.rng, now)?;
+        Some(Pos::new(at.0, at.1))
+    }
+
     /// The pilot was destroyed on a mode's map: -> the lives left, `None` when no waves run there.
-    pub(crate) async fn mode_death(&mut self, now: f64) -> Option<i64> {
+    pub(crate) async fn mode_death(&mut self, at: Pos, now: f64) -> Option<i64> {
         let game = self.game.clone();
         let v = self.mode_visit.as_mut()?;
         let (none, view, tips) = (
             Map::new(),
             View {
                 now,
+                ship: (at.x, at.y),
                 ..View::default()
             },
             BTreeMap::new(),

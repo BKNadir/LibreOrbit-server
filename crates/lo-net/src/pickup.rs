@@ -217,6 +217,9 @@ impl Session {
         if !event && self.game.loot.key(&found.tip).is_some() {
             return by_pet;
         }
+        if by_pet && self.is_coin_box(hash) {
+            return true;
+        }
         let dead = self.game.lock().d["ship"]["hitPoints"]
             .as_f64()
             .unwrap_or(1.0)
@@ -485,6 +488,7 @@ impl Session {
         let mut events = Events::new();
         let mut msgs = vec![self.beam(by_pet), Self::removed(hash)];
         let bonus = found.tip == "BONUS_BOX";
+        msgs.extend(self.collect_coins(hash));
         if found.load["event"].is_object() {
             let more = if found.tip.starts_with("MIMESIS_AI_") {
                 self.mimesis_chest(now).await

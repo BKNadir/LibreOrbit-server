@@ -23,6 +23,7 @@ mod multiplayer;
 mod pickup;
 mod player;
 mod pvp;
+mod raid;
 mod tech;
 mod trade;
 
@@ -31,6 +32,7 @@ use lo_core::settings::{Settings, truthy};
 use lo_core::{Layout, LogDir};
 use lo_data::GameData;
 use lo_game::bundles::{Msg, Templates};
+use lo_game::mode_run::Free;
 use lo_game::*;
 use lo_protocol::display::{fmt, redact, secrets_of};
 use lo_protocol::{Framer, Spec, Struct, frame};
@@ -162,7 +164,7 @@ pub struct Game {
     /// The events' requests outside their events (`galactic_strife.py`, `hitac_lottery.py`).
     pub event_requests: event_requests::EventRequests,
     /// The Vortex of Greed's window and shop.
-    pub vortex: vortex::Vortex,
+    pub vortex: Arc<vortex::Vortex>,
     /// The event systems' extra portals (`event_gate.entry_portals`, Fiesta, Mimesis, World Boss).
     pub event_portals: event_portals::EventPortals,
     pub experiment: lo_game::experiment::Experiment,
@@ -327,7 +329,7 @@ impl Game {
         let mimesis = Arc::new(lo_game::mimesis::Mimesis::load(&data)?);
         let astral = Arc::new(astral::Astral::load(&data)?);
         let ebl = ebl::Ebl::load(&data)?;
-        let vortex = vortex::Vortex::load(&data)?;
+        let vortex = Arc::new(vortex::Vortex::load(&data)?);
         let event_portals = event_portals::EventPortals::load(&data)?;
         let experiment = lo_game::experiment::Experiment::load(&data)?;
         let ctb = ctb::CtbData::load(&data)?;
@@ -1192,13 +1194,13 @@ pub(crate) fn tough(kind: &mut lo_world::AlienKind, settings: &Settings, place: 
 }
 
 /// `world.repair_options`: what the death screen offers. `gate`: on a gate map, the lives left and in Hades the seconds to come back;
-/// `spot`: there, also a free repair on the spot.
+/// `free`: there, also the mode's own free repair.
 pub(crate) fn death_ctx(
     game: &Player,
     pos: lo_world::Pos,
     portals: Vec<lo_world::Pos>,
     gate: Option<(i64, Option<i64>)>,
-    spot: bool,
+    own: Option<Free>,
 ) -> DeathCtx {
     // `world.repair_offers`: the station is free; the portal and the spot cost uridium
     // unless a repair coupon or a free-repair map covers them.
@@ -1229,8 +1231,11 @@ pub(crate) fn death_ctx(
     let mut offers = vec![(1i64, 0i64)];
     match gate {
         Some((_, Some(_))) => offers.push((gates::REPAIR_RAID_GATE, 0)),
-        Some(_) if spot => offers.push((3, 0)),
-        Some(_) => {}
+        Some(_) => match own {
+            Some(Free::Spot) => offers.push((3, 0)),
+            Some(Free::Session(_)) => offers.push((gates::REPAIR_SESSION, 0)),
+            None => {}
+        },
         None => {
             if !portals.is_empty() {
                 offers.push((2, if free { 0 } else { portal_price }));
@@ -1258,6 +1263,12 @@ pub(crate) fn death_ctx(
                 "ttip_killscreen_repair_hadesgate",
                 "btn_killscreen_repair_for_free",
                 lives,
+            ),
+            gates::REPAIR_SESSION => (
+                "ttip_killscreen_repair_sae",
+                "ttip_killscreen_repair_sae",
+                "btn_killscreen_repair_for_free",
+                0,
             ),
             1 => (
                 "desc_killscreen_free_repair_cause_unknown",
@@ -1292,16 +1303,25 @@ pub(crate) fn death_ctx(
             addon = loc_count("desc_killscreen_option_available_countdown_hadesgate", left);
             addon["wildCardReplacements"][0]["wildcard"] = json!("%COUNTDOWN%");
         }
+        // the session's texts have no count
+        let mut text: fn(&str, i64) -> Value = loc_count;
+        if let (gates::REPAIR_SESSION, Some(Free::Session(left))) = (*kind, own) {
+            text = |key, _| loc_key(key);
+            if left > 0 {
+                addon = loc_count("desc_killscreen_option_available_countdown_sae", left);
+                addon["wildCardReplacements"][0]["wildcard"] = json!("%COUNTDOWN%");
+            }
+        }
         options.push(json!({
             "_": "KillScreenOptionModule",
             "repairType": {"_": "KillScreenOptionTypeModule", "repairTypeValue": kind},
             "price": {"_": "PriceModule", "type": 1, "amount": price},
             "affordableForPlayer": uridium >= *price,
             "cooldownTime": 0,
-            "descriptionKey": loc_count(desc, count),
+            "descriptionKey": text(desc, count),
             "descriptionKeyAddon": addon,
             "toolTipKey": loc_key(tooltip),
-            "buttonKey": loc_count(btn, count),
+            "buttonKey": text(btn, count),
         }));
     }
     DeathCtx {
@@ -2380,8 +2400,8 @@ impl Session {
             }
             if part.own {
                 msgs.extend(self.event_gate_kill(&mut p, &data, now));
-                msgs.extend(self.mode_kill(&mut p, &data, now));
                 if let Some(at) = d.at {
+                    msgs.extend(self.mode_kill(&mut p, &data, (at.x, at.y), now));
                     self.experiment_kill(&data, at);
                 }
             }
@@ -2482,6 +2502,7 @@ impl Session {
                         self.pair_tick(now);
                         self.experiment_tick(now).await;
                         self.escort_tick(now).await;
+                        self.raid_tick(now);
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -5347,14 +5368,8 @@ impl Session {
             }
             "StrikeAndExitInfoRequest" | "ExchangeShopRequest" => {
                 let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    let now = lo_core::pytime::now();
-                    game.vortex
-                        .handle(&kind, &f, &game.settings, &game.cal, &mut p, now)
-                };
+                let f = d.msg.to_json(true);
+                let msgs = self.raid_request(&kind, &f, lo_core::pytime::now());
                 match msgs {
                     Some(msgs) if !msgs.is_empty() => {
                         self.send_bundle(msgs, &format!("event: {name}")).await
@@ -7263,8 +7278,8 @@ impl Session {
                 let Some(price) = offers.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p) else {
                     self.game
                         .log(&format!("   no repair: option {kind}, price None"));
-                    if self.gate_visit.is_some() {
-                        self.raid_over(now);
+                    if self.gate_visit.is_some() || self.mode_visit.is_some() {
+                        self.death_again(now);
                         return Ok(());
                     }
                     if let Some(ctx) = &ctx {
@@ -7359,17 +7374,24 @@ impl Session {
                 let Some(ctx) = &ctx else {
                     return Ok(());
                 };
-                let back = if kind == gates::REPAIR_RAID_GATE {
-                    self.gate_revive(now).await
-                } else {
-                    None
+                let back = match kind {
+                    gates::REPAIR_RAID_GATE => self.gate_revive(now).await,
+                    gates::REPAIR_SESSION => {
+                        let spot = self.mode_revive(now);
+                        if spot.is_none() {
+                            // not yet
+                            self.death_again(now);
+                        }
+                        spot
+                    }
+                    _ => None,
                 };
                 let (hp, shield, x, y, protection) = match kind {
                     1 => {
                         let (x, y) = station.unwrap_or((ctx.pos.x, ctx.pos.y));
                         (hp_max, shield_max, x, y, 0.0)
                     }
-                    gates::REPAIR_RAID_GATE => {
+                    gates::REPAIR_RAID_GATE | gates::REPAIR_SESSION => {
                         let Some(spot) = back else {
                             return Ok(());
                         };
@@ -7439,6 +7461,7 @@ impl Session {
                     1 => "in_station",
                     2 => "at_portal",
                     gates::REPAIR_RAID_GATE => "run option 7",
+                    gates::REPAIR_SESSION => "run option 13",
                     _ => "in_place",
                 };
                 self.game.log(&format!(
@@ -10074,7 +10097,7 @@ impl Session {
                                 let _ = events2.send(fell);
                                 continue;
                             }
-                            let ctx = death_ctx(&game2, pos, gates.clone(), None, false);
+                            let ctx = death_ctx(&game2, pos, gates.clone(), None, None);
                             let cause = i64::from(cause);
                             let msgs = death_msgs(&game2, &kill2, &pet2, &killer_name, cause, &ctx);
                             *death2.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);

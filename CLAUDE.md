@@ -59,6 +59,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     the radiation, both repairs; about 100 s, with a short route in a copy of the data; `--effect=<name>` for what the box does: Revenge,
     Shield, Heal, "Heal Field", "Frost Field", Flux, Assimilate); whole escorts with one seed in `crates/lo-game/tests/mimesis_run.rs`
     (fixture from `gen_mimesis_fixture.py`);
+  * Vortex of Greed: `tools/mode_diff/vortex_compare.py`, same arguments (the window, the shop, the entry and its level, a box, an alien, the
+    Battleray, the evacuation, a death and the free repair; about 130 s, with short delays in a copy of the data; the aliens' aggression is on,
+    unlike the other scenarios); whole sessions with one seed in `crates/lo-game/tests/vortex_run.rs` (fixture from `gen_vortex_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the
