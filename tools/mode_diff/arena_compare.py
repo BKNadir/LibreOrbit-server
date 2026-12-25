@@ -133,9 +133,10 @@ def script(p, uids):
     p.do('extra', 'TrinityTrialsClaimPassRewardRequest', 'all of the pass', rewardLevel=0, isVip=False)
 
 
-def side(kind, *a):
+def run_side(change, kind, *a):
+    """One server's side with its own changed copy of the modes' data."""
     F = C.F
-    top = E.linked(F.OO if kind == 'python' else F.LO_ROOT, 'server/data' if kind == 'python' else 'data', 'pve_modes.json', shorten)
+    top = E.linked(F.OO if kind == 'python' else F.LO_ROOT, 'server/data' if kind == 'python' else 'data', 'pve_modes.json', change)
     if kind == 'python':
         F.SERVER = os.path.join(top, 'server')
     else:
@@ -148,7 +149,7 @@ def side(kind, *a):
     return steps[:-1] + [(name, sorted(re.sub(r'\d+ s,', 'N s,', l) for l in lines if not l.startswith('settings: ')))]
 
 
-C.side = side
+C.side = lambda kind, *a: run_side(shorten, kind, *a)
 C.SLOW = ('TrinityTrialsDropLevelOptionalRequest',)
 C.SETUP, C.SCRIPT, C.Client.keep = setup, script, keep
 

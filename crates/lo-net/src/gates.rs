@@ -473,6 +473,18 @@ impl Session {
     }
 
     pub(crate) fn prize(&mut self, p: &mut Profile, loot: &str, n: i64, now: f64) -> Vec<Msg> {
+        self.prize_from(p, loot, n, "gate", now)
+    }
+
+    /// `shop.prize`; `source`: the panel's setting.
+    pub(crate) fn prize_from(
+        &mut self,
+        p: &mut Profile,
+        loot: &str,
+        n: i64,
+        source: &str,
+        now: f64,
+    ) -> Vec<Msg> {
         let game = self.game.clone();
         let got = game.shop.prize(
             &game.items,
@@ -485,7 +497,7 @@ impl Session {
             &self.menu.status_cache,
             loot,
             n,
-            "gate",
+            source,
             now,
             &|s| game.log(s),
         );

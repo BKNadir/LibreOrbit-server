@@ -1358,7 +1358,8 @@ connexion suit `pve_modes.login_replace` : `EternalBlacklightInfoCommand` vient 
 compte du CPU EBL, boosters) et le classement de `rank_cmd` (vague la plus loin, joueur seul sans bots, plages de la
 table 7, `lastUpdateTime` formaté depuis `best_at`). Notes `mod: <requête>`. Vérification : `tools/game_diff …
 ebl_choose:1` et `version,login` — commande, indicateur, classement et journaux identiques octet pour octet. Le run
-EBL (vagues, points, boosters, carte) reste à porter.
+(vagues, points, boosters, carte) est dans `ebl.rs`, `mode_run.rs` et `lo-net::modes`, comparé par `tools/mode_diff/ebl_compare.py` et
+`crates/lo-game/tests/ebl_run.rs`.
 
 ## Team Deathmatch et Sector Control, réponses simples
 

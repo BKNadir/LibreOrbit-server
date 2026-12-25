@@ -313,6 +313,10 @@ pub fn mods(
     for (k, v) in p.world_mods.clone() {
         add(&mut out, &k, num(&v).unwrap_or(0.0));
     }
+    // the Eternal Black Light's boosters, on its maps
+    for (k, v) in crate::ebl::mods(&items.ebl, p) {
+        add(&mut out, &k, v);
+    }
     // the equipped N.O.V.A.'s perks (`nova.mods`)
     let nova = crate::nova::Nova {
         d: items.nova.clone(),

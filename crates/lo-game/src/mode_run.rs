@@ -54,6 +54,26 @@ pub struct Scale {
     pub extra: Value,
 }
 
+impl Scale {
+    /// The type's values for this alien.
+    pub fn apply(&self, d: &mut Value) {
+        let times = |v: &Value, k: f64| (v.as_f64().unwrap_or(0.0) * k) as i64;
+        d["hp"] = times(&d["hp"], self.hp).max(1).into();
+        d["shield"] = times(&d["shield"], self.hp).into();
+        d["damage"] = times(&d["damage"], self.damage).into();
+        for part in ["reward", "cargo"] {
+            if let Some(m) = d[part].as_object_mut() {
+                m.values_mut()
+                    .for_each(|v| *v = times(v, self.reward).into());
+                m.retain(|_, v| part == "reward" || v.as_i64() > Some(0));
+            }
+        }
+        for (k, v) in self.extra.as_object().into_iter().flatten() {
+            d[k] = v.clone();
+        }
+    }
+}
+
 /// A group that waits at its place until one of them is attacked: the point and its radius.
 pub type Lair = (f64, f64, f64);
 
@@ -78,6 +98,10 @@ pub enum Act {
     AddPortal(Value),
     /// A reward of the mode (`Arena.grant`).
     Grant(String, i64),
+    /// A reward the panel scales (`shop.prize`).
+    Prize(String, i64),
+    /// The ship's values again (`shop.apply_stats`).
+    Stats,
     /// This alien's missile hits the pilot.
     Missile(u64, i64),
 }
@@ -113,12 +137,13 @@ impl Stage<'_> {
     }
 }
 
-pub trait Mode: Send {
+pub trait Mode: Send + Sync {
     /// For the log.
     fn title(&self) -> &str;
     /// The waves: each has `groups` of `[type, count, stands by?]`.
     fn waves(&self) -> &[Value];
-    fn scale(&self, _ctx: &Ctx, _i: usize, _tip: &str) -> Option<Scale> {
+    /// Each alien of wave `i` stronger than its type, as it comes.
+    fn scale(&mut self, _s: &mut Stage, _i: usize, _tip: &str) -> Option<Scale> {
         None
     }
     fn lair(&self, _ctx: &Ctx, _row: usize) -> Option<Lair> {
@@ -388,11 +413,12 @@ impl Run {
                     self.keep.insert(unit);
                 }
                 new.push((unit, tip.to_string()));
+                let scale = mode.scale(s, self.i, tip);
                 s.acts.push(Act::Spawn(Spawn {
                     unit,
                     tip: tip.to_string(),
                     at,
-                    scale: mode.scale(s.ctx, self.i, tip),
+                    scale,
                     lair,
                 }));
             }

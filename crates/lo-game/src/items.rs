@@ -32,6 +32,8 @@ pub struct ItemData {
     pub upgrade_overrides: Vec<String>,
     /// `new_systems.json` `nova` (the stats' captain perks).
     pub nova: Value,
+    /// `pve_modes.json` `ebl` (the stats' boosters of the Eternal Black Light).
+    pub ebl: Value,
     /// `items.json` `ores.kinds` reversed: lootId -> ore type (`inventory.ORES`).
     pub ores: HashMap<String, i64>,
 }
@@ -95,6 +97,10 @@ impl ItemData {
             .raw("new_systems.json")
             .map(|v| v["nova"].clone())
             .unwrap_or(Value::Null);
+        let ebl = data
+            .raw("pve_modes.json")
+            .map(|v| v["ebl"].clone())
+            .unwrap_or(Value::Null);
         let stacks = client_items["items"]
             .as_object()
             .into_iter()
@@ -118,6 +124,7 @@ impl ItemData {
             client_items,
             upgrade_overrides,
             nova,
+            ebl,
             ores,
             abilities: read(data, "ship_abilities.json")?,
             e,

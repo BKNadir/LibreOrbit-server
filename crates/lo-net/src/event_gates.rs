@@ -144,7 +144,12 @@ impl Session {
         let game = self.game.clone();
         let map_id = self.here();
         let key = game.event_portals.of_cpu(item).map(str::to_string);
-        let mut msgs = match key.and_then(|key| self.open_with_cpu(&key, item, map_id, now)) {
+        let opened = if item == game.ebl.cpu() {
+            self.ebl_cpu(map_id)
+        } else {
+            key.and_then(|key| self.open_with_cpu(&key, item, map_id, now))
+        };
+        let mut msgs = match opened {
             Some(msgs) => msgs,
             None => {
                 let name = game.links.name(map_id);

@@ -1,6 +1,9 @@
 //! Voyagers' Ascent and Trinity Trials against OpenOrbit's `arena.py` and `pve_common.Run` (`tests/data/arena_run.json`, written by
 //! `tools/mode_diff/gen_arena_fixture.py`): every difficulty won and lost with the same seed, the windows, the entries, the OS module.
 
+mod common;
+
+use common::{differs, same};
 use lo_core::pyrandom::Random;
 use lo_core::settings::Settings;
 use lo_data::GameData;
@@ -63,37 +66,6 @@ fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// Equal values; 2 and 2.0 are the same.
-fn same(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b))
-        }
-        (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
-        }
-        _ => a == b,
-    }
-}
-
-/// Panics at the first value that is not the same.
-fn differs(a: &Value, b: &Value, at: &str) {
-    match (a, b) {
-        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
-            for (i, (a, b)) in x.iter().zip(y).enumerate() {
-                differs(a, b, &format!("{at}/{i}"));
-            }
-        }
-        (Value::Object(x), Value::Object(y)) if x.len() == y.len() => {
-            for (k, v) in x {
-                differs(v, &y[k], &format!("{at}/{k}"));
-            }
-        }
-        _ => assert!(same(a, b), "{at}:\n rust   {a}\n python {b}"),
-    }
-}
-
 fn clean((name, mut f): Msg) -> Value {
     if f.get("remainSeconds").is_some() {
         f["remainSeconds"] = Value::Null;
@@ -143,7 +115,7 @@ fn play(acts: Vec<Act>, alive: &mut BTreeMap<u64, Foe>) -> Vec<Value> {
                 alive.insert(s.unit, foe);
                 json!(["spawn", s.unit, s.tip, at.0, at.1])
             }
-            Act::Guard(..) => panic!("nobody stands by in the arenas"),
+            Act::Guard(..) | Act::Prize(..) | Act::Stats => panic!("not in the arenas"),
             Act::AddPortal(g) => json!(["add", g]),
             Act::Grant(loot, n) => json!(["got", loot, n]),
             Act::Missile(u, n) => json!(["got", format!("missile {u}"), n]),

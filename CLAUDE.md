@@ -44,6 +44,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Voyagers' Ascent and Trinity Trials: `tools/mode_diff/arena_compare.py`, same arguments (windows, entries, a visit won and one lost, the
     passes; about 90 s, with short waves in a copy of the data); every difficulty with one seed in `crates/lo-game/tests/arena_run.rs`
     (fixture from `tools/mode_diff/gen_arena_fixture.py`);
+  * Eternal Black Light: `tools/mode_diff/ebl_compare.py`, same arguments (the CPU, a room to its checkpoint, a booster, the next room, the
+    end of a run; about 90 s); runs over several laps with one seed in `crates/lo-game/tests/ebl_run.rs` (fixture from `gen_ebl_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

@@ -172,7 +172,7 @@ pub struct Game {
     pub labyrinth: lo_game::labyrinth::Labyrinth,
     /// The Clan Battle Stations' asteroids (`cbs.json`).
     pub cbs_assets: cbs_assets::CbsAssets,
-    /// Eternal Black Light (`ebl.py`), the booster choice without a run.
+    /// Eternal Black Light (`ebl.py`).
     pub ebl: ebl::Ebl,
     /// Astral Ascension (`astral.py`), the first answers.
     pub astral: astral::Astral,
@@ -457,6 +457,7 @@ impl Game {
         candidates.extend(self.labyrinth_portals(map_id, fac));
         candidates.extend(self.arena.portals(&self.links, p, map_id, station));
         candidates.extend(self.expedition.portals(&self.links, p, map_id));
+        candidates.extend(self.ebl.portals(&self.links, p, map_id));
         candidates.extend(self.event_portals.fiesta(
             &self.links,
             p,
@@ -4925,18 +4926,8 @@ impl Session {
                 self.send_bundle(msgs, &format!("mod: {name}")).await
             }
             "EternalBlacklightChooseOptionRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    game.ebl.handle(name, &mut p)
-                };
-                match msgs {
-                    Some(msgs) => self.send_bundle(msgs, &format!("mod: {name}")).await,
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
-                }
+                let msgs = self.ebl_choose(&d.msg.to_json(true), lo_core::pytime::now());
+                self.send_bundle(msgs, &format!("mod: {name}")).await
             }
             _ if astral::Astral::handles(name) => {
                 let kind = name.to_string();
@@ -7534,7 +7525,7 @@ impl Session {
                 }
                 if gate.get("windowed").is_some_and(lo_core::settings::truthy) {
                     // the other modes' windows are not ported yet: no wrong jump
-                    if self.mode_window(&gate, now) {
+                    if self.mode_window(&gate, now).await {
                         return Ok(());
                     }
                     self.game
@@ -10009,6 +10000,7 @@ impl Session {
                             if game2.gates.on_map(map_id).is_some()
                                 || game2.event_portals.on_map(map_id).is_some()
                                 || game2.arena.on_map(map_id).is_some()
+                                || game2.ebl.on_map(map_id)
                             {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);
