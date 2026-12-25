@@ -104,12 +104,12 @@ d'OpenOrbit, qui sert de référence de comportement.
   clan (CBS).
 * Événements et modes encore partiels ou absents : astral, portes galactiques, Galaxy Trek, EBL,
   labyrinthe, invasion, World Boss, Mimesis, Apotheosis complète, etc.
-* Serveur dédié et accès des joueurs, comme la branche `server-only` d'OpenOrbit-patch : passerelle distante (un seul
-  port, derrière HTTPS), **connexion des joueurs via Discord**, page Gérer, panneau protégé par mot de passe, Docker.
+* Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
+  du client distant.
 * Bots et pilote (`lo-bots`), relais
   `/api/game/*` du panneau vers le serveur de jeu, gestionnaire de processus, serveur d'amis et
   boîtes de dialogue natives (69 points d'accès bloqués).
-* 37 modules Python entièrement à porter, 38 partiels (voir `PARITY.md`).
+* Le compte exact des modules à porter est dans `PARITY.md`.
 
 ## Prérequis
 
@@ -182,6 +182,14 @@ connexion web, le serveur de jeu et son tchat, sans Python :
 | 843, 9339, 8082 | ouverts et journalisés, aucune réponse (comme les serveurs officiels) |
 
 Une fois lancé, ouvrez **<http://127.0.0.1:8077/>** pour le panneau.
+
+### Accès à distance (`lo-gateway`)
+
+Avec « Accès à distance » actif dans le panneau, `serve` ouvre aussi la **passerelle** (port 8443 par défaut) : le client
+OpenOrbit joue sur ce serveur par ce seul port. Mettez un proxy HTTPS devant (WebSocket autorisé), ou donnez un certificat.
+Avec l'adresse publique et les identifiants d'une application Discord, les joueurs se connectent **via Discord** et ne voient
+que leurs sauvegardes ; l'adresse de retour à déclarer chez Discord est `<adresse>/auth/discord/callback`. La page Gérer du
+panneau relie une sauvegarde à un compte. `libreorbit gateway` lance la passerelle seule (réglages : `OO_GATEWAY`, en JSON).
 
 ### Premier lancement et sauvegarde
 

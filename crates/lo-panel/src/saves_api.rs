@@ -77,7 +77,7 @@ pub fn active(layout: &Layout) -> Option<String> {
     slots(layout).into_iter().next()
 }
 
-fn meta(layout: &Layout, slot: &str) -> Map<String, Value> {
+pub fn meta(layout: &Layout, slot: &str) -> Map<String, Value> {
     std::fs::read_to_string(layout.slot_dir(slot).join("slot.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -85,16 +85,18 @@ fn meta(layout: &Layout, slot: &str) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-fn set_meta(layout: &Layout, slot: &str, values: &[(&str, Value)]) -> Value {
+/// Changes values of the save's `slot.json`.
+pub fn set_meta(layout: &Layout, slot: &str, values: &[(&str, Value)]) -> Value {
     let mut m = meta(layout, slot);
     for (k, v) in values {
         m.insert((*k).to_string(), v.clone());
     }
     let path = layout.slot_dir(slot).join("slot.json");
-    let _ = std::fs::write(
-        &path,
-        serde_json::to_string(&Value::Object(m.clone())).unwrap_or_else(|_| "{}".into()),
-    );
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_string(&Value::Object(m.clone())).unwrap_or_else(|_| "{}".into());
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
     Value::Object(m)
 }
 
@@ -291,7 +293,7 @@ fn admin(layout: &Layout, slot: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn summary_of(layout: &Layout, slot: &str) -> Value {
+pub fn summary_of(layout: &Layout, slot: &str) -> Value {
     let profile = layout.slot_dir(slot).join("profile.json");
     let table = levels(layout);
     let names = map_names(layout);
@@ -516,14 +518,6 @@ fn level_ep(layout: &Layout, level: i64) -> (i64, i64) {
     )
 }
 
-fn pilot_ok(name: &str) -> bool {
-    let chars: Vec<char> = name.chars().collect();
-    (3..=20).contains(&chars.len())
-        && chars.iter().all(|c| {
-            c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '[' | ']' | '(' | ')')
-        })
-}
-
 fn number(body: &Value, key: &str) -> Result<Option<i64>, String> {
     match body.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -551,11 +545,12 @@ pub fn create(layout: &Layout, body: &Value) -> Result<Value, String> {
     if label.is_empty() {
         return Err("Give the save a name.".into());
     }
-    if !pilot_ok(pilot) {
-        return Err(
-            "The pilot name must be 3-20 characters (letters, digits, spaces, - _ . [ ] ( ) )."
-                .into(),
-        );
+    if lo_game::name_problem(pilot).is_some() {
+        // the same rule as the in-game rename
+        return Err(format!(
+            "The pilot name must be 3-20 characters, without {}.",
+            lo_game::NAME_SHOWN
+        ));
     }
     let company = body
         .get("company")

@@ -7,7 +7,9 @@
 //!                                                                       the game server (game.py's arguments; in progress)
 //! libreorbit panel [--port=8077] [--frontend=<folder>]                  the panel (panel.py; the interface served from
 //!                                                                       frontend/openorbit, /api/ping only so far)
-//! libreorbit serve <log_folder> [--port=8077]                           one process: panel, web login, game and chat
+//! libreorbit gateway [<log_folder>] [--port=8443] …                     the remote gateway (remote_gateway.py; OO_GATEWAY)
+//! libreorbit serve <log_folder> [--port=8077]                           one process: panel, web login, game and chat, and the
+//!                                                                       gateway when Remote access is on in the panel
 //! ```
 //!
 //! Environment: `LO_ROOT` (installation folder: data/, cdn/), `OO_SAVE_DIR` (saves), `OO_WORLD` (World Editor world).
@@ -88,6 +90,7 @@ fn main() -> ExitCode {
             // one process: the panel, the web login, the game and its chat (lo-server)
             lo_server::serve(rest)
         }
+        "gateway" => lo_server::gateway(rest),
         "panel" => {
             // libreorbit panel [--port=8077] [--frontend=<folder>]
             let opt = |k: &str| {
@@ -129,7 +132,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         other => {
-            eprintln!("unknown service {other:?} (available: web, game, panel, serve)");
+            eprintln!("unknown service {other:?} (available: web, game, panel, gateway, serve)");
             ExitCode::from(2)
         }
     }

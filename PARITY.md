@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **42 complets**, 40 partiels,
-  39 à faire.
+- Modules Python : **45 complets**, 41 partiels,
+  35 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -509,7 +509,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `galaxy_trek.py` | 284 | à porter |
 | [~] | `game.py` | 1716 | boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore |
 | [~] | `game_data.py` | 152 | chargement des JSON et des patches du monde par `lo_core::GameData` |
-| [ ] | `game_images.py` | 98 | à porter |
+| [x] | `game_images.py` | 98 | lo-gateway::images (`tools/gateway_diff`) |
 | [ ] | `gm_console.py` | 396 | à porter |
 | [ ] | `group.py` | 541 | à porter |
 | [ ] | `hitac_lottery.py` | 207 | à porter |
@@ -555,8 +555,8 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `rankings.py` | 71 | lo-game::rankings (`tools/game_diff` rank_reward ; plages et titres de set dans les fenêtres EBL/Astral) — `confirmation` portée, exercée par les portes d'événement à venir |
 | [x] | `ranks.py` | 708 | lo-game::ranks (`tools/profile_diff`) |
 | [~] | `refraction_zone.py` | 31 | requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire |
-| [ ] | `remote_accounts.py` | 127 | à porter |
-| [ ] | `remote_gateway.py` | 697 | à porter |
+| [x] | `remote_accounts.py` | 127 | lo-gateway::accounts (jetons identiques à ceux du Python ; `tests/sign_in.rs`, `tools/gateway_diff`) |
+| [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; restent le mode auto du client (bots) et les menus en jeu, qui attendent `panel_channel.py` |
 | [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; slots et équipement du hangar, effets sur le vaisseau et démontage à faire |
 | [ ] | `return_pass.py` | 412 | à porter |
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
@@ -584,7 +584,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `urgent_quests.py` | 283 | à porter |
 | [~] | `vortex.py` | 615 | fenêtre Strike and Exit, boutique et portail X-1 ; run et boutique VIP à faire |
 | [x] | `web.py` | 557 | lo-web (`tools/web_diff`) |
-| [ ] | `websocket.py` | 187 | à porter |
+| [x] | `websocket.py` | 187 | lo-gateway::stream (tokio-tungstenite ; `tools/gateway_diff`) |
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
 | [~] | `world_boss.py` | 871 | classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire |
 | [ ] | `bot/__init__.py` | 11 | à porter |
@@ -825,9 +825,9 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/live` — état live du serveur de jeu (`logs/live_status.json`) : absent/vieux sans serveur, âge, état et noms des événements quand le port du jeu écoute ; `tools/panel_diff` (128 étapes, 0 différence, cas sans serveur)
 - [x] `/api/log` — même réponse que `panel.py` (fichier, taille, dernières lignes, liste des journaux), comparée sur un dossier de journaux temporaire ; test unitaire `lo-panel`
 - [x] `/api/log/clear` — vide le journal (mêmes noms acceptés, mêmes refus « Unknown log. » et journal ouvert) ; test HTTP `lo-panel` (200, 403, 400)
-- [ ] `/api/manage`
-- [ ] `/api/manage/auto`
-- [ ] `/api/manage/link`
+- [x] `/api/manage` — page Gérer : compte Discord de chaque sauvegarde, joueurs récents ; `tools/gateway_diff/play.py`
+- [x] `/api/manage/auto` — page Gérer : compte Discord de chaque sauvegarde, joueurs récents ; `tools/gateway_diff/play.py`
+- [x] `/api/manage/link` — page Gérer : compte Discord de chaque sauvegarde, joueurs récents ; `tools/gateway_diff/play.py`
 - [x] `/api/multi/close` — aucun client supplémentaire n'étant ouvert, refuse avec « No extra client is open with this save. » ; `tools/panel_diff` (107 étapes, 0 différence)
 - [x] `/api/multi/close_all` — ferme les clients supplémentaires (aucun) et renvoie `{clients: [], last: {}}` ; `tools/panel_diff`
 - [!] `/api/multi/open` — BLOQUÉ : gestionnaire de processus non porté : les refus sans serveur (sauvegarde inconnue, multi-client désactivé, « First start the game… ») sont identiques et comparés ; ouvrir un client supplémentaire demande le serveur en mode multi-session et le client
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **174 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 42 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **167 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 45 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

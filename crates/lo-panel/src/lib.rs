@@ -15,7 +15,7 @@ pub use saves_api::hold;
 
 mod assembly_api;
 mod calendar_api;
-mod client_api;
+pub mod client_api;
 mod editor_api;
 mod editor_ops;
 mod editor_view;
@@ -23,8 +23,9 @@ mod events_api;
 mod friend_api;
 mod item_info;
 mod live_api;
+mod manage_api;
 mod ports_api;
-mod saves_api;
+pub mod saves_api;
 mod seasons_api;
 mod settings_api;
 mod shop_api;
@@ -55,7 +56,7 @@ pub struct Panel {
     opened: std::time::Instant,
 }
 
-fn mime(path: &Path) -> &'static str {
+pub fn mime(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -81,7 +82,7 @@ fn mime(path: &Path) -> &'static str {
 }
 
 /// A request path -> the file under the front folder, or `None` for a path that climbs out of it.
-fn safe_path(front: &Path, url: &str) -> Option<PathBuf> {
+pub fn safe_path(front: &Path, url: &str) -> Option<PathBuf> {
     let rel = url.split('?').next().unwrap_or("").trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
     let p = Path::new(rel);
@@ -443,6 +444,8 @@ impl Panel {
                     ),
                     "/api/saves/active" => saves_api::set_active(&layout, &b),
                     "/api/saves/rename" => saves_api::rename(&layout, &b),
+                    "/api/manage/link" => manage_api::link(&layout, &b),
+                    "/api/manage/auto" => manage_api::auto(&layout, &b),
                     "/api/saves/note" => saves_api::set_note(&layout, &b),
                     "/api/saves/copy" => saves_api::duplicate(&layout, &b),
                     "/api/saves/delete" => saves_api::delete(&layout, &b),
@@ -705,6 +708,16 @@ impl Panel {
                     StatusCode::OK,
                     "application/json; charset=utf-8",
                     br#"{"banners":{},"loading":false}"#.to_vec(),
+                );
+            }
+            if path == "/api/manage" {
+                let layout = self.layout();
+                // it asks the gateway: not on this thread
+                let v = tokio::task::spawn_blocking(move || manage_api::manage(&layout)).await;
+                return reply(
+                    StatusCode::OK,
+                    "application/json; charset=utf-8",
+                    serde_json::to_vec(&v.unwrap_or_default()).unwrap_or_default(),
                 );
             }
             if path == "/api/friend" {
@@ -1140,7 +1153,7 @@ pub(crate) fn panel_settings_for(save: &Path) -> serde_json::Value {
 }
 
 /// `config.PanelConfig.all`: the defaults and the save's `panel.json`.
-fn panel_settings(save: &Path) -> serde_json::Value {
+pub fn panel_settings(save: &Path) -> serde_json::Value {
     let file = std::fs::read_to_string(save.join("panel.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -1180,6 +1193,16 @@ fn about(p: &Panel) -> serde_json::Value {
     })
 }
 
+pub use manage_api::gateway_open;
+
+/// Writes one of the panel's settings.
+pub fn keep_setting(layout: &lo_core::Layout, key: &str, value: serde_json::Value) {
+    let mut cfg = layout.panel_config();
+    cfg.insert(key.into(), value);
+    let text = serde_json::to_string(&serde_json::Value::Object(cfg)).unwrap_or_default();
+    let _ = std::fs::write(layout.panel_file(), text);
+}
+
 /// The page's token in place of `{{BELIRTEC}}`.
 fn replace_token(body: &[u8], token: &str) -> Vec<u8> {
     const MARK: &[u8] = b"{{BELIRTEC}}";
@@ -1197,8 +1220,24 @@ fn replace_token(body: &[u8], token: &str) -> Vec<u8> {
     out
 }
 
+/// The panel's text in a language of the interface (`lang.mapping`), the text itself when there is no translation.
+pub fn translated(front: &Path, lang: &str, text: &str) -> String {
+    let known = lang.len() == 2 && lang.bytes().all(|c| c.is_ascii_lowercase());
+    known
+        .then(|| std::fs::read_to_string(front.join(format!("{lang}.json"))).ok())
+        .flatten()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| {
+            v[text]
+                .as_str()
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| text.to_string())
+}
+
 /// `lang.entries`: the UI's language choice, with the share of translated texts.
-fn languages(front: &Path) -> serde_json::Value {
+pub fn languages(front: &Path) -> serde_json::Value {
     // LibreOrbit's test order: English first (and the default), French second.
     const LANGS: [(&str, &str, &str); 8] = [
         ("en", "English", "en-US"),

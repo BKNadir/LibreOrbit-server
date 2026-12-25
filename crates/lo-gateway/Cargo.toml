@@ -1,0 +1,30 @@
+[package]
+name = "lo-gateway"
+description = "LibreOrbit remote gateway: one HTTP(S) port through which players reach this server, with the Discord sign-in"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lo-core.workspace = true
+lo-game.workspace = true
+lo-panel.workspace = true
+base64 = "0.22"
+bytes.workspace = true
+form_urlencoded.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+getrandom = "0.2"
+hmac = "0.12"
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+hyper-util.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+ureq.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }

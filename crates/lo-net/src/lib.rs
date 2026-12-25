@@ -59,6 +59,8 @@ pub struct Config {
     pub invulnerable: bool,
     pub control: bool,
     pub multiplayer: bool,
+    /// The settings of `OO_MULTIPLAYER`, when they do not come from the environment (`libreorbit serve`).
+    pub friends: Option<String>,
     pub address: String,
     pub port: u16,
 }
@@ -82,6 +84,7 @@ impl Config {
             invulnerable: false,
             control: false,
             multiplayer: false,
+            friends: None,
             address: "127.0.0.1".into(),
             port: 8081,
         };
@@ -969,10 +972,10 @@ fn py_addr(a: SocketAddr) -> String {
 /// Listens on the game port and serves every connection.
 pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
     let game = main.clone();
-    let friends = game
-        .cfg
-        .multiplayer
-        .then(|| Friends::from_env(std::env::var("OO_MULTIPLAYER").ok()));
+    let friends = game.cfg.multiplayer.then(|| {
+        let env = || std::env::var("OO_MULTIPLAYER").ok();
+        Friends::from_env(game.cfg.friends.clone().or_else(env))
+    });
     let address = friends
         .as_ref()
         .map_or(game.cfg.address.clone(), |f| f.address.clone());

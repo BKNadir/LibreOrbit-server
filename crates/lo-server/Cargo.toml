@@ -14,4 +14,6 @@ lo-protocol = { path = "../lo-protocol" }
 lo-net = { path = "../lo-net" }
 lo-web = { path = "../lo-web" }
 lo-panel = { path = "../lo-panel" }
+lo-gateway.workspace = true
+serde_json.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "net", "sync", "io-util"] }

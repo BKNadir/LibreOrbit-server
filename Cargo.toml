@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 async-trait = "0.1"
 lo-data = { path = "crates/lo-data" }
 lo-net = { path = "crates/lo-net" }
+lo-gateway = { path = "crates/lo-gateway" }
 lo-core = { path = "crates/lo-core" }
 lo-chat = { path = "crates/lo-chat" }
 lo-panel = { path = "crates/lo-panel" }
