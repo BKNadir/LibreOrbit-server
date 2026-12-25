@@ -219,6 +219,8 @@ pub struct MapState {
     pub(crate) next_lure: f64,
     pub(crate) mine_seq: u64,
     pub(crate) events_here: crate::events::Events,
+    /// A mode's friendly ship, which the aliens fire at too.
+    pub(crate) ally: Option<EntityId>,
     /// Every alien is shown, however far (a gate map).
     pub(crate) wide: bool,
     /// The singularity's golden vortex visual is on (`alien.singularity_visual`), and for whom.
@@ -283,6 +285,7 @@ impl MapState {
             next_lure: 0.0,
             mine_seq: 0,
             events_here: Default::default(),
+            ally: None,
             wide: false,
             sing_visual: false,
             sing_player: None,
@@ -1756,7 +1759,7 @@ impl MapState {
     /// `world.end_invuln`: the on-the-spot repair's attack protection ends (its time ran out or the player
     /// attacked): the effect goes and the client's shield visual closes.
     /// `flee_range`: some aliens shoot farther while they flee.
-    fn fire_range(&self, a: &AlienEntity) -> f64 {
+    pub(crate) fn fire_range(&self, a: &AlienEntity) -> f64 {
         let r = a.kind.range.max(1.0);
         let boost = &self.low_hp["range_boost"];
         let name = a.kind.name.to_lowercase();
@@ -2273,6 +2276,25 @@ impl MapState {
         let mut noticed = Vec::new();
         let ids: Vec<EntityId> = self.aliens.keys().copied().collect();
         let mut moved = HashSet::new();
+        // `n.ambush`: a waiting group wakes together
+        let near = |a: &AlienEntity, r: f64| {
+            let seen = prey
+                .iter()
+                .filter(|s| !s.stance.safe() && !s.stance.cloaked);
+            { seen }.any(|s| s.pos.distance(a.pos(now)) <= r)
+        };
+        let awake: HashSet<u64> = self
+            .aliens
+            .values()
+            .filter_map(|a| a.ambush.map(|(r, group)| (a, r, group)))
+            .filter(|(a, r, _)| a.engaged.is_some() || near(a, *r))
+            .map(|(_, _, group)| group)
+            .collect();
+        for a in self.aliens.values_mut() {
+            if a.ambush.is_some_and(|(_, g)| awake.contains(&g)) {
+                (a.ambush, a.kind.hunt, a.next_think) = (None, true, now);
+            }
+        }
         for id in &ids {
             if let Some(a) = self.aliens.get_mut(id) {
                 let before = a.engaged;
@@ -2324,6 +2346,13 @@ impl MapState {
             if damage <= 0 || alien.effects.frozen(now) {
                 continue;
             }
+            let player = *player;
+            if self.shot_at_ally(id, player, now) {
+                continue;
+            }
+            let Some(alien) = self.aliens.get(&id) else {
+                continue;
+            };
             let data = &alien.kind.data;
             let own = data.get("hit").and_then(Value::as_f64).unwrap_or(0.7);
             let double = data.get("double_chance").and_then(Value::as_f64);
@@ -2342,7 +2371,7 @@ impl MapState {
             let full = self.ships.get(ship_id).is_some_and(|s| s.shield > 0);
             if let Some(a) = self.aliens.get_mut(&id) {
                 a.next_shot = now + slowed.unwrap_or(period);
-                a.firing = Some(*player);
+                a.firing = Some(player);
             }
             // `npc_shoot`: the laser, then either the damage counted for the next second or the miss
             let mut packets = Vec::new();
@@ -2373,17 +2402,17 @@ impl MapState {
                 let dealt = (raw * (1.0 + d.laser_taken).max(0.0)) as i64;
                 if let Some(a) = self.aliens.get_mut(&id) {
                     let (at, sum) = match a.pending_hit {
-                        Some((at, p, sum)) if p == *player => (at, sum),
+                        Some((at, p, sum)) if p == player => (at, sum),
                         _ => (now + 1.0 - now.rem_euclid(1.0), 0),
                     };
-                    a.pending_hit = Some((at, *player, sum + dealt));
+                    a.pending_hit = Some((at, player, sum + dealt));
                 }
-                self.send_packets(*player, packets);
+                self.send_packets(player, packets);
                 if d.reflect && raw - dealt as f64 >= 1.0 {
-                    self.answer(*player, id, raw - dealt as f64, now);
+                    self.answer(player, id, raw - dealt as f64, now);
                 }
                 // `alien.after_shot`: the hit reverses the controls and/or slows the ship.
-                self.after_shot(id, *player, now);
+                self.after_shot(id, player, now);
             } else {
                 // a miss is purple, blue when the evasion skill saved the ship
                 let skill = roll < aim * (1.0 - (d.evasion - d.skill_evasion));
@@ -2392,7 +2421,7 @@ impl MapState {
                     data: json!({"attackType": {"_": "AttackTypeModule", "attackTypeValue": 1},
                                  "targetUserId": ship_id.0, "skillColorId": if skill { 3 } else { 0 }}),
                 });
-                self.send_packets(*player, packets);
+                self.send_packets(player, packets);
             }
         }
         self.alien_hits(now);

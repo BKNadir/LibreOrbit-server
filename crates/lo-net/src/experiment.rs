@@ -207,6 +207,7 @@ impl Session {
                 kind,
                 pos,
                 hold: now,
+                ambush: None,
                 reply,
             })
             .await;

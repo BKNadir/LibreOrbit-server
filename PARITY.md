@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **54 complets**, 40 partiels,
+- Modules Python : **55 complets**, 39 partiels,
   27 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -296,13 +296,13 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 ### 1.23 `pve_modes.py` (19)
 
 - [x] `EternalBlacklightChooseOptionRequest` — `tools/game_diff` ebl_choose (sans run : `EternalBlacklightBoosterInfoCommand` à trois options vides, aucun point, identique) ; choix réels : `tools/mode_diff/ebl_compare.py` et `tests/ebl_run.rs`
-- [x] `ExpeditionActivateShipRequest` — `tools/game_diff` exp_activate:0 (vaisseau hors roster : écran « This ship cannot be used. », identique) ; départ réel, permis et carte à porter
+- [x] `ExpeditionActivateShipRequest` — `tools/game_diff` exp_activate:0 (vaisseau hors roster : écran « This ship cannot be used. », identique) ; départ réel : `tools/mode_diff/echoes_compare.py`
 - [x] `ExpeditionBackRequest` — `crates/lo-testkit/tests/network_scenario.rs` (retour par `change_map` vers la carte d'origine : `JumpToServerCommand`, paquet d'entrée, cartes [5, 6, 5], aucune erreur d'encodage)
 - [x] `ExpeditionBuyTicketRequest` — `tools/game_diff` exp_ticket (refus sans uridium ; achat avec `--money` : permis, argent et information identiques)
 - [x] `ExpeditionInfoRequest` — `tools/game_diff` exp_info (`ExpeditionInfoCommand` identique octet pour octet : niveau, permis, classement, récompenses, première fois, fin du mois)
 - [x] `ExpeditionJumpTargetLevelRequest` — `tools/game_diff` exp_jump:6 (saut impossible : `ExpeditionJumpTargetLevelCommand`, texte et information identiques) ; saut réel à comparer avec des niveaux atteints
 - [x] `ExpeditionResetRequest` — `tools/game_diff` exp_reset (état remis à zéro, journal `Echoes reset` et information identiques)
-- [x] `ExpeditionSelectShipRequest` — `tools/game_diff` exp_select (sélection vide : `ExpeditionSelectShipCommand` en échec + `ExpeditionShowUiCommand` type 6, identiques) ; sélection valide et roster à porter
+- [x] `ExpeditionSelectShipRequest` — `tools/game_diff` exp_select (sélection vide : `ExpeditionSelectShipCommand` en échec + `ExpeditionShowUiCommand` type 6, identiques) ; roster valide : `tools/mode_diff/echoes_compare.py`
 - [x] `ExpeditionShipListRequest` — `tools/game_diff` exp_ships (`ExpeditionShipListCommand` identique octet pour octet : coque, bouclier, nano, slots, vaisseau détruit), identique)
 - [x] `RogueLiteChangeEquipmentRequest` — `tools/game_diff` rl_change (sans run : réponse vide journalisée, identique)
 - [x] `RogueLiteSelectRewardRequest` — `tools/game_diff` rl_reward (sans run : réponse vide journalisée, identique)
@@ -492,7 +492,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `daily_rewards.py` | 266 | fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire |
 | [x] | `dispatch.py` | 308 | lo-game::dispatch (`tools/game_diff` dispatch_*, liste, envoi, accélération, coupon, slot, collecte et paquet, portes) ; `slot_info` remplace le message enregistré de la connexion |
 | [x] | `ebl.py` | 302 | lo-game::ebl, lo-net::modes (`tools/mode_diff/ebl_compare.py`, `tests/ebl_run.rs`) |
-| [~] | `echoes.py` | 482 | portail d'entrée en X-1 et portails du hall ; roster, run et niveaux à faire |
+| [x] | `echoes.py` | 482 | lo-game::expedition, lo-game::echoes, lo-net::modes (`tools/mode_diff/echoes_compare.py`, `tests/echoes_run.rs`) |
 | [x] | `event_appearances.py` | 92 | lo-game::event_appearances (`tools/calendar_diff`) |
 | [x] | `event_calendar.py` | 640 | lo-game::event_calendar (`tools/calendar_diff`) |
 | [x] | `event_end.py` | 127 | lo-game::event_end (`crates/lo-game/tests/event_end.rs`, fixture de `tools/eventend_diff/gen_fixture.py` : conversions en honneur, processeurs supprimés, Byte Remnant différé, titre du Labyrinthe) ; le tick d'une seconde est lancé au démarrage du monde |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **159 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 54 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **159 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 55 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

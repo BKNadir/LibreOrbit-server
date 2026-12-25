@@ -31,6 +31,7 @@ pub mod ctb;
 pub mod daily_rewards;
 pub mod dispatch;
 pub mod ebl;
+pub mod echoes;
 pub mod editor;
 pub mod event_appearances;
 pub mod event_calendar;

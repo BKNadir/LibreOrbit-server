@@ -1,5 +1,4 @@
-//! Deep Space Echoes (`echoes.py`), first refusals: a ship selection that is empty (or wrong) and a ship that cannot
-//! be used for the run. The hall, the level list and the run come next.
+//! Deep Space Echoes (`echoes.py`): the portals, the state of the month, the windows. The levels themselves are in `echoes`.
 
 use crate::bundles::Msg;
 use crate::items::ItemData;
@@ -8,9 +7,13 @@ use chrono::Datelike;
 use lo_data::GameData;
 use serde_json::{Value, json};
 
+const ECHO_FILE: &str = "new_systems.json";
+
 pub struct Expedition {
-    /// `pve_modes.json`'s `echoes`.
-    d: Value,
+    /// `pve_modes.json`'s `echoes`, with `new_systems.json`'s chests by level (`qfc.echo_box`).
+    pub(crate) d: Value,
+    /// Seconds between two alien shots.
+    pub(crate) shot_sec: f64,
 }
 
 impl Expedition {
@@ -18,8 +21,18 @@ impl Expedition {
         let d = data
             .raw("pve_modes.json")
             .map_err(|e| format!("pve_modes.json: {e}"))?;
+        let mut d = d["echoes"].clone();
+        let systems = data
+            .raw(ECHO_FILE)
+            .map_err(|e| format!("{ECHO_FILE}: {e}"))?;
+        d["echo_level"] = systems["qfc"]["echo_level"].clone();
+        let npc = data
+            .load("npc.json")
+            .map_err(|e| format!("npc.json: {e}"))?;
+        let shot = npc["combat"]["npc_attack_interval_sec"].as_f64();
         Ok(Expedition {
-            d: d["echoes"].clone(),
+            d,
+            shot_sec: shot.unwrap_or(1.1),
         })
     }
 
@@ -27,7 +40,6 @@ impl Expedition {
         matches!(
             name,
             "ExpeditionSelectShipRequest"
-                | "ExpeditionActivateShipRequest"
                 | "ExpeditionShipListRequest"
                 | "ExpeditionInfoRequest"
                 | "ExpeditionResetRequest"
@@ -76,7 +88,7 @@ impl Expedition {
             .unwrap_or_default()
     }
 
-    fn state(&self, p: &mut lo_save::Profile, now: f64) {
+    pub(crate) fn state(&self, p: &mut lo_save::Profile, now: f64) {
         let period = Self::period(now);
         {
             let d = p.d.as_object_mut().expect("profile");
@@ -119,7 +131,7 @@ impl Expedition {
         p.mark_dirty();
     }
 
-    fn ship_cmd(&self, items: &ItemData, p: &mut lo_save::Profile, sid: &str) -> Value {
+    pub(crate) fn ship_cmd(&self, items: &ItemData, p: &mut lo_save::Profile, sid: &str) -> Value {
         let s = p.d["ships"][sid].clone();
         let loot = s["lootId"].as_str().unwrap_or("").to_string();
         let row = &items.e["ships"][&loot];
@@ -171,7 +183,7 @@ impl Expedition {
         format!("{} 23:59", last.format("%d.%m.%Y"))
     }
 
-    fn level_row(&self, n: i64) -> Value {
+    pub(crate) fn level_row(&self, n: i64) -> Value {
         self.d["levels"]
             .as_array()
             .into_iter()
@@ -181,8 +193,17 @@ impl Expedition {
             .unwrap_or_else(|| json!({}))
     }
 
-    fn info_cmd(&self, p: &mut lo_save::Profile, now: f64) -> Msg {
+    pub(crate) fn info_cmd(&self, p: &mut lo_save::Profile, now: f64) -> Msg {
         self.state(p, now);
+        // last month's first place: its title
+        let st = p.d["pve"]["echoes"].as_object_mut();
+        if st.is_some_and(|s| s.shift_remove("title_pending").is_some_and(|v| v == true)) {
+            let mut ranks = self.d["ranking"].as_array().into_iter().flatten();
+            let first = ranks.find(|r| r["from_"] == 1);
+            if let Some(title) = first.and_then(|r| r["title"].as_str()) {
+                crate::ranks::grant_title(p, title);
+            }
+        }
         let st = p.d["pve"]["echoes"].clone();
         let highest = st["highest"].as_i64().unwrap_or(0);
         let level = st["level"].as_i64().unwrap_or(1);
@@ -279,6 +300,27 @@ impl Expedition {
         )
     }
 
+    /// `ship_list`: every ship of the hangar.
+    pub fn ship_list(&self, items: &ItemData, p: &mut lo_save::Profile, now: f64) -> Msg {
+        self.state(p, now);
+        let mut sids: Vec<String> = p.d["ships"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, s)| !s.get("on_loan").is_some_and(lo_core::settings::truthy))
+            .map(|(k, _)| k.clone())
+            .collect();
+        sids.sort_by_key(|k| k.parse::<i64>().unwrap_or(0));
+        let ships: Vec<Value> = sids
+            .iter()
+            .map(|sid| self.ship_cmd(items, p, sid))
+            .collect();
+        (
+            "ExpeditionShipListCommand".to_string(),
+            json!({"shipCommands": ships}),
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn handle(
         &self,
@@ -291,19 +333,7 @@ impl Expedition {
         log: &dyn Fn(&str),
     ) -> Vec<Msg> {
         if name == "ExpeditionShipListRequest" {
-            self.state(p, now);
-            let mut sids: Vec<String> = p.d["ships"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter(|(_, s)| !s.get("on_loan").is_some_and(lo_core::settings::truthy))
-                .map(|(k, _)| k.clone())
-                .collect();
-            sids.sort_by_key(|k| k.parse::<i64>().unwrap_or(0));
-            return vec![(
-                "ExpeditionShipListCommand".to_string(),
-                json!({"shipCommands": sids.iter().map(|sid| self.ship_cmd(items, p, sid)).collect::<Vec<_>>()}),
-            )];
+            return vec![self.ship_list(items, p, now)];
         }
         if name == "ExpeditionInfoRequest" {
             return vec![self.info_cmd(p, now)];
@@ -402,26 +432,6 @@ impl Expedition {
             out.push(self.info_cmd(p, now));
             return out;
         }
-        if name == "ExpeditionSelectShipRequest" {
-            let ids = f
-                .get("hangarId")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            // an empty selection cannot be a roster: refusal, as `select_ships` does
-            let _ = ids;
-            return vec![
-                (
-                    "ExpeditionSelectShipCommand".to_string(),
-                    json!({"result": false, "stack": shop.stack_msg("eqt_error_generic")}),
-                ),
-                (
-                    "ExpeditionShowUiCommand".to_string(),
-                    json!({"type": 6, "param0": "", "param1": ""}),
-                ),
-            ];
-        }
-        // the ship is not in the run's roster: the fork's on-screen text
-        vec![Shop::screen("This ship cannot be used.")]
+        self.select_ships(shop, p, f, now, log)
     }
 }

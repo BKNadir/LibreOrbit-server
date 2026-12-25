@@ -394,13 +394,83 @@ impl MapState {
         kind: crate::alien::AlienKind,
         pos: crate::Pos,
         hold: f64,
+        ambush: Option<(f64, u64)>,
     ) -> EntityId {
         let id = self.summon(kind, pos);
         if let Some(a) = self.aliens.get_mut(&id) {
             a.summoned = false;
             a.next_think = hold;
+            a.ambush = ambush;
         }
         id
+    }
+
+    /// The mode's friendly ship, `None` when it is gone.
+    pub fn set_ally(&mut self, id: Option<EntityId>) {
+        self.ally = id;
+    }
+
+    /// `echoes.take_shot`: half of the shots near a mode's friendly ship go to it -> did this one?
+    pub(crate) fn shot_at_ally(&mut self, alien: EntityId, player: PlayerId, now: f64) -> bool {
+        let Some(ally) = self.ally.filter(|id| self.aliens.contains_key(id)) else {
+            return false;
+        };
+        if self.rng.float() > 0.5 {
+            return false;
+        }
+        let (Some(a), Some(friend)) = (self.aliens.get(&alien), self.aliens.get(&ally)) else {
+            return false;
+        };
+        if a.pos(now).distance(friend.pos(now)) > self.fire_range(a) + 200.0 {
+            return false;
+        }
+        let ship = self.ships.values().find(|s| s.player == player);
+        let k = ship.map_or(1.0, |s| {
+            if a.kind.hunt {
+                s.defense.wave_damage
+            } else {
+                s.defense.npc_damage
+            }
+        });
+        let (damage, period) = (a.kind.damage as f64, a.kind.period.max(0.1));
+        let damage = (damage * self.rng.uniform(0.8, 1.0) * k) as i64;
+        if let Some(a) = self.aliens.get_mut(&alien) {
+            a.next_shot = now + period;
+            a.firing = Some(player);
+        }
+        let Some(friend) = self.aliens.get_mut(&ally) else {
+            return false;
+        };
+        let to_shield = friend.shield.min((damage as f64 * 0.7) as i64);
+        friend.shield -= to_shield;
+        friend.hp = (friend.hp - (damage - to_shield)).max(0);
+        let (hp, shield) = (friend.hp, friend.shield);
+        let out = |class, data| crate::msg::OutPacket { class, data };
+        let mut packets = vec![
+            out(
+                "AttackLaserRunCommand",
+                serde_json::json!({"attackerId": alien.0, "targetId": ally.0, "laserColor": 0,
+                                   "isDiminishedBySkillShield": false, "skilledLaser": false, "visualType": 0}),
+            ),
+            out(
+                "AttackHitCommand",
+                serde_json::json!({"attackType": {"_": "AttackTypeModule", "attackTypeValue": 1}, "attackerId": alien.0,
+                                   "victimId": ally.0, "victimHitpoints": hp, "victimShield": shield, "victimNanoHull": 0,
+                                   "damage": damage, "skilled": false, "strike": false, "cannonType": 0}),
+            ),
+        ];
+        if hp <= 0 {
+            packets.push(out(
+                "ShipDestroyedCommand",
+                serde_json::json!({"destroyedUserId": ally.0, "explosionTypeId": 0}),
+            ));
+        }
+        self.send_packets(player, packets);
+        if hp <= 0 {
+            self.ally = None;
+            self.remove_alien(ally);
+        }
+        true
     }
 
     /// The run's hold on a wave alien: its protection, the shield's look, its hull's floor.

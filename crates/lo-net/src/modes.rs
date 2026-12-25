@@ -4,16 +4,21 @@
 use crate::pickup::Events;
 use crate::{Game, Session, tough};
 use lo_core::EntityId;
+use lo_core::pyrandom::Random;
 use lo_game::arena::{self, Visit, Which};
 use lo_game::bundles::Msg;
+use lo_game::echoes::{self, HALL_ARRIVAL, Level};
+use lo_game::expedition::Expedition;
 use lo_game::mode_run::{Act, Ctx, Foe, Mode, Run, Scale, Spawn, Stage, View};
+use lo_save::Profile;
 use lo_world::{AlienKind, MapCmd, Pos, Tune};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-/// The pauses between two waves, before the panel's multiplier.
-const ARENA_BREAK_SEC: f64 = 4.0;
-const EBL_BREAK_SEC: f64 = 2.0;
+/// The waits before the panel's multiplier: before the first wave, and between two.
+const ARENA_WAIT: (f64, f64) = (6.0, 4.0);
+const EBL_WAIT: (f64, f64) = (6.0, 2.0);
+const ECHOES_WAIT: (f64, f64) = (5.0, 4.0);
 
 /// The waves on the map the pilot is on.
 pub(crate) struct ModeVisit {
@@ -21,6 +26,10 @@ pub(crate) struct ModeVisit {
     mode: Box<dyn Mode>,
     ids: BTreeMap<u64, EntityId>,
     kinds: std::collections::HashMap<String, AlienKind>,
+    /// The friendly ship.
+    ally: Option<EntityId>,
+    /// An alien fell: its reward comes before what its end brings.
+    fell: bool,
 }
 
 /// The entry window's portal and the visit that was paid for.
@@ -29,6 +38,8 @@ pub(crate) struct Entry {
     /// `last_where`: the map class of the last window.
     pub(crate) from: Option<String>,
     booked: Option<Visit>,
+    /// Deep Space Echoes' level that was started.
+    level: Option<Level>,
 }
 
 impl Game {
@@ -67,6 +78,10 @@ impl Session {
                 self.ebl_jump(now).await;
                 return true;
             }
+            Some(kind) if kind.starts_with("echoes_") => {
+                self.echoes_window(kind, now).await;
+                return true;
+            }
             _ => return false,
         };
         let from = gate.get("entry").and_then(Value::as_str).unwrap_or("X-1");
@@ -99,16 +114,77 @@ impl Session {
 
     async fn ebl_jump(&mut self, now: f64) {
         let game = self.game.clone();
-        let (dest, x, y) = {
-            let mut p = game.lock();
+        let dest = game.ebl.gate_jump(&mut game.lock(), now, &|s| game.log(s));
+        self.mode_jump(dest, None, now).await;
+    }
+
+    /// `PveModes.jump`: to the point, or next to the way back.
+    async fn mode_jump(&mut self, dest: i64, at: Option<(f64, f64)>, now: f64) {
+        let (x, y) = {
+            let mut p = self.game.lock();
+            p.ach("jump", Value::Null);
             let old = p.d["position"]["mapId"].as_i64().unwrap_or(1);
-            let dest = game.ebl.gate_jump(&mut p, now, &|s| game.log(s));
             let faction = p.d["pilot"]["factionId"].as_i64();
-            let (x, y) = game.links.arrival(old, dest, faction);
-            let of = |v: Value| v.as_f64().unwrap_or(0.0);
-            (dest, of(x), of(y))
+            at.unwrap_or_else(|| {
+                let (x, y) = self.game.links.arrival(old, dest, faction);
+                (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0))
+            })
         };
-        self.change_map(dest, x, y, true, now).await;
+        self.change_map(dest, x, y, at.is_none(), now).await;
+    }
+
+    /// The Command Hall's portals.
+    async fn echoes_window(&mut self, kind: &str, now: f64) {
+        let game = self.game.clone();
+        let e = &game.expedition;
+        let msgs = match kind {
+            "echoes_entry" => {
+                let hall = e.enter_hall(&game.lock());
+                match hall {
+                    Ok(hall) => return self.mode_jump(hall, Some(HALL_ARRIVAL), now).await,
+                    Err(msg) => vec![msg],
+                }
+            }
+            "echoes_start" => e.start_window(&game.items, &mut game.lock(), now),
+            "echoes_ship" => vec![e.ship_list(&game.items, &mut game.lock(), now)],
+            _ => vec![echoes::show_ui(echoes::UI_LEAVE)],
+        };
+        self.reply(msgs);
+    }
+
+    /// `ExpeditionActivateShipRequest`: the level starts with this ship, on its map.
+    pub(crate) async fn echoes_start(&mut self, f: &Value, now: f64) {
+        let game = self.game.clone();
+        let log = |s: &str| game.log(s);
+        let started = {
+            let mut p = game.lock();
+            // the messages of the change are dropped: the login bundle of the new map has the ship
+            let mut activate = |p: &mut Profile, rng: &mut Random, sid: &str| {
+                let (cal, set) = (Some(&game.cal), &game.settings);
+                let (modules, skills) = (&game.ship_modules, &game.skill_tree);
+                let (items, links) = (&game.items, &game.links);
+                game.shop.activate(
+                    items, modules, skills, set, cal, links, p, rng, sid, true, now, &log,
+                );
+            };
+            let rng = &mut self.rng;
+            let e = &game.expedition;
+            e.start_level(&mut p, rng, f, now, &log, &mut activate)
+        };
+        match started {
+            Ok((level, dest, close)) => {
+                self.mode_entry.level = Some(level);
+                self.mode_jump(dest, None, now).await;
+                self.reply(vec![close]);
+            }
+            Err(msg) => self.reply(vec![msg]),
+        }
+    }
+
+    /// `resend_msgs`: the hall's building again after a reload.
+    pub(crate) fn mode_resend(&self, map_id: i64) -> Vec<Msg> {
+        let hall = self.game.expedition.is_hall(map_id);
+        hall.then(Expedition::hangar_cmd).into_iter().collect()
     }
 
     pub(crate) fn ebl_choose(&mut self, f: &Value, now: f64) -> Vec<Msg> {
@@ -129,24 +205,19 @@ impl Session {
         let game = self.game.clone();
         let from = self.mode_entry.from.clone();
         let from = from.as_deref().unwrap_or("X-1");
-        let (visit, x, y) = {
+        let visit = {
             let mut p = game.lock();
             let log = |s: &str| game.log(s);
             game.mode_passes.os_level(&mut p, now, &log);
             let set = &game.settings;
-            let visit = match game.arena.enter(name, &mut p, f, from, set, now, &log) {
+            match game.arena.enter(name, &mut p, f, from, set, now, &log) {
                 Ok(v) => v,
                 Err(msgs) => return msgs,
-            };
-            let old = p.d["position"]["mapId"].as_i64().unwrap_or(1);
-            let faction = p.d["pilot"]["factionId"].as_i64();
-            let (x, y) = game.links.arrival(old, visit.map, faction);
-            let of = |v: Value| v.as_f64().unwrap_or(0.0);
-            (visit, of(x), of(y))
+            }
         };
         let map = visit.map;
         self.mode_entry.booked = Some(visit);
-        self.change_map(map, x, y, true, now).await;
+        self.mode_jump(map, None, now).await;
         Vec::new()
     }
 
@@ -156,7 +227,8 @@ impl Session {
         self.mode_todo = Vec::new();
         let game = self.game.clone();
         let which = game.arena.on_map(map_id);
-        if which.is_none() && !game.ebl.on_map(map_id) {
+        let echoes = game.expedition.on_map(map_id);
+        if which.is_none() && !echoes && !game.ebl.on_map(map_id) {
             return;
         }
         if let Some(link) = &self.map {
@@ -164,13 +236,27 @@ impl Session {
         }
         let (w, h) = game.links.map_size(map_id);
         let size = (w as f64, h as f64);
+        if echoes {
+            let level = self.mode_entry.level.take();
+            let none = Map::new();
+            let ctx = game.mode_ctx(&none);
+            let a = {
+                let mut p = game.lock();
+                game.expedition.arrive(&ctx, &mut p, map_id, level, now)
+            };
+            self.mode_todo = a.acts;
+            if let Some(v) = a.visit {
+                self.mode_start(Box::new(v), size, ECHOES_WAIT, now);
+            }
+            return;
+        }
         let Some(which) = which else {
             let p = game.lock();
             let a = game.ebl.arrive(&game.rankings, &p, map_id, size, now);
             drop(p);
             self.mode_todo = a.acts;
             if let Some(v) = a.visit {
-                self.mode_start(Box::new(v), size, EBL_BREAK_SEC, now);
+                self.mode_start(Box::new(v), size, EBL_WAIT, now);
             }
             return;
         };
@@ -180,19 +266,19 @@ impl Session {
             self.mode_todo = vec![Act::AddPortal(arena::exit_portal(which, size, faction))];
             return;
         };
-        self.mode_start(Box::new(mode), size, ARENA_BREAK_SEC, now);
+        self.mode_start(Box::new(mode), size, ARENA_WAIT, now);
     }
 
-    fn mode_start(&mut self, mode: Box<dyn Mode>, size: (f64, f64), break_sec: f64, now: f64) {
+    fn mode_start(&mut self, mode: Box<dyn Mode>, size: (f64, f64), wait: (f64, f64), now: f64) {
         let game = self.game.clone();
         let none = Map::new();
-        let mut kinds = game.all_alien_kinds();
-        kinds.retain(|tip, _| tip.starts_with("pm_"));
         self.mode_visit = Some(ModeVisit {
-            run: Run::new(&game.mode_ctx(&none), size, 0, break_sec, now),
+            run: Run::new(&game.mode_ctx(&none), size, 0, wait, now),
             mode,
             ids: BTreeMap::new(),
-            kinds,
+            kinds: game.all_alien_kinds(),
+            ally: None,
+            fell: false,
         });
     }
 
@@ -215,11 +301,19 @@ impl Session {
         let Some(v) = &mut self.mode_visit else {
             return;
         };
+        let gone = |id: &EntityId| !living.iter().any(|a| a.id == *id);
+        if !v.fell && v.ids.values().any(gone) {
+            v.fell = true;
+            return;
+        }
+        v.fell = false;
         for a in living.iter().filter(|a| a.helper) {
             if !v.ids.values().any(|id| *id == a.id) {
                 v.ids.insert(v.run.adopt(), a.id);
             }
         }
+        let friend = living.iter().find(|a| Some(a.id) == v.ally);
+        let ally = friend.map(|a| (a.at.x, a.at.y));
         let mut alive = BTreeMap::new();
         v.ids.retain(|unit, id| {
             let found = living.iter().find(|a| a.id == *id);
@@ -243,6 +337,7 @@ impl Session {
                 dead: p.d["ship"]["hitPoints"].as_f64().unwrap_or(1.0) <= 0.0,
                 jumping,
                 alive,
+                ally,
             };
             let ctx = game.mode_ctx(&none);
             v.run
@@ -289,6 +384,39 @@ impl Session {
                     let msgs = self.ship_stats(&mut game.lock(), now);
                     self.reply(msgs);
                 }
+                Act::Ally(tip, at, hp, shield) => self.mode_ally(&tip, at, (hp, shield), now).await,
+                Act::AllyMove(to, speed) => {
+                    let id = self.mode_visit.as_ref().and_then(|v| v.ally);
+                    if let (Some(id), Some(link)) = (id, &self.map) {
+                        let to = Pos::new(to.0, to.1);
+                        let _ = link.handle.try_send(MapCmd::MoveAlien { id, to, speed });
+                    }
+                }
+                Act::AllyGone => {
+                    let id = self.mode_visit.as_mut().and_then(|v| v.ally.take());
+                    if let (Some(id), Some(link)) = (id, &self.map) {
+                        let _ = link.handle.try_send(MapCmd::Ally(None));
+                        let _ = link.handle.try_send(MapCmd::RemoveAlien { id });
+                    }
+                }
+                Act::Clear => {
+                    let ids = self.mode_visit.as_mut().map(|v| std::mem::take(&mut v.ids));
+                    if let Some(link) = &self.map {
+                        for id in ids.unwrap_or_default().into_values() {
+                            let _ = link.handle.try_send(MapCmd::RemoveAlien { id });
+                        }
+                    }
+                }
+                Act::KeyedBox(tip, at) => {
+                    if let Some(link) = &self.map {
+                        let _ = link.handle.try_send(MapCmd::AddBox {
+                            hash: format!("ECHO-{:08x}", self.rng.randint(0, 0xffff_ffff)),
+                            tip,
+                            pos: Pos::new(at.0, at.1),
+                            end_time: None,
+                        });
+                    }
+                }
                 Act::Missile(u, amount) => {
                     let id = self.mode_visit.as_ref().and_then(|v| v.ids.get(&u));
                     if let (Some(alien), Some(link)) = (id.copied(), &self.map) {
@@ -309,6 +437,28 @@ impl Session {
         }
     }
 
+    async fn mode_ally(&mut self, tip: &str, at: (f64, f64), hull: (i64, i64), now: f64) {
+        let kind = self.mode_visit.as_ref().and_then(|v| v.kinds.get(tip));
+        let Some(mut kind) = kind.cloned() else {
+            return;
+        };
+        (kind.hp, kind.shield) = hull;
+        (kind.data["hp"], kind.data["shield"]) = (hull.0.into(), hull.1.into());
+        (kind.friendly, kind.respawn) = (true, 0.0);
+        let made = self.map_ask(|reply| MapCmd::WaveAlien {
+            kind: Box::new(kind),
+            pos: Pos::new(at.0, at.1),
+            hold: now,
+            ambush: None,
+            reply,
+        });
+        let id = made.await;
+        if let (Some(v), Some(link)) = (&mut self.mode_visit, &self.map) {
+            v.ally = id;
+            let _ = link.handle.try_send(MapCmd::Ally(id));
+        }
+    }
+
     async fn mode_spawn(&mut self, s: Spawn, now: f64) {
         let kind = self.mode_visit.as_ref().and_then(|v| v.kinds.get(&s.tip));
         let Some(mut kind) = kind.cloned() else {
@@ -317,13 +467,14 @@ impl Session {
         if let Some(scale) = &s.scale {
             strengthen(&mut kind, scale);
         }
-        kind.hunt = true;
+        kind.hunt = s.lair.is_none();
         kind.respawn = 0.0;
         tough(&mut kind, &self.game.settings, "wave");
         let made = self.map_ask(|reply| MapCmd::WaveAlien {
             kind: Box::new(kind),
             pos: Pos::new(s.at.0, s.at.1),
             hold: now,
+            ambush: s.lair,
             reply,
         });
         let id = made.await;
@@ -354,6 +505,7 @@ impl Session {
                 size: (0.0, 0.0),
                 tips: &tips,
                 acts: Vec::new(),
+                over: false,
             };
             let lives = v.run.on_death(v.mode.as_mut(), &mut s);
             (lives, s.acts)

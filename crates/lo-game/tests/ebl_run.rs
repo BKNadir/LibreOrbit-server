@@ -96,7 +96,7 @@ fn play(acts: Vec<Act>, alive: &mut BTreeMap<u64, Foe>, kinds: &Map<String, Valu
             Act::AddPortal(g) => json!(["add", g]),
             Act::Prize(loot, n) => json!(["got", loot, n]),
             Act::Stats => json!(["got", "stats", 0]),
-            Act::Guard(..) | Act::Grant(..) | Act::Missile(..) => panic!("not in this mode"),
+            _ => panic!("not in this mode"),
         });
     }
     json!(out)
@@ -142,7 +142,7 @@ fn rooms_checkpoints_and_the_single_life() {
             let first = play(a.acts, &mut view.alive, kinds);
             differs(&first, &leg["first"], &format!("{name}, arrival"));
             let mut visit = a.visit.expect("waves");
-            let mut run = Run::new(&ctx, size, 0, 2.0, now);
+            let mut run = Run::new(&ctx, size, 0, (6.0, 2.0), now);
             view.ship = ((w / 3) as f64, (h / 3) as f64);
             for s in list(&leg["steps"]) {
                 view.now = s[0].as_f64().unwrap();
@@ -161,6 +161,7 @@ fn rooms_checkpoints_and_the_single_life() {
                         size,
                         tips: &tips,
                         acts: Vec::new(),
+                        over: false,
                     };
                     assert_eq!(run.on_death(&mut visit, &mut stage), Some(0));
                     acts = stage.acts;

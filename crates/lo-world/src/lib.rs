@@ -376,8 +376,9 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     let _ = reply.send(state.summon(*kind, pos));
                 }
                 Some(MapCmd::OpenGate { wide }) => state.open_gate(wide),
-                Some(MapCmd::WaveAlien { kind, pos, hold, reply }) => {
-                    let _ = reply.send(state.wave_alien(*kind, pos, hold));
+                Some(MapCmd::Ally(id)) => state.set_ally(id),
+                Some(MapCmd::WaveAlien { kind, pos, hold, ambush, reply }) => {
+                    let _ = reply.send(state.wave_alien(*kind, pos, hold, ambush));
                 }
                 Some(MapCmd::Tune { alien, tune }) => state.tune_alien(alien, tune),
                 Some(MapCmd::Living { reply }) => {

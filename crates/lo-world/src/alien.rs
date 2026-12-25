@@ -178,6 +178,8 @@ pub struct AlienEntity {
     pub next_think: f64,
     /// When the alien may fire again.
     pub next_shot: f64,
+    /// It waits at its place: the radius that wakes it, its group.
+    pub ambush: Option<(f64, u64)>,
     /// The angle it comes from and the distance it keeps, its own for its whole life (`n.spread`, `n.keep`).
     pub post: Option<(f64, f64)>,
     /// It gave up a chase: at its next move it goes far away (`n.flee`), or it waits at the edge of this zone (`n.park`).
@@ -220,6 +222,7 @@ impl AlienEntity {
             mover: Mover::new(pos.x, pos.y),
             next_think: 0.0,
             next_shot: 0.0,
+            ambush: None,
             post: None,
             leaving: false,
             parked: None,
@@ -307,7 +310,7 @@ impl AlienEntity {
         ships: &[Prey],
     ) -> bool {
         // the low-HP flight has its own moves (`alien.low_health`)
-        if self.kind.managed || self.flee.is_some() {
+        if self.kind.managed || self.kind.friendly || self.ambush.is_some() || self.flee.is_some() {
             return false;
         }
         if self.runs_away() {

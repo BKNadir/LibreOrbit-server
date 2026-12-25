@@ -115,10 +115,10 @@ fn play(acts: Vec<Act>, alive: &mut BTreeMap<u64, Foe>) -> Vec<Value> {
                 alive.insert(s.unit, foe);
                 json!(["spawn", s.unit, s.tip, at.0, at.1])
             }
-            Act::Guard(..) | Act::Prize(..) | Act::Stats => panic!("not in the arenas"),
             Act::AddPortal(g) => json!(["add", g]),
             Act::Grant(loot, n) => json!(["got", loot, n]),
             Act::Missile(u, n) => json!(["got", format!("missile {u}"), n]),
+            _ => panic!("not in the arenas"),
         });
     }
     out
@@ -149,7 +149,7 @@ fn every_difficulty_won_and_lost() {
         let (w, h) = d.links.map_size(visit.map);
         let ctx = d.ctx();
         let mut rng = Random::new(r["seed"].as_i64().unwrap());
-        let mut run = Run::new(&ctx, (w as f64, h as f64), 0, 4.0, now);
+        let mut run = Run::new(&ctx, (w as f64, h as f64), 0, (6.0, 4.0), now);
         let mut view = View::default();
         // the fixture leaves the steps without any event out
         for s in list(&r["steps"]) {
@@ -177,6 +177,7 @@ fn every_difficulty_won_and_lost() {
                     size: (0.0, 0.0),
                     tips: &tips,
                     acts: Vec::new(),
+                    over: false,
                 };
                 assert_eq!(run.on_death(&mut visit, &mut stage), Some(0));
                 acts = stage.acts;

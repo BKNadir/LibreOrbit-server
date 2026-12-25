@@ -688,8 +688,12 @@ pub enum MapCmd {
         kind: Box<crate::alien::AlienKind>,
         pos: Pos,
         hold: f64,
+        /// It waits there until a ship comes this near, or one of its group (the number) is attacked.
+        ambush: Option<(f64, u64)>,
         reply: tokio::sync::oneshot::Sender<EntityId>,
     },
+    /// A mode's friendly ship: the aliens fire at it too.
+    Ally(Option<EntityId>),
     Tune {
         alien: EntityId,
         tune: Tune,

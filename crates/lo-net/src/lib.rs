@@ -181,7 +181,7 @@ pub struct Game {
     /// Team Deathmatch and Sector Control (`team_deathmatch.py`, `sector_control.py`).
     pub match_modes: match_modes::MatchModes,
     /// Deep Space Echoes (`echoes.py`), the first refusals.
-    pub expedition: expedition::Expedition,
+    pub expedition: Arc<expedition::Expedition>,
     /// The Skylab (`skylab.py`), the module page.
     pub skylab: skylab::Skylab,
     /// The Season Pass (`season.py`), the level purchase refusal.
@@ -313,7 +313,7 @@ impl Game {
         let apotheosis = lo_game::apotheosis::Apotheosis::load(&data);
         let daily_rewards = daily_rewards::DailyRewards::load(&data)?;
         let mode_passes = mode_passes::ModePasses::load(&data)?;
-        let expedition = expedition::Expedition::load(&data)?;
+        let expedition = Arc::new(expedition::Expedition::load(&data)?);
         let match_modes = match_modes::MatchModes::load(&data)?;
         let season = season::Season::load(&data)?;
         let skylab = skylab::Skylab::load(&data)?;
@@ -3668,6 +3668,7 @@ impl Session {
             Some(key) => self.event_gate_enter(key, now),
             None => j.dest,
         };
+        self.game.lock().ach("jump", Value::Null);
         self.change_map(dest, j.arrive.0, j.arrive.1, j.at_portal, now)
             .await;
     }
@@ -4046,6 +4047,8 @@ impl Session {
                     let _ = link.handle.try_send(lo_world::MapCmd::Resync {
                         player: link.player,
                     });
+                    let again = self.mode_resend(self.here());
+                    self.reply(again);
                 }
                 let gates: Vec<Msg> = self
                     .extra_gates
@@ -5060,6 +5063,11 @@ impl Session {
                         Ok(())
                     }
                 }
+            }
+            "ExpeditionActivateShipRequest" => {
+                let f = d.msg.to_json(true);
+                self.echoes_start(&f, lo_core::pytime::now()).await;
+                Ok(())
             }
             _ if expedition::Expedition::handles(name) => {
                 let kind = name.to_string();
@@ -7192,6 +7200,7 @@ impl Session {
                     _ => 5,
                 };
                 let pos = self.home_station(home);
+                self.game.lock().ach("jump", Value::Null);
                 self.change_map(home, pos.0, pos.1, false, now).await;
                 Ok(())
             }
@@ -10001,6 +10010,7 @@ impl Session {
                                 || game2.event_portals.on_map(map_id).is_some()
                                 || game2.arena.on_map(map_id).is_some()
                                 || game2.ebl.on_map(map_id)
+                                || game2.expedition.on_map(map_id)
                             {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);

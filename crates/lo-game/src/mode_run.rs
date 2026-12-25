@@ -42,6 +42,8 @@ pub struct View {
     pub dead: bool,
     pub jumping: bool,
     pub alive: BTreeMap<u64, Foe>,
+    /// The friendly ship of a mode, while it lives.
+    pub ally: Option<Point>,
 }
 
 /// `scale_npc`: one alien stronger than its type.
@@ -102,6 +104,14 @@ pub enum Act {
     Prize(String, i64),
     /// The ship's values again (`shop.apply_stats`).
     Stats,
+    /// The friendly ship: its type, its place, its hull and shield.
+    Ally(String, Point, i64, i64),
+    AllyMove(Point, f64),
+    AllyGone,
+    /// The run's aliens leave.
+    Clear,
+    /// A box that opens with a key.
+    KeyedBox(String, Point),
     /// This alien's missile hits the pilot.
     Missile(u64, i64),
 }
@@ -125,6 +135,8 @@ pub struct Stage<'a> {
     /// The type of every alien of the run.
     pub tips: &'a BTreeMap<u64, String>,
     pub acts: Vec<Act>,
+    /// Set by the mode: no more waves.
+    pub over: bool,
 }
 
 impl Stage<'_> {
@@ -201,16 +213,16 @@ fn list(v: &Value) -> &[Value] {
 }
 
 impl Run {
-    /// `intro_sec`, `break_sec`, `sub_sec`: OpenOrbit's waits, before the panel's multiplier.
-    pub fn new(ctx: &Ctx, size: Point, start: usize, break_sec: f64, now: f64) -> Run {
+    /// `wait`: before the first wave and between two, before the panel's multiplier (`intro_sec`, `break_sec`).
+    pub fn new(ctx: &Ctx, size: Point, start: usize, wait: (f64, f64), now: f64) -> Run {
         let k = ctx.settings.multiplier("wave_wait", None);
         Run {
             phase: Phase::Intro,
             size,
             i: start,
             sub: 0,
-            t: now + 6.0 * k,
-            break_sec: break_sec * k,
+            t: now + wait.0 * k,
+            break_sec: wait.1 * k,
             sub_sec: 3.0 * k,
             counted: None,
             left: None,
@@ -277,6 +289,7 @@ impl Run {
             size: self.size,
             tips: &tips,
             acts: Vec::new(),
+            over: false,
         };
         let mut new = Vec::new();
         self.step(mode, &mut s, &mut new);
@@ -311,6 +324,9 @@ impl Run {
         );
         if playing && !s.view.dead {
             mode.tick(s);
+            if s.over {
+                self.phase = Phase::Done;
+            }
         }
         let over = matches!(self.phase, Phase::Done | Phase::Dead | Phase::Hold);
         if s.view.dead || s.view.jumping || over {
@@ -359,7 +375,9 @@ impl Run {
         self.npcs.clear();
         self.keep.clear();
         let after = mode.done(s, self.i);
-        if after == After::Halt {
+        if s.over {
+            self.phase = Phase::Done;
+        } else if after == After::Halt {
             self.phase = Phase::Hold;
         } else if self.i + 1 >= mode.waves().len() {
             self.phase = Phase::Done;

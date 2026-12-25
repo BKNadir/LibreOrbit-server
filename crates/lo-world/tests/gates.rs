@@ -62,7 +62,7 @@ fn hit(m: &mut MapState, id: lo_core::EntityId, damage: i64, now: f64) {
 #[test]
 fn a_far_alien_waits_then_comes_to_its_circle() {
     let (mut m, _rx) = map();
-    let id = m.wave_alien(wave(), Pos::new(12000.0, 5000.0), 2.0);
+    let id = m.wave_alien(wave(), Pos::new(12000.0, 5000.0), 2.0, None);
     m.step(1.0);
     assert_eq!(m.living(1.0)[0].at, Pos::new(12000.0, 5000.0));
     let mut now = 1.0;
@@ -79,7 +79,7 @@ fn a_far_alien_waits_then_comes_to_its_circle() {
 #[test]
 fn protection_and_the_hull_floor() {
     let (mut m, _rx) = map();
-    let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0);
+    let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
     let hull = |m: &MapState| m.living(0.0).first().map(|a| a.hp);
     m.tune_alien(id, Tune::Guard(true));
     hit(&mut m, id, 400, 0.1);
@@ -96,7 +96,7 @@ fn protection_and_the_hull_floor() {
 #[test]
 fn the_shield_is_shown() {
     let (mut m, mut rx) = map();
-    let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0);
+    let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
     m.step(0.1);
     m.tune_alien(id, Tune::Shield(true));
     m.tune_alien(id, Tune::Shield(false));
@@ -115,7 +115,104 @@ fn the_shield_is_shown() {
 #[test]
 fn a_gate_map_opens_empty() {
     let (mut m, _rx) = map();
-    m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0);
+    m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
     m.open_gate(true);
     assert!(m.living(0.0).is_empty());
+}
+
+#[test]
+fn half_of_the_shots_hit_the_friendly_ship() {
+    let (mut m, mut rx) = map();
+    let friend = AlienKind {
+        hp: 5000,
+        shield: 2000,
+        friendly: true,
+        ..AlienKind::default()
+    };
+    let ally = m.wave_alien(friend, Pos::new(5200.0, 5000.0), 0.0, None);
+    m.set_ally(Some(ally));
+    let kind = AlienKind {
+        damage: 100,
+        period: 1.0,
+        ..wave()
+    };
+    m.wave_alien(kind, Pos::new(5300.0, 5000.0), 0.0, None);
+    let (mut now, mut on_ally, mut on_me, mut destroyed) = (0.0, 0, 0, 0);
+    let (mut hull, mut shield) = (5000, 2000);
+    while now < 400.0 {
+        now += 0.1;
+        m.step(now);
+        while let Ok(msg) = rx.try_recv() {
+            let SessionMsg::Packets(all) = msg else {
+                continue;
+            };
+            for p in all {
+                match p.class {
+                    "AttackLaserRunCommand" if p.data["targetId"] == json!(ally.0) => on_ally += 1,
+                    "AttackLaserRunCommand" => on_me += 1,
+                    "AttackHitCommand" if p.data["victimId"] == json!(ally.0) => {
+                        let of = |k: &str| p.data[k].as_i64().unwrap();
+                        let (damage, h, s) =
+                            (of("damage"), of("victimHitpoints"), of("victimShield"));
+                        assert!((80..=100).contains(&damage));
+                        // the shield refills a little between two shots, as every alien's
+                        let absorbed = damage - (hull - h);
+                        assert!(h == 0 || (0..=damage * 7 / 10).contains(&absorbed));
+                        assert!(h == 0 || s >= shield - absorbed && s < shield + 100);
+                        (hull, shield) = (h, s);
+                    }
+                    "ShipDestroyedCommand" => destroyed += 1,
+                    _ => {}
+                }
+            }
+        }
+        if destroyed > 0 {
+            break;
+        }
+    }
+    assert_eq!((hull, destroyed), (0, 1));
+    assert!(m.living(now).iter().all(|a| a.id != ally));
+    assert!(
+        on_ally > 60 && on_me > on_ally / 2 && on_me < on_ally * 2,
+        "{on_ally} {on_me}"
+    );
+}
+
+#[test]
+fn an_ambush_waits_and_wakes_together() {
+    let far = AlienKind {
+        hunt: false,
+        ..wave()
+    };
+    let spots = [
+        (7500.0, 5000.0, 1),
+        (9500.0, 5000.0, 1),
+        (15000.0, 5000.0, 2),
+    ];
+    let moved = |m: &MapState, now: f64| -> Vec<bool> {
+        let mut all = m.living(now);
+        all.sort_by_key(|a| a.id.0);
+        let from = |(a, s): (&lo_world::msg::Living, &(f64, f64, u64))| a.at.x != s.0;
+        all.iter().zip(&spots).map(from).collect()
+    };
+    for (radius, struck) in [(1500.0, false), (3000.0, false), (1500.0, true)] {
+        let (mut m, _rx) = map();
+        let ids: Vec<_> = spots
+            .iter()
+            .map(|(x, y, group)| {
+                let lair = Some((radius, *group));
+                m.wave_alien(far.clone(), Pos::new(*x, *y), 0.0, lair)
+            })
+            .collect();
+        let mut now = 0.0;
+        while now < 5.0 {
+            now += 0.1;
+            m.step(now);
+            if struck && now > 2.0 && now < 2.15 {
+                hit(&mut m, ids[1], 10, now);
+            }
+        }
+        let woken = struck || radius > 2500.0;
+        assert_eq!(moved(&m, now), [woken, woken, false], "{radius} {struck}");
+    }
 }

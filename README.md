@@ -100,10 +100,8 @@ d'OpenOrbit, qui sert de référence de comportement.
 
 ### Ce qui reste à porter
 
-* Social et multijoueur : clans, groupes, communauté, serveur d'amis, cartes partagées, stations de
-  clan (CBS).
-* Événements et modes encore partiels ou absents : astral, portes galactiques, Galaxy Trek, EBL,
-  labyrinthe, invasion, World Boss, Mimesis, Apotheosis complète, etc.
+* Stations de clan (CBS).
+* Modes encore partiels ou absents : Astral, Invasion, Fiesta, Mimesis, Vortex, World Boss, Apothéose.
 * Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
   du client distant.
 * Bots et pilote (`lo-bots`), relais

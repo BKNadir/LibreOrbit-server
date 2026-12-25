@@ -1309,7 +1309,7 @@ quêtes, temps de jeu…) viendront avec le monde : `measure` ne comprend encore
 Vérification : `tools/game_diff … achievements,achievements:1138,achievements:-1` — trois listes, les textes de titre
 et les journaux identiques octet pour octet (`lastUpdate` à la tolérance d'horloge).
 
-## Deep Space Echoes, premiers refus (`echoes.py`)
+## Deep Space Echoes (`echoes.py`)
 
 `expedition.rs` porte deux refus de l'expédition et la liste des vaisseaux : une sélection vide répond
 `ExpeditionSelectShipCommand` en échec (pile générique) et `ExpeditionShowUiCommand` type 6 (« choisissez un
@@ -1320,8 +1320,12 @@ temps, fin du mois, récompenses normales) ; `ExpeditionResetRequest` remet le n
 `Echoes reset`) ; `ExpeditionBuyTicketRequest` achète le permis (8 000 U, refus et succès) ; `ExpeditionJumpTargetLevelRequest`
 refuse un saut impossible (cible, bloc, uridium) avec le texte brut. Vérification : `tools/game_diff …
 exp_select,exp_activate:0,exp_ships,exp_info,exp_reset,exp_ticket,exp_jump:6` — commandes, écrans, informations et
-journaux identiques octet pour octet (et l'achat du permis avec `--money`). Le hall, la liste des vaisseaux, le roster valide, le départ réel (permis, niveau,
-carte) et les niveaux restent à porter.
+journaux identiques octet pour octet (et l'achat du permis avec `--money`). 
+
+`echoes.rs` porte les niveaux : le roster, le départ (permis, ordre tiré au sort dans un bloc de cinq, carte), les vagues, le
+vaisseau à protéger ou à escorter, les récompenses, le coffre Echo. `lo-net::modes` ouvre les fenêtres du hall et joue le niveau ;
+`lo-world` détourne la moitié des tirs vers le vaisseau allié (`shot_at_ally`) et tient les groupes en embuscade (`ambush`).
+Comparé par `tools/mode_diff/echoes_compare.py` (en direct) et `crates/lo-game/tests/echoes_run.rs` (les 50 niveaux, même graine).
 
 ## Entrées de Voyagers et Trinity (`VoyagersGateEnterRequest`, `TrinityTrialsGateEnterRequest`)
 

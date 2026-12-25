@@ -223,6 +223,7 @@ impl Session {
             kind: Box::new(kind),
             pos: Pos::new(s.at.0, s.at.1),
             hold: s.hold.unwrap_or(now),
+            ambush: None,
             reply,
         };
         let id = self.map_ask(cmd).await;
