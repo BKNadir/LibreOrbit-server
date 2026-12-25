@@ -466,6 +466,7 @@ impl Session {
                     life: 0.0,
                     load: Value::Null,
                     tag: None,
+                    only: None,
                 },
             );
         }
@@ -736,12 +737,15 @@ impl Session {
         &mut self,
         p: &mut Profile,
         data: &Value,
-        at: Pos,
+        (at, part): (Pos, lo_world::Part),
         boosts: &[(String, f64)],
         events: &mut Events,
         now: f64,
     ) -> Vec<Msg> {
         let game = self.game.clone();
+        // a shared kill drops a box for each: only they see theirs
+        let me = self.map.as_ref().map(|l| l.player);
+        let only = me.filter(|_| !part.whole());
         let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(0);
         let special = &game.items.e["boosters"]["special_chance_sources"];
         let extra = cargo::extra_loot(data, boosts, special, &game.settings, &mut self.rng);
@@ -767,7 +771,10 @@ impl Session {
         let mods = game.mods(p, &mut self.rng, now);
         let bonus = mods.get("cargo").and_then(Value::as_f64).unwrap_or(0.0);
         let (links, settings) = (&game.links, &game.settings);
-        let ores = cargo::cargo_of(data, bonus, cfg, links, map_id, settings, p, &mut self.rng);
+        let mut ores = cargo::cargo_of(data, bonus, cfg, links, map_id, settings, p, &mut self.rng);
+        if !part.cargo {
+            ores.clear();
+        }
         let sec = |k: &str, d: f64| cfg[k].as_f64().unwrap_or(d);
         let (delay, life) = (sec("box_delay_sec", 1.2), sec("box_life_sec", 120.0));
         // a resource box of its own next to the cargo
@@ -793,6 +800,7 @@ impl Session {
                     life,
                     load,
                     tag: None,
+                    only,
                 },
             );
         }
@@ -802,7 +810,6 @@ impl Session {
                 .map(|(t, n)| (t.to_string(), json!(n)))
                 .collect();
             let candy = game.cal.has_type("CandyCargo", now);
-            let player = self.map.as_ref().map(|l| l.player);
             self.place(
                 delay,
                 Pos::new(at.x.trunc(), at.y.trunc()),
@@ -810,7 +817,8 @@ impl Session {
                     tip: if candy { "CANDY_CARGO" } else { "FROM_SHIP" }.to_string(),
                     life,
                     load: json!({"cargo": content, "extra": rest}),
-                    tag: player.filter(|_| game.settings.switch("cargo_ownership")),
+                    tag: me.filter(|_| game.settings.switch("cargo_ownership")),
+                    only,
                 },
             );
         }

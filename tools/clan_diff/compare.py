@@ -15,8 +15,10 @@ sys.path.insert(0, F.SERVER)
 import protocol as P
 
 HASH = re.search(r'CLIENT_HASH: &str = "(\w+)"', open(os.path.join(F.LO_ROOT, 'crates/lo-protocol/src/lib.rs')).read()).group(1)
+FILE = os.path.abspath(__file__)      # another comparison (group_diff) replaces this, SCRIPT, FIELDS and SHOWN
 SHOWN = re.compile(r'Clan|^Apply|UserMessage|HallOf|CompanyHier|InternalPilotBio')
 TEXT = re.compile(r'^0\|(A\|C|A\|STM|LM\|ST\|CRE)\|')
+LOGGED = r'clan|diplomacy|mail|company changed|panic|Traceback|error'
 RANDOM = ('clanId', 'applyId', 'clanApplyId', 'cdrId', 'cdiId', 'diploId', 'toClanId', 'fromClanId', 'id', 'userId', 'who', 'clan',
           'from_clan', 'to', 'uid', 'recipientIds', 'recipient_ids', 'removeUserID', 'newLeaderId', 'clanLeaderId', 'sendUserId', 'balanceUserId', 'senderId')
 
@@ -30,8 +32,12 @@ class Client:
         self.send('LoginRequest', userID=1, factionID=1, sessionID=session, version=HASH)
         self.send('ReadyRequest', readyTypeStr='MAP_LOADED', readyType=0)
 
-    def send(self, name, **f):
+    def send(self, name, /, **f):
         self.s.sendall(P.frame(P.encode_message(name, f)))
+
+    def keep(self, name, f):
+        """Whether this is a state to compare at `look` instead of a message."""
+        return False
 
     def read(self):
         """-> whether something about the clans came."""
@@ -45,7 +51,7 @@ class Client:
                 elif name == 'ShipRemoveCommand':
                     self.ships.pop(f.get('userId'), None)
                 if SHOWN.search(name) or (name == 'LegacyModule' and TEXT.search(f.get('message', ''))):
-                    if name in ('ClanTagChangedCommand',) or 'AssetCreate' not in name:
+                    if 'AssetCreate' not in name and not self.keep(name, f):
                         self.got.append((name, f))
                         new = True
         return new
@@ -64,7 +70,7 @@ class Play:
                 if c.s in ready and c.read():
                     end = max(end, time.time() + 0.2)
 
-    def do(self, who, name, note='', **f):
+    def do(self, who, name, note='', /, **f):
         for c in self.clients.values():
             c.got.clear()
         self.clients[who].send(name, **f)
@@ -249,21 +255,24 @@ def script(p, uids):
     do('main', 'ClanListRequest', type=0)
 
 
+SCRIPT = script
+WHERE = [(12000, 6000), (12200, 6000), (12400, 6000)]         # main, extra save, guest
+
+
 def side(kind, base, guest):
     r = F.Run(kind, base, guest)
     guest = r.guest = copy.deepcopy(guest)
     saves = {n: json.load(open(r.slot(n), encoding='utf8')) for n in ('main', 'second')}
-    x, y = 12000, 6000
     for i, (d, company, credits) in enumerate(((saves['main'], 1, 9000000), (saves['second'], 1, 2000000), (guest, 2, 100000))):
-        d['pilot'].update(factionId=company, credits=credits, uridium=20000, honourPoints=4001 + i, ep=1000000 * (i + 1))
-        d['position'].update(mapId=1, x=x + 200 * i, y=y)
+        d['pilot'].update(factionId=company, credits=credits, uridium=20000, honourPoints=4001 + i, ep=1000000 * (i + 1), level=8 + i)
+        d['position'].update(mapId=1, x=WHERE[i][0], y=WHERE[i][1])
         d['quests'] = dict(d.get('quests') or {}, active={})
     # a one-pilot clan as older versions saved it, with a treasury
     saves['second']['clan'] = {'id': 555555, 'tag': 'OLD', 'name': 'Oldies', 'description': '', 'founded': '2026-01-02 03:04:05', 'treasury': 9000000,
                                'my_rank': 0, 'company': 1}
     for n, d in saves.items():
         json.dump(d, open(r.slot(n), 'w', encoding='utf8'))
-    r.start()
+    r.start(npc_aggression=2)      # no chance fight
     p = Play(r)
     try:
         join = {'version': 2, 'password': 'secret', 'key': F.GUEST_KEY, 'address': '127.0.0.1', 'profile': guest}
@@ -272,15 +281,18 @@ def side(kind, base, guest):
         uids = {'main': saves['main']['pilot']['userId'], 'guest': d['uid'], 'extra': e['uid']}
         for i in uids.values():
             p.mask(i, 'id')
-        for who, session in (('main', F.LOCAL), ('guest', d['session']), ('extra', e['session'])):
+        p.sessions = {'main': F.LOCAL, 'guest': d['session'], 'extra': e['session']}
+        for who, session in p.sessions.items():
             p.clients[who] = Client(session)
         end = time.time() + 40
         while time.time() < end and not all(c.ready for c in p.clients.values()):
             p.settle()
         p.settle(2)
-        script(p, uids)
+        SCRIPT(p, uids)
         time.sleep(2.6)
-        p.steps.append(('clans.json', p.mask(json.load(open(os.path.join(r.save, 'clans.json'), encoding='utf8')))))
+        file = os.path.join(r.save, 'clans.json')
+        if os.path.exists(file):
+            p.steps.append(('clans.json', p.mask(json.load(open(file, encoding='utf8')))))
         q = '/misafir/profil?session=%s&key=%s&version=0&wait=0' % (d['session'], F.GUEST_KEY)
         for c in p.clients.values():
             c.s.close()
@@ -293,7 +305,7 @@ def side(kind, base, guest):
             keep['map'] = d['position']['mapId']
             p.steps.append(('save of %s' % n, p.mask(keep)))
         log = open(os.path.join(r.logs, 'gs.log'), encoding='utf8').read().splitlines()
-        want = re.compile(r'clan|diplomacy|mail|company changed|panic|Traceback|error', re.I)
+        want = re.compile(LOGGED, re.I)
         p.steps.append(('gs.log', p.mask([l[9:] for l in log if want.search(l) and 'connection closed' not in l and '->' not in l[9:12] and '<-' not in l[9:12]])))
     except Exception:
         print('%s, step %s\n%s' % (kind, p.steps[-1:], open(r.err.name).read()[-1500:]))
@@ -320,7 +332,7 @@ def main():
     runs = []
     for kind in ('python', 'rust'):
         out = os.path.join(tmp, kind + '.json')
-        cmd = [sys.executable, '-I', os.path.abspath(__file__)] + sys.argv[1:5] + ['--side=%s|%s|%s|%s' % (kind, base, gfile, out)]
+        cmd = [sys.executable, '-I', FILE] + sys.argv[1:5] + ['--side=%s|%s|%s|%s' % (kind, base, gfile, out)]
         runs.append((subprocess.Popen(alone + cmd), out))
     if any([p.wait() for p, _ in runs]):
         raise SystemExit('a side failed')

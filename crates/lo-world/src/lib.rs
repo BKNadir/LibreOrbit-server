@@ -11,6 +11,7 @@ pub mod loot;
 pub mod mines;
 pub mod mover;
 pub mod msg;
+pub mod share;
 pub mod shared;
 pub mod state;
 
@@ -19,8 +20,8 @@ pub use combat::{Aim, AimedShip, Around, AttackResult, Blow, Near, NearShip, Wea
 pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
-    Defense, MapCmd, NpcSnapshot, OutPacket, PeaceZone, RewardDelta, SessionMsg, ShipSnapshot,
-    Stance, Ties,
+    Defense, MapCmd, NpcSnapshot, OutPacket, Part, PeaceZone, RewardDelta, SessionMsg,
+    ShipSnapshot, Stance, Ties,
 };
 pub use state::{MapState, Portal, ShipEntity};
 
@@ -291,7 +292,9 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     look,
                     hidden,
                     ties,
+                    share,
                 }) => {
+                    state.share = share;
                     state.ties.insert(player, ties);
                     state.set_look(player, look, hidden, clock.now());
                 }

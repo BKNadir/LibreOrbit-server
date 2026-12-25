@@ -269,22 +269,52 @@ impl Session {
     pub(crate) fn carry_infection(&mut self) {
         let now = lo_core::pytime::now();
         let old = std::mem::take(&mut self.hero_effects).now;
+        self.pair = Default::default();
         self.game.lock().world_mods = Default::default();
         if let Some(e) = old.get("infection", now).first() {
             self.infect(end(e) - now, e["source"].as_str().unwrap_or(""));
         }
     }
 
+    /// `all_mods`: the status effects and the pairing within the group.
+    fn world_mods(&self, effects: &Effects, now: f64) -> serde_json::Map<String, Value> {
+        // Sibelon's damage capsules: the map lowers the shots itself
+        let mut felt = effects.clone();
+        felt.remove(Some("weakness"), None);
+        let mut mods = felt.mods(now);
+        for (k, add) in &self.pair {
+            let old = mods.get(*k).and_then(Value::as_f64).unwrap_or(0.0);
+            mods.insert((*k).to_string(), json!(old + add));
+        }
+        mods
+    }
+
+    /// Once a second: a group member's design on the map gives this ship its bonus, or no longer does.
+    pub(crate) fn pair_tick(&mut self, now: f64) {
+        let pair = self.pair_mods();
+        if pair == self.pair {
+            return;
+        }
+        self.pair = pair;
+        let mods = self.world_mods(&self.hero_effects.now, now);
+        let game = self.game.clone();
+        let msgs = {
+            let mut p = game.lock();
+            p.world_mods = mods;
+            self.ship_stats(&mut p, now)
+        };
+        self.reply(msgs);
+        self.push_defense(now);
+    }
+
     /// `effect_stats_msgs` and `mine_effect_msgs`: the map says which effects the ship carries now.
     pub(crate) fn effects_changed(&mut self, effects: Effects) {
         let now = lo_core::pytime::now();
         let game = self.game.clone();
-        // Sibelon's damage capsules: the map lowers the shots itself
-        let mut felt = effects.clone();
-        felt.remove(Some("weakness"), None);
+        let mods = self.world_mods(&effects, now);
         let (mut msgs, speed) = {
             let mut p = game.lock();
-            p.world_mods = felt.mods(now);
+            p.world_mods = mods;
             let msgs = self.ship_stats(&mut p, now);
             (msgs, p.d["ship"]["speed"].as_f64())
         };

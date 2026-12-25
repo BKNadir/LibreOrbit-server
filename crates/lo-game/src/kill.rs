@@ -36,6 +36,15 @@ pub struct Amounts {
 }
 
 impl Amounts {
+    /// A pilot's part of a shared kill, rounded up.
+    pub fn part(self, share: i64, ratio: f64) -> Amounts {
+        if share <= 1 && ratio >= 1.0 {
+            return self;
+        }
+        let share = share.max(1);
+        self.map(|v| ((v + share - 1).div_euclid(share) as f64 * ratio.min(1.0)).ceil() as i64)
+    }
+
     fn map(self, mut f: impl FnMut(i64) -> i64) -> Amounts {
         Amounts {
             ep: f(self.ep),

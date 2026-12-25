@@ -22,6 +22,8 @@ pub struct BoxEntity {
     pub load: Value,
     /// Whose cargo it is: the others see it blue.
     pub tag: Option<PlayerId>,
+    /// The only one who sees it: a shared kill drops a box for each.
+    pub only: Option<PlayerId>,
     /// The P.E.T. leaves it alone until then (its session refused it).
     pub pet_wait: f64,
 }
@@ -61,6 +63,7 @@ pub enum Placed {
         life: f64,
         load: Value,
         tag: Option<PlayerId>,
+        only: Option<PlayerId>,
     },
     Ore {
         type_id: i64,
@@ -153,7 +156,10 @@ impl MapState {
                 tip: b.tip.clone(),
                 ore: None,
                 load: b.load.clone(),
-                tag: b.tag.map(|p| (p, faction(p))),
+                tag: b
+                    .tag
+                    .filter(|p| !self.same_group(*p, player))
+                    .map(|p| (p, faction(p))),
             });
         }
         let o = self.ores.values().find(|o| o.hash == hash)?;
@@ -219,12 +225,14 @@ impl MapState {
                     life,
                     load,
                     tag,
+                    only,
                 } => {
                     let end = (life > 0.0).then_some(now + life);
                     let id = self.add_box(hash, tip, pos, end);
                     if let Some(b) = self.boxes.get_mut(&id) {
                         b.load = load;
                         b.tag = tag;
+                        b.only = only;
                     }
                 }
                 Placed::Ore {

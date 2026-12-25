@@ -61,12 +61,16 @@ class Run:
     def slot(self, name):
         return os.path.join(self.save, 'slots', name, 'profile.json')
 
-    def start(self):
+    def start(self, **settings):
         opts = {'password': 'secret', 'max_count': 1, 'key': KEY, 'code': 'v1', 'address': '127.0.0.1', 'local': LOCAL}
         env = dict(os.environ, OO_SAVE_DIR=self.save, LO_ROOT=LO_ROOT, OO_MULTIPLAYER=json.dumps(opts), PYTHONDONTWRITEBYTECODE='1')
         env.pop('OO_WORLD', None)
         cmd = [sys.executable, '-I', os.path.join(SERVER, 'game.py')] if self.kind == 'python' else [EXE, 'game']
         cmd += [self.logs, '--profile=%s' % self.slot('main'), '--multiplayer', '--event', 'none']
+        if settings:
+            path = os.path.join(self.tmp, 'settings.json')
+            json.dump(settings, open(path, 'w'))
+            cmd.append('--settings=' + path)
         self.err = open(os.path.join(self.tmp, 'stderr.txt'), 'w+')
         self.p = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=self.err)
         end = time.time() + 30

@@ -198,6 +198,7 @@ pub struct MapState {
     /// The players' clans, and the relation each client shows on a ship it sees (when there is one).
     pub(crate) ties: HashMap<PlayerId, crate::msg::Ties>,
     pub(crate) shown_ties: HashMap<(EntityId, EntityId), i64>,
+    pub(crate) share: crate::share::ShareRules,
     /// When the last player left (`WORLD_CACHE`).
     pub(crate) left_at: Option<f64>,
     /// `(player, alien)` pairs whose client already has the alien.
@@ -265,6 +266,7 @@ impl MapState {
             visible: HashSet::new(),
             looks: HashMap::new(),
             ties: HashMap::new(),
+            share: crate::share::ShareRules::default(),
             shown_ties: HashMap::new(),
             left_at: None,
             alien_visible: HashSet::new(),
@@ -665,6 +667,7 @@ impl MapState {
                 end_time,
                 load: serde_json::Value::Null,
                 tag: None,
+                only: None,
                 pet_wait: 0.0,
             },
         );
@@ -750,6 +753,7 @@ impl MapState {
                 end_time: None,
                 load: serde_json::Value::Null,
                 tag: None,
+                only: None,
                 pet_wait: 0.0,
             },
         );
@@ -1433,6 +1437,7 @@ impl MapState {
                 }],
             );
         }
+        self.mark_alien(target, player, damage, now);
         if hp_left > 0 {
             if let Some(a) = self.aliens.get_mut(&target) {
                 a.hp = hp_left;
@@ -1475,20 +1480,7 @@ impl MapState {
         );
         self.forget_alien(target, player);
         if !uncounted {
-            self.events.push(GameEvent::Kill {
-                by: player,
-                victim: lo_core::VictimKind::Alien {
-                    npc: dead
-                        .kind
-                        .data
-                        .get("npc_id")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0),
-                    name: dead.kind.name.clone(),
-                },
-                map: self.map_id,
-            });
-            self.reward(player, reward);
+            self.share_kill(player, &dead, reward, now);
             self.send_msg(player, SessionMsg::AlienKilled { id: target });
         }
     }
@@ -1568,8 +1560,14 @@ impl MapState {
                     let mut best: Option<(f64, EntityId, Pos)> = None;
                     for b in self.boxes.values() {
                         if b.pet_wait > now
-                            || b.tag
-                                .is_some_and(|t| self.by_player.get(&t) != Some(&pet.owner))
+                            || b.tag.is_some_and(|t| {
+                                let me = self.ships.get(&pet.owner).map(|s| s.player);
+                                me.is_some_and(|me| {
+                                    t != me && !crate::share::grouped(&self.ties, t, me)
+                                })
+                            })
+                            || b.only
+                                .is_some_and(|p| self.by_player.get(&p) != Some(&pet.owner))
                         {
                             continue;
                         }
@@ -3382,7 +3380,8 @@ impl MapState {
             let Some(ship) = self.ships.get(ship_id) else {
                 continue;
             };
-            for b in self.boxes.values() {
+            let mine = |b: &&BoxEntity| b.only.is_none_or(|p| p == *player);
+            for b in self.boxes.values().filter(mine) {
                 let key = (*player, b.hash.clone());
                 let seen = self.box_visible.contains(&key);
                 let lim = if seen { self.box_drop } else { self.box_sight };
@@ -3391,7 +3390,7 @@ impl MapState {
                     if !seen {
                         let _ = ship.out.send(SessionMsg::Packets(vec![OutPacket {
                             class: "AddBoxCommand",
-                            data: json!({"hash": b.hash, "boxType": if b.tag.is_some_and(|t| t != *player) { "FROM_SHIP_BLOCKED" } else { &b.tip },
+                            data: json!({"hash": b.hash, "boxType": if b.tag.is_some_and(|t| t != *player && !self.same_group(t, *player)) { "FROM_SHIP_BLOCKED" } else { &b.tip },
                                          "x": b.pos.x as i64, "y": b.pos.y as i64}),
                         }]));
                     }
@@ -3662,15 +3661,19 @@ impl MapState {
         }
         // a dead or cloaked ship is not shown to the others
         let hidden = |s: &ShipEntity| !s.alive || self.looks.get(&s.player).is_some_and(|l| l.1);
-        let ships: Vec<(EntityId, Pos, bool, f64)> = self
+        let ships: Vec<(EntityId, Pos, bool, f64, PlayerId)> = self
             .ships
             .values()
-            .map(|s| (s.id, s.pos(now), hidden(s), s.vision))
+            .map(|s| (s.id, s.pos(now), hidden(s), s.vision, s.player))
             .collect();
         let mut current = HashSet::new();
-        for (a, pa, _, far) in &ships {
-            for (b, pb, hidden, _) in &ships {
-                if a != b && !hidden && pa.distance(*pb) <= self.sight * far {
+        for (a, pa, _, far, player) in &ships {
+            for (b, pb, hidden, _, other) in &ships {
+                if a == b || *hidden {
+                    continue;
+                }
+                // a group member is visible wherever they are
+                if pa.distance(*pb) <= self.sight * far || self.same_group(*player, *other) {
                     current.insert((*a, *b));
                 }
             }

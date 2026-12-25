@@ -136,6 +136,10 @@ pub struct AlienEntity {
     pub ab: std::collections::HashMap<String, f64>,
     /// The helpers it summoned (`n.children`).
     pub children: std::collections::HashSet<EntityId>,
+    /// Who tagged it and when they last hit it.
+    pub tag: Option<(PlayerId, f64)>,
+    /// The damage of each pilot, for an alien fought together.
+    pub dealt: Vec<(PlayerId, i64)>,
     /// The pilot whose poison works in it.
     pub poisoner: Option<lo_core::PlayerId>,
     /// Summons waiting for their moment: `(due, tip)`.
@@ -203,6 +207,8 @@ impl AlienEntity {
             goal: None,
             ab: std::collections::HashMap::new(),
             children: std::collections::HashSet::new(),
+            tag: None,
+            dealt: Vec::new(),
             poisoner: None,
             pending: Vec::new(),
             next_summon: 0.0,

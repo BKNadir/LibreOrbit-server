@@ -127,7 +127,7 @@ fn plain(v: &Value) -> String {
 }
 
 /// `ship_icons`: the names the client's `ShipIcon` may have for an alien.
-fn ship_icons(name: &str) -> Vec<String> {
+pub(crate) fn ship_icons(name: &str) -> Vec<String> {
     let words: Vec<String> = name
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty())

@@ -592,6 +592,7 @@ impl MapState {
                 hp_left: hp,
             };
         }
+        self.mark_alien(target, player, damage, now);
         if hp_left > 0 {
             let mut reveal = false;
             if let Some(a) = self.aliens.get_mut(&target) {
@@ -637,21 +638,6 @@ impl MapState {
         if !dead.summoned && !uncounted {
             self.schedule_respawn(target, &dead.kind, dead_pos, now);
         }
-        if !uncounted {
-            self.events.push(lo_core::GameEvent::Kill {
-                by: player,
-                victim: lo_core::VictimKind::Alien {
-                    npc: dead
-                        .kind
-                        .data
-                        .get("npc_id")
-                        .and_then(serde_json::Value::as_i64)
-                        .unwrap_or(0),
-                    name: dead.kind.name.clone(),
-                },
-                map: self.map_id,
-            });
-        }
         self.send_packets(
             player,
             vec![
@@ -689,7 +675,7 @@ impl MapState {
         }
         reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
         reward.at = Some(dead.pos(now));
-        self.reward(player, reward);
+        self.share_kill(player, &dead, reward, now);
         // the Infiltration system counts its commandos (`on_kill`)
         self.send_msg(player, crate::msg::SessionMsg::AlienKilled { id: target });
         AttackResult::Killed { damage }

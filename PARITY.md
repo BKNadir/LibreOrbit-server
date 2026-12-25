@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **46 complets**, 41 partiels,
-  34 à faire.
+- Modules Python : **47 complets**, 41 partiels,
+  33 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -238,18 +238,18 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.17 `group.py` (12)
 
-- [x] `ChangeLeaderRequest` — `tools/game_diff` group_changeleader (aucun groupe : aucune réponse)
-- [x] `FollowRequest` — `tools/game_diff` group_follow (aucun groupe : NO_GROUP, identique)
-- [x] `GroupInvitationRequest` — `tools/game_diff` group_invite_id (solo : même erreur, identique)
-- [x] `InvitationAcceptRequest` — `tools/game_diff` group_accept (aucune invitation : NO_INVITATION, identique)
-- [x] `InvitationCancelRequest` — `tools/game_diff` group_cancel (aucune invitation : NO_INVITATION, identique)
-- [x] `InvitationCreationRequest` — `tools/game_diff` group_invite_name (solo : `InvitationErrorCommand` CANDIDATE_NONEXISTENT, identique)
-- [x] `InvitationModeRequest` — `tools/game_diff` group_mode (aucun groupe : aucune réponse)
-- [x] `InvitationRejectRequest` — `tools/game_diff` group_reject (aucune invitation : NO_INVITATION, identique)
-- [x] `KickMemberRequest` — `tools/game_diff` group_kick (aucun groupe : aucune réponse, comme le fork)
-- [x] `LeaveGroupRequest` — `tools/game_diff` group_leave (aucun groupe : `GroupErrorCommand` NO_GROUP, identique)
-- [x] `PingMemberRequest` — `tools/game_diff` group_pingmember (aucun groupe : NO_GROUP, identique)
-- [x] `PingPositionRequest` — `tools/game_diff` group_pingpos (aucun groupe : NO_GROUP, identique)
+- [x] `ChangeLeaderRequest` — `tools/group_diff` ; `tools/game_diff` group_changeleader (aucun groupe : aucune réponse)
+- [x] `FollowRequest` — `tools/group_diff` ; `tools/game_diff` group_follow (aucun groupe : NO_GROUP, identique)
+- [x] `GroupInvitationRequest` — `tools/group_diff` ; `tools/game_diff` group_invite_id (solo : même erreur, identique)
+- [x] `InvitationAcceptRequest` — `tools/group_diff` ; `tools/game_diff` group_accept (aucune invitation : NO_INVITATION, identique)
+- [x] `InvitationCancelRequest` — `tools/group_diff` ; `tools/game_diff` group_cancel (aucune invitation : NO_INVITATION, identique)
+- [x] `InvitationCreationRequest` — `tools/group_diff` ; `tools/game_diff` group_invite_name (solo : `InvitationErrorCommand` CANDIDATE_NONEXISTENT, identique)
+- [x] `InvitationModeRequest` — `tools/group_diff` ; `tools/game_diff` group_mode (aucun groupe : aucune réponse)
+- [x] `InvitationRejectRequest` — `tools/group_diff` ; `tools/game_diff` group_reject (aucune invitation : NO_INVITATION, identique)
+- [x] `KickMemberRequest` — `tools/group_diff` ; `tools/game_diff` group_kick (aucun groupe : aucune réponse, comme le fork)
+- [x] `LeaveGroupRequest` — `tools/group_diff` ; `tools/game_diff` group_leave (aucun groupe : `GroupErrorCommand` NO_GROUP, identique)
+- [x] `PingMemberRequest` — `tools/group_diff` ; `tools/game_diff` group_pingmember (aucun groupe : NO_GROUP, identique)
+- [x] `PingPositionRequest` — `tools/group_diff` ; `tools/game_diff` group_pingpos (aucun groupe : NO_GROUP, identique)
 
 ### 1.18 `hitac_lottery.py` (1)
 
@@ -511,7 +511,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `game_data.py` | 152 | chargement des JSON et des patches du monde par `lo_core::GameData` |
 | [x] | `game_images.py` | 98 | lo-gateway::images (`tools/gateway_diff`) |
 | [ ] | `gm_console.py` | 396 | à porter |
-| [ ] | `group.py` | 541 | à porter |
+| [x] | `group.py` | 541 | lo-game::group, lo-net::groups, lo-world::share (`tools/group_diff`, `tests/groups.rs`) ; les bots du groupe attendent `bot` |
 | [ ] | `hitac_lottery.py` | 207 | à porter |
 | [ ] | `infiltration.py` | 190 | à porter |
 | [ ] | `invasion.py` | 126 | à porter |
@@ -543,7 +543,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `pet.py` | 1890 | connexion (réparation, HEAT) ; requêtes et monde à faire |
 | [ ] | `pilot_ids.py` | 41 | à porter |
 | [x] | `platform_compat.py` | 45 | `listen_address` et `is_local` portés dans `lo-web` (ports < 1024 sur macOS en 0.0.0.0 filtré) ; les certificats macOS ne concernent que Python (le serveur Rust ne fait pas de requêtes HTTPS) |
-| [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans et groupes à porter |
+| [~] | `player_combat.py` | 228 | tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans, groupes |
 | [x] | `player_profile.py` | 1340 | lo-save (`tools/save_diff`, octet pour octet) |
 | [ ] | `plutus_experiments.py` | 233 | à porter |
 | [x] | `protocol.py` | 529 | lo-protocol (`tools/protocol_diff`) |
@@ -564,8 +564,8 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `season.py` | 721 | liste de connexion (état, missions tirées par `random.Random` semé, points, récompenses), réclamations, tout réclamer, rafraîchissement et achat de niveaux ; progression des quêtes par les événements, succès de niveau, `grant` de la boutique et panneau (`catalog`/`switch_state`) à faire |
 | [ ] | `sector_control.py` | 854 | à porter |
 | [x] | `settings.py` | 627 | lo-core::settings (`tools/settings_diff`) |
-| [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres, groupe et relations de clan à porter |
-| [~] | `ship_ability.py` | 781 | lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; restent les soins et Shield Link du groupe et le mode passif du P.E.T. du Tartarus |
+| [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres à porter |
+| [~] | `ship_ability.py` | 781 | lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus |
 | [x] | `ship_module.py` | 344 | lo-game::ship_module (`tools/game_diff` restab_* sur les modules instables et les canons/briseurs ; fixtures `particle` et `tools/game_diff` : listes, reroll, retour, recyclage, équipement et effets) |
 | [~] | `ship_warp.py` | 126 | refus sans vaisseau favori et fenêtre du warp ; warp réel (paiement, décompte, changement de vaisseau) à faire |
 | [~] | `shop.py` | 2733 | connexion, `ShopItemListRequest`, étoile et équipement du hangar, détail, achats (munitions, ressources, vaisseaux, drones, formations, équipement, boosters, achat rapide), récompenses, packages, labo, vente, déplacements (vaisseau, drones, P.E.T., résonateurs, QFC, canons), configs et transfert, changement de vaisseau ; achat du P.E.T. et des passes à faire |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **166 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 46 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **165 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 47 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

@@ -23,6 +23,37 @@ pub struct RewardDelta {
     pub alien: Option<(String, Value)>,
     /// Where it died.
     pub at: Option<Pos>,
+    pub part: Part,
+}
+
+/// A pilot's part of an alien's reward.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// Among how many it is divided.
+    pub share: i64,
+    /// The kill counts as theirs; otherwise only for the quests, as a group's.
+    pub own: bool,
+    /// By the damage dealt.
+    pub ratio: f64,
+    /// The cargo box is theirs.
+    pub cargo: bool,
+}
+
+impl Default for Part {
+    fn default() -> Part {
+        Part {
+            share: 1,
+            own: true,
+            ratio: 1.0,
+            cargo: true,
+        }
+    }
+}
+
+impl Part {
+    pub fn whole(&self) -> bool {
+        self.share == 1 && self.ratio >= 1.0
+    }
 }
 
 /// A message from a map to one of its sessions.
@@ -141,11 +172,13 @@ impl PeaceZone {
     }
 }
 
-/// A pilot's clan and what it has with others: 1 alliance, 2 non-aggression, 3 war.
+/// A pilot's group and clan, and what the clan has with others: 1 alliance, 2 non-aggression, 3 war.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ties {
     pub clan: i64,
     pub relations: Vec<(i64, i64)>,
+    /// Their group, 0 without one.
+    pub group: i64,
 }
 
 impl Ties {
@@ -330,6 +363,7 @@ pub enum MapCmd {
         look: Vec<OutPacket>,
         hidden: bool,
         ties: Ties,
+        share: crate::share::ShareRules,
     },
     /// Messages the player's client got from its session: what everyone sees also goes to the others near.
     Mirror {

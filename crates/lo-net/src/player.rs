@@ -60,6 +60,10 @@ pub struct Player {
     pub(crate) hangar_closed: AtomicBool,
     /// The map the player flies on, for what the others there see.
     pub(crate) map: Mutex<Option<crate::MapLink>>,
+    /// The group (`group.py`), 0 without one.
+    pub(crate) group: std::sync::atomic::AtomicI64,
+    /// The target and the last hit, of the session that plays.
+    pub(crate) fight: Mutex<crate::groups::Fight>,
     /// The way to the session that plays, for what other players do to this one.
     pub(crate) inbox: Mutex<Option<tokio::sync::mpsc::UnboundedSender<crate::FromMap>>>,
     /// Event points and their end-of-event rewards (`event_points.py`), with this player's clock.
@@ -101,6 +105,8 @@ impl Player {
             hidden_buttons: Mutex::default(),
             hangar_closed: AtomicBool::new(false),
             map: Mutex::default(),
+            group: Default::default(),
+            fight: Mutex::default(),
             inbox: Mutex::default(),
             event_points,
             monthly: Mutex::default(),

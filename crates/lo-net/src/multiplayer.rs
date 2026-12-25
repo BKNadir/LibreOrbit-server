@@ -156,6 +156,7 @@ pub struct Hub {
     others: Mutex<HashMap<String, Arc<Player>>>,
     /// The saves nobody plays, as last read for the Hall of Fame, with their file's time.
     offline: Mutex<HashMap<std::path::PathBuf, (std::time::SystemTime, Profile)>>,
+    pub(crate) groups: Mutex<lo_game::group::Groups>,
     /// Address -> (wrong passwords, end of the lock).
     failed: Mutex<HashMap<String, (u32, f64)>>,
 }
@@ -167,6 +168,7 @@ impl Hub {
             friends,
             others: Mutex::default(),
             offline: Mutex::default(),
+            groups: Mutex::default(),
             failed: Mutex::default(),
         }
     }

@@ -7,6 +7,7 @@ mod abilities;
 mod clans;
 mod fire;
 mod gear;
+mod groups;
 mod hits;
 mod hull;
 mod jumps;
@@ -188,8 +189,8 @@ pub struct Game {
     pub cbs: cbs::Cbs,
     /// The Fiesta Gate (Birthday) outside its event.
     pub fiesta: fiesta::Fiesta,
-    /// Groups (`group.py`), single-player answers.
-    pub group: group::Group,
+    /// The ship icons of the group window.
+    pub icons: group::Icons,
     /// The GM console (disabled unless the panel enables it).
     pub gm_console: gm_console::GmConsole,
     /// Return of Hero's Battle Pass (`return_pass.py`).
@@ -296,7 +297,7 @@ impl Game {
         let return_pass = return_pass::ReturnPass::load(&data)?;
         let gm_console = gm_console::GmConsole::new();
         let event_requests = event_requests::EventRequests::load(&data)?;
-        let group = group::Group::new();
+        let icons = group::Icons::load(&data)?;
         let fiesta = fiesta::Fiesta::load(&data)?;
         let cbs = cbs::Cbs::new();
         let fever = fever::Fever::load(&data)?;
@@ -370,7 +371,7 @@ impl Game {
             return_pass,
             gm_console,
             event_requests,
-            group,
+            icons,
             fiesta,
             cbs,
             fever,
@@ -527,6 +528,7 @@ impl Game {
                 items: Vec::new(),
                 alien: None,
                 at: None,
+                part: lo_world::Part::default(),
             },
             create: lo_game::world::create_template(&self.world_ctx(), tip, id, true)?,
             model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -614,6 +616,7 @@ impl Game {
                         items: Vec::new(),
                         alien: None,
                         at: None,
+                        part: lo_world::Part::default(),
                     },
                     create,
                     model: d.get("model").cloned().unwrap_or(json!(tip)),
@@ -821,7 +824,15 @@ impl Player {
             player,
             look,
             hidden,
-            ties: lo_world::Ties { clan, relations },
+            ties: lo_world::Ties {
+                clan,
+                relations,
+                group: self.group.load(std::sync::atomic::Ordering::SeqCst),
+            },
+            share: lo_world::share::ShareRules {
+                tag: self.settings.switch("tag"),
+                split: self.settings.switch("group_split"),
+            },
         }
     }
 
@@ -1014,6 +1025,7 @@ pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
         }
     ));
     tokio::spawn(autosave(hub.clone()));
+    tokio::spawn(hub.clone().group_loop());
     loop {
         let (sock, addr) = listener.accept().await?;
         let hub = hub.clone();
@@ -1176,6 +1188,9 @@ struct Session {
     welcomed: bool,
     /// The clan room joined in the chat.
     clan_rooms: Vec<(String, String, String)>,
+    group_room: Option<(String, String, String)>,
+    /// The Amor/Psyche bonus in force.
+    pair: Vec<(&'static str, f64)>,
     ready_n: u32,
     /// The last config switch (`shop.last_config`, 5 s apart).
     last_config: f64,
@@ -1325,6 +1340,12 @@ enum FromMap {
     /// Another pilot changed the clan, or sent a mail.
     Clan(lo_game::clan::Notice),
     Mail(lo_game::mail::Letter),
+    /// The group's messages.
+    Group(Vec<Msg>),
+    /// The ship was destroyed.
+    Fell,
+    /// A group member's ability repairs the ship.
+    Heal(groups::Heal),
 }
 
 /// See `Session::ach_tick`.
@@ -1402,6 +1423,8 @@ impl Session {
             map_pending: false,
             welcomed: false,
             clan_rooms: Vec::new(),
+            group_room: None,
+            pair: Vec::new(),
             ready_n: 0,
             last_config: 0.0,
             map_size: (0, 0),
@@ -1845,8 +1868,11 @@ impl Session {
                 }
             }
             let period = |ev: &str| game.cal.period(ev, now).map_or(0, |(a, _)| a as i64);
-            let (_, m) = game.achievement.event(kind, kw, &mut p, now, &period, &log);
-            out.extend(m);
+            // a group member's kill is no achievement
+            if !kw.get("group").is_some_and(truthy) {
+                let (_, m) = game.achievement.event(kind, kw, &mut p, now, &period, &log);
+                out.extend(m);
+            }
         }
         out
     }
@@ -1986,9 +2012,14 @@ impl Session {
         let Some((name, data)) = d.alien else {
             return;
         };
+        let part = d.part;
         let mut events = Vec::new();
-        // Momentum and Stockpile: one charge per kill
-        lo_game::ship_ability::charge(&self.game.items, &mut self.game.lock(), "kills", 1.0);
+        if part.own {
+            // Momentum and Stockpile: one charge per kill
+            lo_game::ship_ability::charge(&self.game.items, &mut self.game.lock(), "kills", 1.0);
+        } else {
+            events.push(("kill".to_string(), self.group_kill(&name, &data)));
+        }
         let game = self.game.clone();
         let now = lo_core::pytime::now();
         let pos = self.map_pos().await;
@@ -2005,24 +2036,32 @@ impl Session {
             let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(1);
             let boosts = lo_game::booster::mods(&game.items, &mut p, &game.settings, now);
             let mods = game.mods(&mut p, &mut self.rng, now);
-            let o = game.kills.reward(
-                base,
-                &mods,
-                &game.links,
-                map_id,
-                &game.settings,
-                &p,
-                &mut self.rng,
-            );
+            let o = game
+                .kills
+                .reward(
+                    base,
+                    &mods,
+                    &game.links,
+                    map_id,
+                    &game.settings,
+                    &p,
+                    &mut self.rng,
+                )
+                .part(part.share, part.ratio);
             let reason = Some("bonus_abschussAlien");
             let tot = game.kills.gain(&mut p, &game.bank, o, reason, "");
-            self.fire.gun.killed(&game.lasers, &p, now);
-            kill::note_kill(&mut p, &data["npc_id"], &o, now);
+            if part.own {
+                self.fire.gun.killed(&game.lasers, &p, now);
+                kill::note_kill(&mut p, &data["npc_id"], &o, now);
+            }
             let msgs = self.gain_msgs(&mut p, uid, &tot, &o, pos, now);
             let mut msgs = self.notice.hold(msgs, now);
-            let points = kill::drone_points(&game.items, &p, &name, &game.settings, &mut self.rng);
-            let up = kill::add_drone_points(&game.items, &mut p, points);
-            msgs.extend(self.drones_up(&mut p, &up, now));
+            if part.own {
+                let points =
+                    kill::drone_points(&game.items, &p, &name, &game.settings, &mut self.rng);
+                let up = kill::add_drone_points(&game.items, &mut p, points);
+                msgs.extend(self.drones_up(&mut p, &up, now));
+            }
             if o.ep > 0 && self.pet_active.load(std::sync::atomic::Ordering::SeqCst) {
                 let (pet, level) = lo_game::pet::gain_xp(
                     &game.items,
@@ -2058,7 +2097,7 @@ impl Session {
                 ));
                 msgs.extend(self.ship_stats(&mut p, now));
             }
-            if data["saturn"] == true {
+            if part.own && data["saturn"] == true {
                 // the Saturn Transmitter's alien counts as an enemy pilot in the quests
                 let own = p.d["pilot"]["factionId"].as_i64().unwrap_or(1);
                 let foes: Vec<i64> = (1..=3).filter(|f| *f != own).collect();
@@ -2069,9 +2108,10 @@ impl Session {
                 events.push(("kill_player".to_string(), kw));
             }
             if let Some(at) = d.at {
-                msgs.extend(self.alien_drops(&mut p, &data, at, &boosts, &mut events, now));
+                msgs.extend(self.alien_drops(&mut p, &data, (at, part), &boosts, &mut events, now));
             }
-            if let Some((n, key)) = self.streak.kill(now)
+            if part.own
+                && let Some((n, key)) = self.streak.kill(now)
                 && game.settings.switch("kill_streak")
             {
                 game.log(&format!("   kill streak: {n} ({key})"));
@@ -2079,10 +2119,22 @@ impl Session {
                 msgs.push((n.to_string(), m));
                 msgs.push(game.items.stm(key, &[]));
             }
-            let hint = lo_game::tips::WEALTHY_FAMOUS;
-            msgs.extend(lo_game::tips::show(&game.settings, &mut p, hint, &log));
+            if part.own {
+                let hint = lo_game::tips::WEALTHY_FAMOUS;
+                msgs.extend(lo_game::tips::show(&game.settings, &mut p, hint, &log));
+            }
+            let who = if part.own {
+                ""
+            } else {
+                ", hit by a group member"
+            };
+            let shared = if part.share > 1 {
+                format!(" (group share 1/{}{who})", part.share)
+            } else {
+                String::new()
+            };
             game.log(&format!(
-                "   {name} destroyed: +{} EP, +{} honor, +{} credits, +{} uridium (level {})",
+                "   {name} destroyed{shared}: +{} EP, +{} honor, +{} credits, +{} uridium (level {})",
                 o.ep, o.honor, o.credits, o.uridium, tot.level
             ));
             msgs
@@ -2143,6 +2195,7 @@ impl Session {
                     self.assets_tick().await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
+                        self.pair_tick(now);
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -2187,6 +2240,9 @@ impl Session {
                         FromMap::Killed(v) => self.player_kill(v).await,
                         FromMap::Clan(n) => self.clan_notice(n).await,
                         FromMap::Mail(m) => self.mail_arrived(m).await,
+                        FromMap::Group(msgs) => self.group_told(msgs).await,
+                        FromMap::Fell => self.group_death().await,
+                        FromMap::Heal(h) => self.healed(h),
                         FromMap::PetItem(hash) => {
                             self.pickup(&hash, true).await;
                         }
@@ -3416,6 +3472,10 @@ impl Session {
             )),
         }
         *player.inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.events_tx.clone());
+        *player.fight.lock().unwrap_or_else(|e| e.into_inner()) = groups::Fight {
+            target: self.selected.clone(),
+            last: self.combat_at.clone(),
+        };
         self.game = player;
         self.clan_login();
         Ok(())
@@ -3806,6 +3866,9 @@ impl Session {
                 if !tips.is_empty() {
                     self.send_bundle(tips, "event notice").await?;
                 }
+                if !had_map {
+                    self.group_login().await?;
+                }
                 // The station's map assets and the recalculated ship values come from `world.step` (0.1 s after the
                 // world starts), not from the ready handler: a request the client sends right after the bundle is
                 // answered first, then the step's messages, in the step's order (`check_assets`, `stats_msgs`).
@@ -4063,6 +4126,7 @@ impl Session {
                             ]
                             .into_iter()
                             .chain(Player::clan_rooms(&p))
+                            .chain(self.game.group_room())
                             .collect::<Vec<_>>(),
                             uid.to_string(),
                             pl.get("userName")
@@ -4997,35 +5061,9 @@ impl Session {
                 let f = d.msg.to_json(true);
                 self.clan_request(name, &f).await
             }
-            "InvitationCreationRequest"
-            | "GroupInvitationRequest"
-            | "InvitationAcceptRequest"
-            | "InvitationRejectRequest"
-            | "InvitationCancelRequest"
-            | "LeaveGroupRequest"
-            | "KickMemberRequest"
-            | "ChangeLeaderRequest"
-            | "InvitationModeRequest"
-            | "PingPositionRequest"
-            | "PingMemberRequest"
-            | "FollowRequest" => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    game.group.handle(&kind, &f, &mut p)
-                };
-                match msgs {
-                    Some(msgs) if !msgs.is_empty() => {
-                        self.send_bundle(msgs, &format!("group: {name}")).await
-                    }
-                    Some(_) => Ok(()),
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
-                }
+            _ if group::is_handled(name) => {
+                let f = d.msg.to_json(true);
+                self.group_request(name, &f).await
             }
             "RewardContentRequest"
             | "LotteryRequest"
@@ -9686,6 +9724,7 @@ impl Session {
                             pos,
                             ..
                         } => {
+                            let _ = events2.send(FromMap::Fell);
                             let portals = gates.clone();
                             // game.py's death screen: the free repair at the station is the option it shows; a
                             // second screen clears the options the client still holds (`world.hero_death`).
@@ -10049,6 +10088,7 @@ impl Session {
                         items: Vec::new(),
                         alien: None,
                         at: None,
+                        part: lo_world::Part::default(),
                     },
                     // the packet the map task sends when the alien enters a view
                     create: w.npc_create(&c, n.id, now).unwrap_or(Value::Null),

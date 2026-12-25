@@ -1,7 +1,7 @@
 //! The ship's abilities at work (`ship_ability.Engine`): activation, what they do while they run, their end and their cooldown.
 //!
 //! Bonuses are read by `stats::mods`; Revenge, Assimilate, Prismatic Reflecting, Volt Back-up and Last Stand by the map (`Defense`).
-//! Not ported yet: what reaches the pilot's group (repairs, Shield Link) and the P.E.T. of Tartarus' full set.
+//! Not ported yet: the P.E.T. of Tartarus' full set.
 
 use super::*;
 use crate::fire::Later;
@@ -57,6 +57,8 @@ pub(crate) struct Abilities {
     shown: HashMap<String, (i64, i64, String)>,
     /// Last Stand's look -> its end.
     flash: Vec<(String, f64)>,
+    /// The group member an ability links to.
+    mate: Option<i64>,
     pods: HashMap<String, i64>,
     next_second: f64,
     /// The sight the map knows (Recon).
@@ -181,7 +183,8 @@ impl Session {
             let target = target.or(chosen);
             let attr = match &look["attr"] {
                 Value::String(s) if s == "target" => target.unwrap_or(0),
-                Value::String(_) => uid,
+                // Shield Link: a group member near, otherwise the ship itself
+                Value::String(_) => self.abilities.mate.unwrap_or(uid),
                 v => v.as_i64().unwrap_or(0),
             };
             let unit = if look["on"].as_str() == Some("target") {
@@ -449,17 +452,19 @@ impl Session {
             }
             p.ach("ability", json!({"type": row["achievement"]}));
         }
+        let mates = self.mates_near(&near);
+        self.abilities.mate = mates.first().copied();
         let mut msgs = self.ability_visual(item, tid, true, near.ship);
         msgs.push(self.ability_timer(item, now));
         msgs.extend(self.ability_line(item, false));
         if let Some(share) = e.get("hp_percent") {
-            let hp = {
+            let (max, share) = {
                 let p = game.lock();
-                num(&p.d["ship"]["hitMax"])
-                    * num(share)
-                    * sa::factor(&game.items, &p, item, "effect")
+                let factor = sa::factor(&game.items, &p, item, "effect");
+                (num(&p.d["ship"]["hitMax"]), num(share) * factor)
             };
-            msgs.extend(self.heal(hp, 0.0));
+            msgs.extend(self.heal(max * share, 0.0));
+            self.heal_mates(&mates, crate::groups::Heal::Share(share));
         }
         if let Some(t) = &target {
             msgs.extend(self.ability_on_target(item, &e, t, sec, now).await);
@@ -1053,6 +1058,14 @@ impl Session {
         if let Some(hp) = e.get("hp_repair").filter(|_| !dead) {
             let msgs = self.heal(num(hp) * factor / sec, 0.0);
             self.reply(msgs);
+            let given = if item == "ability_aegis_hp-repair" {
+                280_000.0
+            } else {
+                num(hp)
+            };
+            let mates = self.around().await;
+            let mates = self.mates_near(&mates);
+            self.heal_mates(&mates, crate::groups::Heal::Hull(given / sec));
         }
         if let Some(share) = e.get("shield_melt").filter(|_| !dead) {
             let max = num(&game.lock().d["ship"]["shieldMax"]);
@@ -1075,6 +1088,14 @@ impl Session {
         if let Some(sh) = e.get("shield_repair").filter(|_| !dead) {
             let msgs = self.heal(0.0, num(sh) * factor / sec);
             self.reply(msgs);
+            let given = if item == "ability_aegis_shield-repair" {
+                125_000.0
+            } else {
+                num(sh)
+            };
+            let mates = self.around().await;
+            let mates = self.mates_near(&mates);
+            self.heal_mates(&mates, crate::groups::Heal::Shield(given / sec));
         }
     }
 

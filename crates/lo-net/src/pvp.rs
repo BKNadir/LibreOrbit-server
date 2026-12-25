@@ -1,6 +1,5 @@
 //! Shots between players (`player_combat.py`): who may be attacked, and what destroying a pilot pays.
 //!
-//! Not ported yet: the groups and the clans' diplomacy (`clan.relation`), which the server does not have.
 use crate::*;
 use lo_game::{kill, ranks};
 
@@ -29,6 +28,9 @@ impl Session {
         let denied = |me: &Session, key: &str| Some(vec![me.stm(key)]);
         let selected = *self.selected.lock().unwrap_or_else(|e| e.into_inner()) == Some(target);
         if s.gone || !self.can_fire() || (s.cloaked && !selected) {
+            return denied(self, "msg_grp_attack_impossible");
+        }
+        if self.same_group(target) {
             return denied(self, "msg_grp_attack_impossible");
         }
         // the zone does not end an attack that began outside of it

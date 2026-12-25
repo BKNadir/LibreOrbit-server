@@ -3,6 +3,7 @@ war maps' closed portals. Every scenario and side runs at once, each in its own 
 
 Usage: python3 -I compare.py <OpenOrbit checkout> <libreorbit executable> <lo-probe executable> <LibreOrbit root> [--only=<name>[,<name>]] [--verbose]
 Damage is drawn at random: only its range is printed; the messages and their other fields must be the same.
+A rocket misses one time in five: when only one side's misses in 'own company', the victim survives there and 8 differences show; run it again.
 """
 import collections, copy, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -73,7 +74,7 @@ def play(kind, name, base, guest):
         main.setdefault('ammunition', {})['ammunition_specialammo_dcr-250'] = 10
     json.dump(main, open(r.slot('main'), 'w', encoding='utf8'))
     r.guest = guest
-    r.start()
+    r.start(npc_aggression=2)      # no chance fight
     try:
         join = {'version': 2, 'password': 'secret', 'key': F.GUEST_KEY, 'address': '127.0.0.1', 'profile': guest}
         d = F.call('POST', '/misafir/giris', join, True)[1]
