@@ -14,6 +14,8 @@ pub(crate) enum Later {
     Harvest(String),
     /// A special rocket reaches its target.
     Special { target: i64, rocket: String },
+    /// Chain Impulse reaches its targets.
+    Chain(Vec<i64>),
     /// Messages for later (the end of a look).
     Say(Vec<Msg>),
     /// A rocket reaches its target.
@@ -70,10 +72,21 @@ impl Session {
         .flatten()
     }
 
-    pub(crate) fn reply(&self, msgs: Vec<Msg>) {
-        if !msgs.is_empty() {
-            let _ = self.write(self.game.encode_msgs(msgs));
+    /// `World.send`: the shield's look follows every shield update, or the client draws the bubble beside the ship.
+    pub(crate) fn reply(&self, mut msgs: Vec<Msg>) {
+        const SHIELD: &str = "AttributeShieldUpdateCommand";
+        if msgs.is_empty() {
+            return;
         }
+        if msgs.iter().any(|(n, _)| n == SHIELD) {
+            let look = self.game.skill_tree.shield_cmd(&mut self.game.lock());
+            let with_look = |m: Msg| {
+                let look = (m.0 == SHIELD).then(|| look.clone());
+                std::iter::once(m).chain(look)
+            };
+            msgs = msgs.into_iter().flat_map(with_look).collect();
+        }
+        let _ = self.write(self.game.encode_msgs(msgs));
     }
 
     /// The shortcut items' current state (`menu_status`).
@@ -198,6 +211,7 @@ impl Session {
                 }
                 Later::Harvest(hash) => self.harvest_end(&hash).await,
                 Later::Special { target, rocket } => self.special_hit(target, &rocket, now).await,
+                Later::Chain(targets) => self.chain_impulse(targets, now).await,
                 Later::Say(msgs) => self.reply(msgs),
                 Later::Volley { target, ammo } => {
                     if self.attacking() == Some(target) && self.can_fire() {
@@ -519,7 +533,7 @@ impl Session {
                     .legacy(&format!("0|A|HL|{uid}|{uid}|{kind}|{now}|{gain}"));
                 (n.to_string(), m)
             };
-            if drained > 0 {
+            if drained > 0 && kept > 0.0 {
                 let (sh, max) = (ship(&p, "shield"), ship(&p, "shieldMax"));
                 let new = (sh + (drained as f64 * kept) as i64).min(max.max(sh));
                 p.d["ship"]["shield"] = json!(new);

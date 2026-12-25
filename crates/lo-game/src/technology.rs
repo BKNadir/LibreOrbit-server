@@ -1,6 +1,5 @@
 //! Technology items (OpenOrbit's `technology.py`, data `items.json` `technology`): counts and timers in the profile and
-//! their shortcut bar state. Ported so far: the profile side (counts, timers, menu state); the in-world effects come with
-//! the map simulation.
+//! their shortcut bar state. What they do in space is in `lo-net`'s `tech`.
 
 use crate::items::ItemData;
 use lo_save::Profile;
@@ -130,4 +129,83 @@ pub fn menu_status(
     st.insert("counterValue".into(), count_v);
     st.insert("counterStyle".into(), json!(0));
     Some(st)
+}
+
+/// `add`: the count changes, never below 0.
+pub fn add(p: &mut Profile, item: &str, n: i64) {
+    let new = (count(p, item) as i64 + n).max(0);
+    if !p.d["technology"].is_object() {
+        p.d["technology"] = json!({});
+    }
+    p.d["technology"][item] = json!(new);
+    p.mark_dirty();
+}
+
+/// The items with a timer: `(item, end, ready)`.
+pub fn timers(p: &Profile) -> Vec<(String, f64, f64)> {
+    let all = p.d.get("technology_state").and_then(Value::as_object);
+    let at = |s: &Value, k: &str| s.get(k).and_then(num).unwrap_or(0.0);
+    all.into_iter()
+        .flatten()
+        .map(|(i, s)| (i.clone(), at(s, "end_time"), at(s, "ready")))
+        .collect()
+}
+
+pub fn start_timer(p: &mut Profile, item: &str, sec: f64, cooldown: f64, now: f64) {
+    let row = json!({
+        "end_time": now + sec, "ready": now + sec + cooldown, "duration_ms": (sec * 1000.0) as i64,
+        "cooldown_ms": (cooldown * 1000.0) as i64,
+    });
+    state(p).insert(item.to_string(), row);
+    p.mark_dirty();
+}
+
+/// The effect stops, its cooldown goes on as planned.
+pub fn end_now(p: &mut Profile, item: &str, now: f64) {
+    if let Some(s) = state(p).get_mut(item) {
+        s["end_time"] = json!(now);
+    }
+    p.mark_dirty();
+}
+
+/// The ship is destroyed: the effect stops and the cooldown starts now -> the share of the time that had passed.
+pub fn cut(p: &mut Profile, item: &str, now: f64) -> f64 {
+    let Some(s) = state(p).get_mut(item) else {
+        return 1.0;
+    };
+    let g = |k: &str| s.get(k).and_then(num);
+    let sec = g("duration_ms").unwrap_or(0.0) / 1000.0;
+    let left = g("end_time").unwrap_or(now) - now;
+    let ready = g("ready").unwrap_or(now) - left.max(0.0);
+    s["end_time"] = json!(now);
+    s["ready"] = json!(ready);
+    p.mark_dirty();
+    if sec > 0.0 { 1.0 - left / sec } else { 1.0 }
+}
+
+/// `timer_msg`.
+pub fn timer_msg(p: &mut Profile, item: &str, now: f64) -> (String, Value) {
+    let t = timer_fields(p, item, now);
+    (
+        "MenuItemTimerCommand".to_string(),
+        json!({"activatable": t.activatable, "timerState": {"_": "TimerStateModule", "timerStateValue": t.state},
+               "menuItemId": item, "maxTime": t.max_time, "time": t.time}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_destroyed_ship_starts_the_cooldown_at_once() {
+        let mut p = Profile::from_value("", json!({"technology": {"t": 2}}));
+        add(&mut p, "t", -3);
+        assert_eq!(count(&p, "t"), 0.0);
+        start_timer(&mut p, "t", 10.0, 60.0, 100.0);
+        assert!(is_active(&mut p, "t", 109.0));
+        assert_eq!(cut(&mut p, "t", 104.0), 0.4);
+        assert_eq!(timers(&p), vec![("t".to_string(), 104.0, 164.0)]);
+        assert_eq!(timer_fields(&mut p, "t", 105.0).state, COOLING);
+    }
 }

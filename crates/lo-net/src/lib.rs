@@ -13,6 +13,7 @@ mod multiplayer;
 mod pickup;
 mod player;
 mod pvp;
+mod tech;
 
 use lo_core::pyrandom::Random;
 use lo_core::settings::{Settings, truthy};
@@ -1140,6 +1141,7 @@ struct Session {
     gear: gear::Gear,
     jump_cpu: jumps::JumpCpu,
     hero_effects: mines::HeroEffects,
+    tech: tech::Tech,
     /// The last state sent of the items whose counter depends on mines and Xenomit.
     gear_shown: std::collections::HashMap<String, Value>,
     /// The clicked box the ship is flying to, and until when (`collect_wish`).
@@ -1365,6 +1367,7 @@ impl Session {
             gear: Default::default(),
             jump_cpu: Default::default(),
             hero_effects: Default::default(),
+            tech: Default::default(),
             gear_shown: Default::default(),
             wish: None,
             hull: Default::default(),
@@ -2074,6 +2077,7 @@ impl Session {
                     self.wish_tick(now).await;
                     self.gear_tick(now);
                     self.jump_cpu_tick(now).await;
+                    self.tech_tick(now).await;
                     let sums = self
                         .hits
                         .lock()
@@ -6911,7 +6915,7 @@ impl Session {
                             ),
                         ]
                     };
-                    self.write(self.game.encode_msgs(msgs))?;
+                    self.reply(msgs);
                     if let Some(home) = self.game.links.x8_home(faction.unwrap_or(1), level, map_id)
                     {
                         let (x, y) = self.game.links.arrival(map_id, home, faction);
@@ -6992,7 +6996,7 @@ impl Session {
                         json!({"shieldNow": shield, "shieldMax": shield_max}),
                     ));
                 }
-                self.write(self.game.encode_msgs(msgs))?;
+                self.reply(msgs);
                 if let Some(link) = &self.map {
                     let _ = link.handle.try_send(lo_world::MapCmd::Respawn {
                         player: link.player,
@@ -10028,6 +10032,7 @@ impl Session {
             self.forget_stance();
             self.carry_infection();
             self.jump_cpu = jumps::JumpCpu::new(now);
+            self.tech = tech::Tech::new(game, map_id, now);
         }
         for line in std::mem::take(&mut w.log) {
             game.log(&line);

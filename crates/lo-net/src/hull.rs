@@ -86,6 +86,61 @@ impl Session {
         }
     }
 
+    /// `set_hull` with its messages and the "+amount" numbers: 0 leaves the hull or the shield out.
+    pub(crate) fn heal(&self, hp: f64, shield: f64) -> Vec<Msg> {
+        let (msgs, gain) = {
+            let mut p = self.game.lock();
+            let uid = p.user_id().unwrap_or(0);
+            let (mut msgs, mut healed, mut gain) = (Vec::new(), Vec::new(), [0.0; 2]);
+            let parts = [
+                ("HPT", "hitPoints", "hitMax", hp),
+                ("SHD", "shield", "shieldMax", shield),
+            ];
+            for (i, (kind, key, max, add)) in parts.into_iter().enumerate() {
+                if add == 0.0 {
+                    continue;
+                }
+                let old = num(p.d["ship"].get(key));
+                gain[i] = set(&mut p, key, max, old + add);
+                let g = &p.d["ship"];
+                let f = |k: &str| num(g.get(k)) as i64;
+                msgs.push(if i == 0 {
+                    (
+                        "HitpointInfoCommand".to_string(),
+                        json!({"hitpoints": f("hitPoints"), "hitpointsMax": f("hitMax"), "nanoHull": f("nanoHull"),
+                               "nanoHullMax": f("maxNanoHull")}),
+                    )
+                } else {
+                    shield_msg(&p)
+                });
+                if gain[i] > 0.0 {
+                    let text = format!("0|A|HL|{uid}|{uid}|{kind}|{}|{}", f(key), gain[i] as i64);
+                    healed.push(self.legacy(&text));
+                }
+            }
+            msgs.extend(healed);
+            (msgs, gain)
+        };
+        self.tell_map(gain[0], gain[1]);
+        msgs
+    }
+
+    /// What protects the ship changed: the map does not wait for the next second.
+    pub(crate) fn push_defense(&mut self, now: f64) {
+        let game = self.game.clone();
+        let defense = {
+            let mut p = game.lock();
+            let mods = game.mods(&mut p, &mut self.rng, now);
+            self.defense(&mut p, &mods, now)
+        };
+        if let Some(link) = &self.map {
+            let _ = link.handle.try_send(lo_world::MapCmd::Defense {
+                player: link.player,
+                defense: Box::new(defense),
+            });
+        }
+    }
+
     /// `start_repair` (the robot's shortcut): not while fighting, nor with a full hull.
     pub(crate) async fn start_repair(&mut self) {
         let now = lo_core::pytime::now();
@@ -161,7 +216,7 @@ impl Session {
                 let log = |s: &str| game.log(s);
                 msgs.extend(lo_game::tips::show(&game.settings, &mut p, kind, &log));
             }
-            let _ = self.write(game.encode_msgs(msgs));
+            self.reply(msgs);
         }
         if self.hull.repairing {
             if dead || quiet < num(e.get("repair_cooldown_sec")) {
@@ -191,7 +246,7 @@ impl Session {
                     }
                     (msgs, gain, f("hitPoints") >= f("hitMax"))
                 };
-                let _ = self.write(game.encode_msgs(msgs));
+                self.reply(msgs);
                 self.tell_map(gain, 0.0);
                 if full {
                     self.stop_repair().await;
@@ -250,7 +305,7 @@ impl Session {
             (msgs, gain, self.defense(&mut p, &mods, now))
         };
         if !msgs.is_empty() {
-            let _ = self.write(game.encode_msgs(msgs));
+            self.reply(msgs);
         }
         if let Some(link) = &self.map {
             let _ = link.handle.try_send(lo_world::MapCmd::Defense {

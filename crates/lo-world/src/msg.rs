@@ -555,6 +555,16 @@ pub enum MapCmd {
         size: (f64, f64),
         reply: tokio::sync::oneshot::Sender<Result<(), &'static str>>,
     },
+    /// The ship's place and every living alien's.
+    Around {
+        player: PlayerId,
+        reply: tokio::sync::oneshot::Sender<crate::combat::Around>,
+    },
+    /// Packets for every other ship of the map.
+    Others {
+        player: PlayerId,
+        packets: Vec<OutPacket>,
+    },
     /// The pilot leaves by a jump CPU: the aliens let go (`jump_tick`).
     LetGo {
         player: PlayerId,

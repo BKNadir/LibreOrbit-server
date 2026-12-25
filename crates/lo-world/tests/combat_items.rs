@@ -96,3 +96,23 @@ fn one_called_alien_at_a_time_and_it_hunts() {
     assert_eq!(m.alien_pos(id, 0.0), Some(Pos::new(1800.0, 1000.0)));
     assert!(m.alien(id).unwrap().kind.hunt);
 }
+
+#[test]
+fn an_area_effect_sees_the_living_aliens_around_the_ship() {
+    let mut m = map();
+    let near = m.spawn_alien(alien(0), Pos::new(1300.0, 1000.0));
+    m.spawn_alien(alien(0), Pos::new(1900.0, 1000.0));
+    let a = m.around(P, 0.0);
+    assert_eq!((a.ship, a.aliens.len()), (Pos::new(1000.0, 1000.0), 2));
+    let hit: Vec<_> = a.within(a.ship, 700.0).iter().map(|n| n.id).collect();
+    assert_eq!(hit, vec![near]);
+    let drain = Blow {
+        shield: 10_000,
+        attack_type: 5,
+        lost: 1.0,
+        ..Blow::default()
+    };
+    // without a shield left, a shield blow takes nothing
+    assert_eq!(m.strike(P, near, &drain, 0.0), (0, 0));
+    assert_eq!(left(&m, near), (1000, 0));
+}

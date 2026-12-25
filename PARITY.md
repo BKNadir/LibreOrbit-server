@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **41 complets**, 41 partiels,
+- Modules Python : **42 complets**, 40 partiels,
   39 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -577,7 +577,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `stores.py` | 505 | à porter |
 | [x] | `synthesis.py` | 201 | lo-game::synthesis (listes, inventaire, onglet Assembly, recettes de canons/drives, Star Up : objets et ressources dépensés, remboursement 50 %, nouvelle instance par `particle.py`, listes et journal ; `tools/game_diff` synthesis_*) |
 | [ ] | `team_deathmatch.py` | 920 | à porter |
-| [~] | `technology.py` | 379 | partie profil |
+| [x] | `technology.py` | 379 | lo-game::technology et lo-net::tech (13 objets, minuteries, fin à la destruction, charges de Burning Trail, NPC Nuke) ; `tools/game_diff --ammo=tech_*:n` |
 | [x] | `tips.py` | 118 | lo-game::tips (`crates/lo-game/tests/tips.rs`, fixture de `tools/tips_diff/gen_fixture.py` : fenêtres uniques, invitations par niveau, fonctions déjà utilisées, notifications d'événement) ; les appels par le niveau et la session (event_maps) restent à brancher |
 | [ ] | `title_hunt.py` | 376 | à porter |
 | [ ] | `upgrades.py` | 534 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **174 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 41 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **174 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 42 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

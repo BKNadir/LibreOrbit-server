@@ -36,6 +36,29 @@ pub struct Blow {
     pub lost: f64,
 }
 
+/// A living alien of the map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Near {
+    pub id: EntityId,
+    pub at: crate::Pos,
+    pub data: serde_json::Value,
+    pub friendly: bool,
+}
+
+/// What an area effect chooses from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Around {
+    pub ship: crate::Pos,
+    pub aliens: Vec<Near>,
+}
+
+impl Around {
+    pub fn within(&self, at: crate::Pos, radius: f64) -> Vec<&Near> {
+        let near = self.aliens.iter();
+        near.filter(|n| n.at.distance(at) <= radius).collect()
+    }
+}
+
 /// A target as the shooter's rules need it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Aim {
@@ -246,6 +269,23 @@ impl MapState {
             a.ab.insert("cpu".into(), 1.0);
         }
         Ok(())
+    }
+
+    pub fn around(&self, player: PlayerId, now: f64) -> Around {
+        let Some(ship) = self.pos_of(player, now) else {
+            return Around::default();
+        };
+        let living = self.aliens.values().filter(|a| a.hp > 0);
+        let aliens = living.map(|a| Near {
+            id: a.id,
+            at: a.pos(now),
+            data: a.kind.data.clone(),
+            friendly: a.kind.friendly,
+        });
+        Around {
+            ship,
+            aliens: aliens.collect(),
+        }
     }
 
     pub fn let_go(&mut self, player: PlayerId) {

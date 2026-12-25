@@ -249,6 +249,9 @@ def main():
         ship['configs'][str(ship.get('active_config') or '1')].setdefault(slot, []).append(next_id)
         profile['next_id'] = next_id + 1
     for loot, n in AMMO:
+        if loot.startswith('tech_'):
+            profile.setdefault('technology', {})[loot] = int(n)
+            continue
         profile.setdefault('ammunition', {})[loot] = int(n)
         if loot.startswith('ammunition_rocketlauncher_'):
             profile['selected']['launcher'] = loot

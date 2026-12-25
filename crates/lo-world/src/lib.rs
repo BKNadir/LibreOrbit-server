@@ -15,7 +15,7 @@ pub mod shared;
 pub mod state;
 
 pub use alien::{AlienEntity, AlienKind};
-pub use combat::{Aim, AimedShip, AttackResult, Blow, Weapon};
+pub use combat::{Aim, AimedShip, Around, AttackResult, Blow, Near, Weapon};
 pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
@@ -34,7 +34,7 @@ use tokio::sync::mpsc;
 pub const TICK_SECONDS: f64 = 0.1;
 
 /// A position on a map.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Pos {
     pub x: f64,
     pub y: f64,
@@ -318,6 +318,10 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     let _ = reply.send(state.call_alien(player, *kind, angle, limit, size, clock.now()));
                 }
                 Some(MapCmd::LetGo { player }) => state.let_go(player),
+                Some(MapCmd::Around { player, reply }) => {
+                    let _ = reply.send(state.around(player, clock.now()));
+                }
+                Some(MapCmd::Others { player, packets }) => state.show_others(player, &packets),
                 Some(MapCmd::Provoke { player, alien }) => state.provoke(player, alien),
                 Some(MapCmd::Aim { player, target, reply }) => {
                     let _ = reply.send(state.aim(player, target, clock.now()));

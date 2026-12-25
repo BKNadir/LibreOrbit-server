@@ -219,6 +219,12 @@ impl MapState {
         }
     }
 
+    pub fn show_others(&self, player: PlayerId, packets: &[OutPacket]) {
+        for s in self.ships.values().filter(|s| s.player != player) {
+            self.send_only(s.player, packets.to_vec());
+        }
+    }
+
     /// Packets for one player's client alone.
     pub(crate) fn send_only(&self, player: PlayerId, packets: Vec<OutPacket>) {
         if packets.is_empty() {

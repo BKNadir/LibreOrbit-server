@@ -154,7 +154,9 @@ impl Session {
         let game = self.game.clone();
         let s = game.items.s();
         let is = |k: &str| s[k]["menu"].as_str() == Some(item);
-        if s["on_off"].get(item).is_some() {
+        if item.starts_with("tech_") {
+            self.tech_activate(item).await;
+        } else if s["on_off"].get(item).is_some() {
             self.toggle(item, now);
         } else if is("launcher") {
             self.launcher_fire(now, None).await;
