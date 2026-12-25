@@ -421,6 +421,39 @@ impl Particle {
             .collect()
     }
 
+    /// What the breakers and lenses of the ship keep off a bot's particle weapons (`player_defense`, `player_lens_defense`): for each
+    /// element its points and its chance to evade, then the lenses' points.
+    pub fn shell<const N: usize>(
+        &self,
+        p: &mut Profile,
+        elements: [&str; N],
+    ) -> ([f64; N], [f64; N], f64) {
+        let (mut points, mut evasion, mut lens) = ([0.0; N], [0.0; N], 0.0);
+        for iid in Self::equipped(p, "cannonShield", None, None) {
+            let loot = p.d["items"][iid.to_string()].as_str().unwrap_or_default();
+            let row = &self.d["breakers"][loot];
+            let attrs = self.state(p, iid).and_then(|s| s.get("attribute"));
+            let attrs = attrs.and_then(Value::as_array);
+            let attr = |name: String| {
+                let mut all = attrs.into_iter().flatten();
+                let found = all.find(|a| a[0] == name.as_str());
+                found.and_then(|a| a[1].as_f64()).unwrap_or(0.0) / 100.0
+            };
+            for (n, e) in elements.iter().enumerate() {
+                if row["element"] == *e {
+                    let own = row["defense"].as_f64().unwrap_or(0.0);
+                    points[n] += own * (1.0 + attr(format!("cannon_def_bonus_{e}")));
+                }
+                evasion[n] += attr(format!("cannon_evasion_{e}"));
+            }
+        }
+        for iid in Self::equipped(p, "lens", None, None) {
+            let loot = p.d["items"][iid.to_string()].as_str().unwrap_or_default();
+            lens += self.d["lenses"][loot]["defense"].as_f64().unwrap_or(0.0);
+        }
+        (points, evasion.map(|e: f64| e.min(0.5)), lens)
+    }
+
     /// `cannon_for`: the equipped cannon of an element.
     pub fn cannon_for(&self, p: &mut Profile, element: &str) -> Option<i64> {
         Self::equipped(p, "cannon", None, None)

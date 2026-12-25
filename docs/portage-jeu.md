@@ -1766,7 +1766,7 @@ position était calculée à l'instant 0).
 
 Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
 
-Restent à porter : objets actifs et armes à particules en combat, `tactics.py`, escortes, appels à l'aide, compagnons de
+Restent à porter : `tactics.py`, escortes, appels à l'aide, compagnons de
 porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
 Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
 vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
@@ -1783,5 +1783,15 @@ Limites : le poison et le rayon de particules s'arrêtent si leur auteur quitte 
 Citadel ne couvre que les bots ; un joueur est « sous le feu » quand un alien proche le poursuit ; `request` (ordres des tactiques d'équipe)
 et le marqueur sur la minicarte des alliés restent à faire. Les alliés sont ceux du clan et du groupe, donc presque aucun avant la vie sociale.
 
-Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies, soin, défense, poison, renvoi de dégâts) et `tools/bots_diff/ships_compare.py` (même pack
+#### Objets actifs et armes à particules (`bot/active_items.py`, combat de `bot/particles.py`)
+
+`lo-bots::ship::active` : Insta-Shield, Smart Bomb, EMP, camouflage, CPU de visée, technologies (Backup Shields, Battle Repair, Energy Leech,
+Chain Impulse), roquettes qui ralentissent ou gèlent un joueur, canons à particules (éclats de Helios, chaîne d'Indra, corrosion de Nidhogg,
+immobilisation de Midas) et champ du Singularity Drive. Les briseurs et les lentilles de la cible, bot ou joueur, réduisent les dégâts.
+`MapCmd::Jam` fait perdre la cible à ceux qui visent le bot et les empêche de le reprendre pendant 3 s.
+
+Limites : la carte ne sait pas qui un joueur a sélectionné, donc l'EMP d'un bot part si le joueur l'a touché récemment ; Backup Shields ne
+dépasse pas le bouclier maximal du vaisseau. Le tir des canons à particules **du joueur** n'est toujours pas porté (`particle.py`, vol).
+
+Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies, soin, défense, poison, renvoi de dégâts, chaque objet actif, chaque canon) et `tools/bots_diff/ships_compare.py` (même pack
 et même état sur les deux serveurs, un joueur regarde : apparences comparées, messages comptés ; les tirages diffèrent, donc les nombres aussi).

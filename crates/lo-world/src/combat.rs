@@ -35,6 +35,8 @@ pub struct Blow {
     pub hull_only: bool,
     /// An explosion's exact shares of the shield and the hull.
     pub split: Option<(i64, i64)>,
+    /// The particle cannon's kind, for its look.
+    pub cannon: i64,
     /// The share of the drained shield that does not go to the shooter.
     pub lost: f64,
 }
@@ -132,7 +134,7 @@ impl MapState {
             });
         }
         let s = self.ships.get(&target)?;
-        (s.alive && s.player != player).then(|| Aim {
+        (s.alive && s.player != player && now >= s.jammed).then(|| Aim {
             distance: s.pos(now).distance(from),
             name: s.name.clone(),
             data: None,
@@ -238,7 +240,8 @@ impl MapState {
         }
     }
 
-    pub fn emp(&mut self, player: PlayerId, sec: f64, now: f64) -> usize {
+    /// The aliens that were after a ship forget it for a moment.
+    fn daze(&mut self, player: PlayerId, sec: f64, now: f64) -> usize {
         let mut n = 0;
         for a in self.aliens.values_mut() {
             if a.engaged == Some(player) {
@@ -248,6 +251,29 @@ impl MapState {
                 n += 1;
             }
         }
+        n
+    }
+
+    pub fn jammed(&self, id: EntityId, now: f64) -> bool {
+        self.ships.get(&id).is_some_and(|s| now < s.jammed)
+    }
+
+    /// A bot's EMP: whoever aims at its ship loses it, and cannot aim at it again for `sec`.
+    pub fn jam(&mut self, player: PlayerId, sec: f64, now: f64) {
+        self.daze(player, sec, now);
+        let Some(id) = self.ship_id_of(player) else {
+            return;
+        };
+        if let Some(s) = self.ships.get_mut(&id) {
+            s.jammed = now + sec;
+        }
+        for s in self.ships.values().filter(|s| s.player != player) {
+            s.tell(crate::msg::SessionMsg::Deselect { id });
+        }
+    }
+
+    pub fn emp(&mut self, player: PlayerId, sec: f64, now: f64) -> usize {
+        let n = self.daze(player, sec, now);
         if let Some(id) = self.ship_id_of(player)
             && let Some(s) = self.ships.get_mut(&id)
         {
@@ -910,7 +936,7 @@ impl MapState {
                 "damage": damage,
                 "skilled": blow.attack_type == 1,
                 "strike": blow.strike,
-                "cannonType": 0,
+                "cannonType": blow.cannon,
             }),
         };
         // A managed object (the Spaceball) takes the hit but never loses HP or dies.
@@ -1076,7 +1102,7 @@ impl MapState {
                 "damage": damage,
                 "skilled": false,
                 "strike": false,
-                "cannonType": 0,
+                "cannonType": blow.cannon,
             }),
         };
         self.mirror(&[player, target_player], std::slice::from_ref(&packet));

@@ -35,6 +35,8 @@ pub struct ShipEntity {
     pub(crate) resume: Option<Pos>,
     /// The on-the-spot repair's attack protection is on (`world.invuln_until`): its visual closes when it ends.
     pub protection_on: bool,
+    /// Nobody can aim at it before this (a bot's EMP).
+    pub jammed: f64,
     pub defense: crate::msg::Defense,
     pub stance: crate::msg::Stance,
     /// The last combat state line and when (`combat_sent`).
@@ -456,9 +458,10 @@ impl MapState {
     }
 
     /// A ship's live HP/shield and their maxima for another player's selection (`world.player_selection`).
-    pub fn ship_selection(&self, id: EntityId) -> Option<(i64, i64, i64, i64)> {
+    pub fn ship_selection(&self, id: EntityId, now: f64) -> Option<(i64, i64, i64, i64)> {
         self.ships
             .get(&id)
+            .filter(|s| now >= s.jammed)
             .map(|s| (s.hp, s.max_hp, s.shield, s.max_shield))
     }
 
@@ -503,6 +506,7 @@ impl MapState {
                 resume: None,
                 vision: 1.0,
                 protection_on: false,
+                jammed: 0.0,
                 out,
             },
         );
@@ -4426,10 +4430,49 @@ mod tests {
             },
             tx,
         );
-        assert_eq!(s.ship_selection(EntityId(7)), Some((100, 100, 50, 50)));
+        assert_eq!(s.ship_selection(EntityId(7), 0.0), Some((100, 100, 50, 50)));
         let (died, hp, shield) = s.hit(PlayerId(7), 30, 1.0, None, 4);
         assert!(!died);
-        assert_eq!(s.ship_selection(EntityId(7)), Some((hp, 100, shield, 50)));
+        assert_eq!(
+            s.ship_selection(EntityId(7), 0.0),
+            Some((hp, 100, shield, 50))
+        );
+    }
+
+    #[test]
+    fn an_emp_makes_those_who_aim_lose_the_ship_for_a_moment() {
+        let mut s = MapState::new(1);
+        let mut outs = Vec::new();
+        for (id, faction) in [(7, 1), (8, 2)] {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            outs.push(rx);
+            s.join(
+                ShipSnapshot {
+                    player: PlayerId(id),
+                    name: "p".into(),
+                    map: 1,
+                    pos: Pos::new(0.0, 0.0),
+                    speed: 300.0,
+                    hp: 100,
+                    shield: 50,
+                    faction,
+                },
+                tx,
+            );
+        }
+        assert!(s.aim(PlayerId(8), EntityId(7), 1.0).is_some());
+        s.jam(PlayerId(7), 3.0, 1.0);
+        let mut lost = |n: usize| {
+            let all = std::iter::from_fn(|| outs[n].try_recv().ok());
+            let of = |m: &SessionMsg| matches!(m, SessionMsg::Deselect { id } if id.0 == 7);
+            all.filter(of).count()
+        };
+        assert_eq!((lost(0), lost(1)), (0, 1));
+        assert!(s.aim(PlayerId(8), EntityId(7), 2.0).is_none());
+        assert_eq!(s.ship_selection(EntityId(7), 2.0), None);
+        assert!(s.jammed(EntityId(7), 2.0) && !s.jammed(EntityId(8), 2.0));
+        assert!(s.aim(PlayerId(8), EntityId(7), 4.0).is_some());
+        assert!(s.ship_selection(EntityId(7), 4.0).is_some());
     }
 
     #[test]

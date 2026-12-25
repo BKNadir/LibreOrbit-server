@@ -9,12 +9,17 @@ use crate::{best_by, floor_div, number};
 use serde_json::{Value, json};
 
 /// The order the cannon slots are filled in, with the name of each element's cannon.
-const ELEMENTS: [(&str, &str); 4] = [
+pub const ELEMENTS: [(&str, &str); 4] = [
     ("aurum", "midas"),
     ("corrosive", "nidhogg"),
     ("thermal", "helios"),
     ("electro", "indra"),
 ];
+/// The place of an element in what a player's breakers keep off.
+pub fn element_index(element: &str) -> usize {
+    ELEMENTS.iter().position(|e| e.0 == element).unwrap_or(0)
+}
+
 const QUALITIES: [&str; 7] = ["c", "uc", "r", "ep", "ma", "leg", "ul"];
 /// Uridium for each quality step.
 const CANNON_PRICE: [f64; 7] = [1e4, 3e4, 8e4, 2e5, 5e5, 1.2e6, 3e6];

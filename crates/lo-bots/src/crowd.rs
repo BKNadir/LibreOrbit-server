@@ -108,6 +108,8 @@ pub struct Crowd {
     pub(crate) uids: std::collections::HashMap<i64, usize>,
     /// Map -> the next call for help against an invader.
     pub(crate) defenses: std::collections::HashMap<i64, f64>,
+    /// What the particle weapons left on bots and aliens.
+    pub(crate) marks: std::collections::HashMap<u64, crate::ship::active::Mark>,
     /// The boxes taken during this look.
     pub(crate) taken: std::collections::HashSet<String>,
     /// Company -> the pilots that have not signed up yet, and when the next one does.
@@ -164,6 +166,7 @@ impl Crowd {
             names: Default::default(),
             uids: Default::default(),
             defenses: Default::default(),
+            marks: Default::default(),
             taken: Default::default(),
             sign_ups: Vec::new(),
             fights_at: now,

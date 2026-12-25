@@ -7675,6 +7675,15 @@ impl Session {
                         *self.selected.lock().unwrap_or_else(|e| e.into_inner()) = Some(tid);
                         self.reply(msgs);
                     }
+                } else if self
+                    .map_ask(|reply| lo_world::MapCmd::Jammed {
+                        id: lo_core::EntityId(tid.max(0) as u64),
+                        reply,
+                    })
+                    .await
+                    == Some(true)
+                {
+                    self.reply(vec![("ShipDeselectionCommand".to_string(), json!({}))]);
                 }
                 Ok(())
             }

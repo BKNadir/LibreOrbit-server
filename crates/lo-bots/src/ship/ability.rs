@@ -373,6 +373,10 @@ impl Bot {
             return (modifiers, msgs);
         };
         let uid = self.uid() as u64;
+        for mut m in body.gadgets.looks(self.catalog(), uid, now) {
+            m["_"] = json!("VisualModifierCommand");
+            modifiers.push(m);
+        }
         for s in body.ab.running.iter().filter(|s| now < s.end) {
             let look = &self.catalog().ability(&s.item)["visual"];
             if let Some((unit, attr, extra)) = &s.shown {
@@ -657,9 +661,10 @@ impl Crowd {
         self.bots[i].body = Some(body);
     }
 
-    /// Hidden by its own ability?
+    /// Hidden by its own ability or its CPU?
     pub fn is_cloaked(&self, i: usize) -> bool {
-        self.bots[i].body.as_ref().is_some_and(|b| b.ab.cloaked)
+        let body = self.bots[i].body.as_ref();
+        body.is_some_and(|b| b.ab.cloaked || b.gadgets.hidden)
     }
 
     // ------------------------------------------------------------ over time

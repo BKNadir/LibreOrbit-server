@@ -408,8 +408,10 @@ DONE_MODULES = {
 
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
+    'bot/active_items.py': "lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`)",
+    'bot/particles.py': "lo-bots::particles (équipement, achats) et lo-bots::ship::active (tir) ; `economy.rs`, `ship.rs`",
     'bot/abilities.py': "lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les ordres des tactiques d'équipe et la Protection d'un joueur",
-    'bot/ship.py': "lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les objets actifs, armes à particules, escortes et appels à l'aide",
+    'bot/ship.py': "lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les escortes et appels à l'aide",
     'multiplayer.py': 'lo-net::multiplayer et lo-net::player (`tools/friends_diff` : infos, entrée, retour, attente de version, sortie, exclusion, joueurs locaux, mauvais mots de passe — réponses et journal identiques) ; page Amis du panneau à porter',
     'shared_maps.py': "lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres à porter",
     'player_combat.py': 'tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans, groupes',

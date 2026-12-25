@@ -6,10 +6,10 @@ use crate::floor_div;
 use crate::number;
 use crate::shopping::Candidate;
 
-const SHIELDS: &str = "tech_backup-shields";
-const REPAIR: &str = "tech_battle-repair-bot";
-const IMPULSE: &str = "tech_chain-impulse";
-const LEECH: &str = "tech_energy-leech";
+pub(crate) const SHIELDS: &str = "tech_backup-shields";
+pub(crate) const REPAIR: &str = "tech_battle-repair-bot";
+pub(crate) const IMPULSE: &str = "tech_chain-impulse";
+pub(crate) const LEECH: &str = "tech_energy-leech";
 const TARGETER: &str = "tech_precision-targeter";
 /// HST-1, HST-2.
 const LAUNCHERS: [&str; 2] = [

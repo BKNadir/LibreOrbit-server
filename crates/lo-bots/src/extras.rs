@@ -25,8 +25,8 @@ const CLOAKS: [&str; 3] = [
     "equipment_extra_cpu_cl04k-m",
     "equipment_extra_cpu_cl04k-xl",
 ];
-const INSTA_SHIELD: &str = "equipment_extra_cpu_ish-01";
-const SMART_BOMB: &str = "equipment_extra_cpu_smb-01";
+pub(crate) const INSTA_SHIELD: &str = "equipment_extra_cpu_ish-01";
+pub(crate) const SMART_BOMB: &str = "equipment_extra_cpu_smb-01";
 pub const AIM1: &str = "equipment_extra_cpu_aim-01";
 pub const AIM2: &str = "equipment_extra_cpu_aim-02";
 const SLOT_CPUS: [&str; 4] = [

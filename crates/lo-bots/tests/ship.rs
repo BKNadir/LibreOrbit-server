@@ -29,12 +29,18 @@ impl Society for Weakling {
             power: 0.1,
             company: 3,
             untouchable: false,
+            shell: Default::default(),
         })
     }
 }
 
 /// The veterans of the crowd test, one of them on the map, in session.
-fn crowd(catalog: Arc<Catalog>, society: Box<dyn Society>, now: f64) -> (Crowd, usize) {
+fn crowd(
+    catalog: Arc<Catalog>,
+    society: Box<dyn Society>,
+    now: f64,
+    refused: &[&str],
+) -> (Crowd, usize) {
     let all: Value = serde_json::from_str(include_str!("data/crowd.json")).unwrap();
     let all = all.as_array().unwrap();
     let pack = all.iter().find(|p| p["name"] == "veterans").unwrap();
@@ -48,7 +54,11 @@ fn crowd(catalog: Arc<Catalog>, society: Box<dyn Society>, now: f64) -> (Crowd, 
     }
     let saved = json!({"version": 1, "t": now, "name_log": 0, "bots": bots});
     let r = Random::new(5);
-    let mut crowd = Crowd::load(catalog, &pack["package"], &saved, society, r, now);
+    let mut package = pack["package"].clone();
+    for what in refused {
+        package["settings"]["permissions"][*what] = json!(false);
+    }
+    let mut crowd = Crowd::load(catalog, &package, &saved, society, r, now);
     let armed = |b: &lo_bots::bot::Bot| b.pick_launcher_rocket().is_some() && b.company() == 2;
     let i = crowd.bots.iter().position(armed).expect("an armed bot");
     let b = &mut crowd.bots[i];
@@ -70,8 +80,13 @@ struct Stage {
 
 impl Stage {
     fn new(society: Box<dyn Society>) -> Stage {
+        Stage::refused(society, &[])
+    }
+
+    /// A pack without some of its permissions.
+    fn refused(society: Box<dyn Society>, refused: &[&str]) -> Stage {
         let now = 1_790_000_000.0;
-        let (mut crowd, i) = crowd(World::load().catalog, society, now);
+        let (mut crowd, i) = crowd(World::load().catalog, society, now, refused);
         let portal = Exit {
             at: Pos::new(3000.0, 6000.0),
             to: 17,
@@ -151,6 +166,7 @@ fn ship(uid: i64, name: &str, at: Pos, faction: i64, (hp, shield): (i64, i64)) -
         cloaked: false,
         protected: false,
         immune: false,
+        jammed: false,
         frozen: false,
         pace: 1.0,
         laser_taken: 0.0,
@@ -439,4 +455,222 @@ fn a_hail_of_hits_does_not_stop_its_thinking() {
         acts.extend(s.play(0.2));
     }
     assert!(acts.iter().any(|a| matches!(a, Act::Fly(_))), "{acts:?}");
+}
+
+const CANNONS: [&str; 4] = ["midas", "nidhogg", "helios", "indra"];
+
+impl Stage {
+    fn bot(&mut self) -> &mut lo_bots::bot::Bot {
+        &mut self.crowd.bots[self.i]
+    }
+
+    /// A ship without abilities.
+    fn plain(&mut self) {
+        self.board("ship_goliath");
+    }
+
+    fn enemy(&mut self, at: Pos, hull: (i64, i64)) {
+        self.scene.ships.push(ship(PLAYER, "watcher", at, 3, hull));
+    }
+
+    /// Under a player's fire, with this share of its hull and shield.
+    fn hurt(&mut self, share: f64, seconds: usize) -> Vec<Act> {
+        let own = &mut self.scene.ships[0];
+        own.hp = (own.max_hp as f64 * share) as i64;
+        own.shield = (own.max_shield as f64 * share) as i64;
+        let mut acts = Vec::new();
+        for _ in 0..seconds {
+            self.crowd.bot_hit(self.i, PLAYER as u64, self.now);
+            acts.extend(self.play(1.0));
+        }
+        acts
+    }
+
+    fn lines(acts: &[Act], start: &str) -> usize {
+        let of = |a: &&Act| matches!(a, Act::Show(_, Value::String(t)) if t.starts_with(start));
+        acts.iter().filter(of).count()
+    }
+}
+
+#[test]
+fn in_danger_it_uses_its_shield_and_its_technologies() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.plain();
+    let b = s.bot();
+    b.k["gear"]["extras"] = json!({"equipment_extra_cpu_ish-01": 1});
+    b.k["stock"]["ammunition_mine_acm-01"] = json!(25);
+    b.k["stock"]["tech_backup-shields"] = json!(1);
+    b.k["stock"]["tech_battle-repair-bot"] = json!(1);
+    s.enemy(Pos::new(10400.0, 6000.0), (90_000, 0));
+    let acts = s.hurt(0.2, 25);
+    assert_eq!(Stage::lines(&acts, "0|n|ISH|"), 1, "{acts:?}");
+    let immune =
+        |a: &&Act| matches!(a, Act::Afflict { kind: "immune_until", sec, .. } if *sec == 3.0);
+    assert_eq!(acts.iter().filter(immune).count(), 1);
+    assert_eq!(Stage::lines(&acts, "0|n|A|S|SBU|"), 1);
+    let shield = |a: &&Act| {
+        matches!(
+            a,
+            Act::Heal {
+                hp: 0,
+                shield: 75_000
+            }
+        )
+    };
+    assert_eq!(acts.iter().filter(shield).count(), 1);
+    let repairs = |a: &&Act| {
+        matches!(
+            a,
+            Act::Heal {
+                hp: 10_000,
+                shield: 0
+            }
+        )
+    };
+    assert_eq!(acts.iter().filter(repairs).count(), 10);
+    // ten for the shield, and those it drops behind it as it flees
+    let mines = acts.iter().filter(|a| matches!(a, Act::Mine(_))).count() as i64;
+    let b = s.bot();
+    assert_eq!(b.stock("ammunition_mine_acm-01"), 15 - mines);
+    assert_eq!(b.stock("tech_backup-shields"), 0);
+}
+
+#[test]
+fn without_the_permission_it_keeps_them() {
+    let mut s = Stage::refused(Box::new(Weakling), &["technology"]);
+    s.plain();
+    s.bot().k["stock"]["tech_backup-shields"] = json!(1);
+    s.enemy(Pos::new(10400.0, 6000.0), (90_000, 0));
+    s.hurt(0.2, 20);
+    assert_eq!(s.bot().stock("tech_backup-shields"), 1);
+}
+
+#[test]
+fn a_fleeing_pilot_drops_an_emp_and_hides() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.plain();
+    let b = s.bot();
+    b.k["personality"]["traits"]["risk"] = json!(0.1);
+    b.k["gear"]["extras"] = json!({"equipment_extra_cpu_cl04k-m": 10});
+    b.k["stock"]["ammunition_specialammo_emp-01"] = json!(5);
+    s.enemy(Pos::new(10400.0, 6000.0), (90_000, 0));
+    let acts = s.hurt(0.1, 4);
+    assert_eq!(Stage::lines(&acts, "0|n|EMP|"), 1, "{acts:?}");
+    assert!(acts.contains(&Act::Jam(3.0)));
+    assert_eq!(Stage::lines(&acts, "0|n|INV|"), 1);
+    assert!(s.crowd.is_cloaked(s.i));
+    assert_eq!(s.bot().stock("ammunition_specialammo_emp-01"), 4);
+}
+
+#[test]
+fn a_smart_bomb_takes_a_fifth_of_the_enemies_near() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.plain();
+    let b = s.bot();
+    b.k["personality"]["traits"]["aggression"] = json!(0.9);
+    b.k["gear"]["extras"] = json!({"equipment_extra_cpu_smb-01": 1});
+    b.k["cargo"]["3"] = json!(150);
+    b.k["stock"]["ammunition_mine_acm-01"] = Value::Null;
+    s.enemy(Pos::new(10300.0, 6000.0), (100_000, 50_000));
+    let acts = s.hurt(0.9, 12);
+    let bomb = Act::Blast {
+        target: PLAYER as u64,
+        damage: 30_000,
+        hull: false,
+    };
+    assert_eq!(acts.iter().filter(|a| **a == bomb).count(), 1, "{acts:?}");
+    assert_eq!(s.bot().cargo(3), 50, "a hundred Xenomit");
+}
+
+#[test]
+fn its_particle_cannons_and_drives_fire_with_its_lasers() {
+    let mut hits = [0usize; 4];
+    for (n, name) in CANNONS.into_iter().enumerate() {
+        let mut s = Stage::new(Box::new(Alone));
+        s.plain();
+        let element = ["aurum", "corrosive", "thermal", "electro"][n];
+        let table = s.crowd.bots[s.i].catalog().particle["slugs"].clone();
+        let slugs = table.as_object().unwrap().iter();
+        let slug = slugs.clone().find(|(_, v)| v["element"] == element);
+        let slug = slug.unwrap().0.clone();
+        let b = s.bot();
+        let cannon = format!("equipment_weapon_cannon_ul-{name}");
+        b.k["gear"]["particle"] = json!({"cannons": {element: cannon}, "breakers": [], "lenses": [],
+                                         "drives": ["equipment_weapon_drive_igd-l01"]});
+        for loot in table.as_object().unwrap().keys() {
+            b.k["stock"][loot] = Value::Null;
+        }
+        b.k["stock"][&slug] = json!(50);
+        b.k["stock"]["ammunition_spool_gsp-30"] = json!(50);
+        for (k, x) in [10300.0, 10400.0, 10450.0].into_iter().enumerate() {
+            let at = Pos::new(x, 6000.0);
+            s.scene
+                .aliens
+                .push(alien(9001 + k as u64, "somebody_new", at, 900_000));
+        }
+        let mut acts = Vec::new();
+        for _ in 0..30 {
+            s.crowd.bot_hit(s.i, 9001, s.now);
+            acts.extend(s.play(1.0));
+        }
+        let beams = |of: i32| {
+            let all = acts.iter().filter_map(move |a| match a {
+                Act::Beam {
+                    target,
+                    damage,
+                    kind,
+                    ..
+                } if *kind == of => Some((*target, *damage)),
+                _ => None,
+            });
+            all.collect::<Vec<_>>()
+        };
+        let shots = Stage::shown(&acts, "CannonAttackCommand");
+        assert!((5..=8).contains(&shots), "{name}: {shots}");
+        assert_eq!(s.bot().stock(&slug), 50 - shots as i64);
+        hits[n] = beams(21).len();
+        let others = beams(21).iter().filter(|h| h.0 != 9001).count();
+        assert_eq!(others > 0, n >= 2, "{name} reaches the aliens around");
+        let held = |a: &Act| matches!(a, Act::Afflict { kind: "frozen", sec, .. } if *sec == 5.0);
+        assert_eq!(acts.iter().any(held), n == 0, "{name} holds");
+        // a field of the lightest drive: 54 a second to each alien, more on a corroded one
+        let field = beams(22);
+        assert!(field.len() > 30, "{name}: {}", field.len());
+        let most = if n == 1 { 54 * 5 / 4 } else { 54 };
+        assert!(
+            field.iter().all(|h| (54..=most).contains(&h.1)),
+            "{field:?}"
+        );
+    }
+    assert!(hits.iter().all(|h| *h > 0), "{hits:?}");
+}
+
+#[test]
+fn a_chain_impulse_empties_the_shields_of_a_pack() {
+    let mut s = Stage::new(Box::new(Alone));
+    s.plain();
+    s.bot().k["stock"]["tech_chain-impulse"] = json!(2);
+    for k in 0..4 {
+        let at = Pos::new(10300.0 + 50.0 * k as f64, 6000.0);
+        let mut a = alien(9001 + k, "somebody_new", at, 900_000);
+        a.shield = 4000 * k as i64;
+        s.scene.aliens.push(a);
+    }
+    let mut acts = Vec::new();
+    for _ in 0..20 {
+        s.crowd.bot_hit(s.i, 9001, s.now);
+        acts.extend(s.play(1.0));
+    }
+    let taken = acts.iter().filter_map(|a| match a {
+        Act::Beam {
+            damage,
+            shield: true,
+            ..
+        } => Some(*damage),
+        _ => None,
+    });
+    let mut taken: Vec<i64> = taken.collect();
+    taken.sort_unstable();
+    assert_eq!(taken, [0, 4000, 8000, 10_000]);
+    assert_eq!(Stage::lines(&acts, "0|n|ECI|1|"), 1);
 }

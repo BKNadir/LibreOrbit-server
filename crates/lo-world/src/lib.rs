@@ -254,7 +254,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     );
                 }
                 Some(MapCmd::ShipSelection { id, reply }) => {
-                    let _ = reply.send(state.ship_selection(id));
+                    let _ = reply.send(state.ship_selection(id, clock.now()));
                 }
                 Some(MapCmd::PetActivate {
                     player,
@@ -379,6 +379,10 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Emp { player, sec, reply }) => {
                     let _ = reply.send(state.emp(player, sec, clock.now()));
                 }
+                Some(MapCmd::Jammed { id, reply }) => {
+                    let _ = reply.send(state.jammed(id, clock.now()));
+                }
+                Some(MapCmd::Jam { player, sec }) => state.jam(player, sec, clock.now()),
                 Some(MapCmd::Speed { player, speed }) => state.set_speed(player, speed, clock.now()),
                 Some(MapCmd::LayMine { order, reply }) => {
                     let _ = reply.send(state.lay_mine(*order, clock.now()));

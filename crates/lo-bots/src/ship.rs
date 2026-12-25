@@ -6,6 +6,7 @@
 //! Not ported yet: the active items, particle cannons, calls for help, escorts, the tactics of the team modes.
 
 pub mod ability;
+pub mod active;
 pub mod fight;
 mod work;
 
@@ -128,6 +129,17 @@ pub enum Act {
         damage: i64,
         hull: bool,
     },
+    /// A particle weapon's or Chain Impulse's hit; `shield`: the shield alone.
+    Beam {
+        target: u64,
+        damage: i64,
+        kind: i32,
+        cannon: i64,
+        ammo: String,
+        shield: bool,
+    },
+    /// Nobody can aim at it for so many seconds; those who did lose it.
+    Jam(f64),
     /// The part of an ally's damage a Citadel takes.
     Suffer {
         target: u64,
@@ -238,6 +250,7 @@ pub struct Body {
     opening: Option<(String, f64)>,
     quest_look: f64,
     ab: ability::Abilities,
+    gadgets: active::Gadgets,
     /// What others put on the ship.
     effects: lo_core::status_effects::Effects,
     acts: Vec<Act>,
@@ -291,6 +304,7 @@ impl Body {
             opening: None,
             quest_look: 0.0,
             ab: Default::default(),
+            gadgets: Default::default(),
             effects: Default::default(),
             acts: Vec::new(),
             r,
@@ -612,6 +626,7 @@ impl Crowd {
             body.effects = seen.effects.clone();
             self.fire(i, &mut body, v);
             self.abilities_step(i, &mut body, v);
+            self.gadgets_step(i, &mut body, v);
             if v.now >= body.next_think {
                 self.think(i, &mut body, v);
             }
@@ -659,8 +674,12 @@ impl Crowd {
         }
         self.use_abilities(i, body, v);
         let most = (d.hp.trunc() + d.shield.trunc()).max(1.0);
-        let ratio = (body.hp + body.shield) / most;
+        let mut ratio = (body.hp + body.shield) / most;
         if body.shelter.is_some() {
+            if !attackers.is_empty() {
+                self.use_items(i, body, v, ratio);
+                ratio = (body.hp + body.shield) / most;
+            }
             if ratio >= SHELTER_RESUME && attackers.is_empty() {
                 body.shelter = None;
             } else if self.flee(i, body, v) {
@@ -682,6 +701,8 @@ impl Crowd {
         if self.support(i, body, v, ratio) {
             return;
         }
+        self.use_items(i, body, v, ratio);
+        let ratio = (body.hp + body.shield) / most;
         // 1) In danger it flees, and stays away until it has recovered.
         let b = &self.bots[i];
         let risk = b.trait_of("risk");
@@ -825,6 +846,10 @@ impl Crowd {
         body.target = None;
         let is_pilot = |u: &u64| v.scene.ship(PlayerId(*u)).is_some();
         if body.attackers(now).iter().any(is_pilot) {
+            self.emp(i, body, v);
+            if self.bots[i].trait_of("risk") < 0.6 {
+                self.hide(i, body);
+            }
             self.drop_mine(i, body, v);
         }
         let jumps = self.kind != Kind::Simple;

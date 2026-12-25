@@ -31,6 +31,8 @@ pub struct Rival {
     pub company: i64,
     /// An administrator: nobody attacks them.
     pub untouchable: bool,
+    /// What their breakers and lenses keep off.
+    pub shell: super::active::Shell,
 }
 
 impl Crowd {
@@ -57,6 +59,9 @@ impl Crowd {
             && body
                 .chase
                 .is_some_and(|(t, until)| t == uid && v.now < until);
+        if s.jammed && body.target != Some(uid) {
+            return false;
+        }
         if s.protected && !chasing {
             return false;
         }
@@ -141,12 +146,23 @@ impl Crowd {
         if hard {
             self.fire_salvo(i, body, target, pvp, distance, now);
         }
+        self.fire_particles(i, body, v, target);
+        body.decloak(self.bots[i].uid() as u64);
+        if alien.is_some() {
+            self.chain_impulse(i, body, v);
+        }
+        let worn = if alien.is_some() {
+            self.corroded(target, now)
+        } else {
+            1.0
+        };
         let b = &mut self.bots[i];
         let gear = b.gear();
         let modules = catalog.module_effects(gear);
         let mut chance = number(&combat["laser_hit_chance"])
             + catalog.skill_value(gear, "laser_hit_chance")
             + effect(&modules, "laser_hit_chance");
+        chance = b.aimed(chance, hard);
         // Only another bot's own evasion counts, as in OpenOrbit.
         if let Some(s) = ship.filter(|_| self.uids.contains_key(&(target as i64))) {
             chance *= 1.0 - s.evasion;
@@ -157,7 +173,9 @@ impl Crowd {
         let taken = bot.map_or(1.0, |s| (1.0 + s.laser_taken).max(0.0));
         let damage = if hit {
             let k = b.ability_shots(body, "laser", now) * taken;
-            (b.salvo_damage(ammo, pvp, lab, body.r.uniform(0.0, 1.0)) as f64 * k) as i64
+            let dealt = b.salvo_damage(ammo, pvp, lab, body.r.uniform(0.0, 1.0)) as f64 * k;
+            body.leech(&catalog, (dealt / taken.max(0.05)) as i64, now);
+            (dealt * worn) as i64
         } else {
             0
         };
@@ -188,10 +206,7 @@ impl Crowd {
         let Some(rocket) = b.pick_rocket() else {
             return;
         };
-        let range = combat["rocket_ranges"][rocket].as_f64();
-        let range = range.unwrap_or_else(|| number(&combat["rocket_range"]))
-            * catalog.settings.multiplier("weapon_range", None);
-        if distance > range.trunc() || b.spend(rocket, 1.0) == 0.0 {
+        if distance > catalog.rocket_range(rocket) || b.spend(rocket, 1.0) == 0.0 {
             return;
         }
         let rapid = b.rapid_fire(body, v.now);
@@ -526,6 +541,15 @@ impl Crowd {
             return Vec::new();
         }
         b.catalog().alien_cargo(tip, b.level(), Some(b.map()))
+    }
+}
+
+impl crate::catalog::Catalog {
+    pub(super) fn rocket_range(&self, rocket: &str) -> f64 {
+        let combat = self.combat();
+        let range = combat["rocket_ranges"][rocket].as_f64();
+        let range = range.unwrap_or_else(|| number(&combat["rocket_range"]));
+        (range * self.settings.multiplier("weapon_range", None)).trunc()
     }
 }
 

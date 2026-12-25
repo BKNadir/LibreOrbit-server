@@ -26,6 +26,8 @@ pub struct SeenShip {
     pub cloaked: bool,
     pub protected: bool,
     pub immune: bool,
+    /// Nobody new can aim at it.
+    pub jammed: bool,
     pub frozen: bool,
     /// What the effects leave of its speed.
     pub pace: f64,
@@ -112,6 +114,7 @@ impl MapState {
             cloaked: s.stance.cloaked,
             protected: s.stance.peace.is_some() && !s.stance.fighting,
             immune: s.effects.invulnerable(now) || s.protection_on,
+            jammed: now < s.jammed,
             frozen: s.effects.frozen(now),
             pace: s.effects.speed_factor(now),
             laser_taken: s.defense.laser_taken,

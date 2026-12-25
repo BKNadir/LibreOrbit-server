@@ -694,6 +694,16 @@ pub enum MapCmd {
         sec: f64,
         reply: tokio::sync::oneshot::Sender<usize>,
     },
+    /// Did a bot's EMP hide this ship from those who aim?
+    Jammed {
+        id: EntityId,
+        reply: tokio::sync::oneshot::Sender<bool>,
+    },
+    /// A bot's EMP: whoever aims at its ship loses it for a moment.
+    Jam {
+        player: PlayerId,
+        sec: f64,
+    },
     /// The ship's speed after an effect: the ongoing flight goes on at the new one (`respeed_flight`).
     Speed {
         player: PlayerId,

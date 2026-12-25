@@ -8,6 +8,8 @@ use crate::multiplayer::Hub;
 use lo_bots::catalog::{Catalog, roamed};
 use lo_bots::crowd::{Crowd, Society};
 use lo_bots::gear::power_score;
+use lo_bots::particles::ELEMENTS;
+use lo_bots::ship::active::Shell;
 use lo_bots::ship::fight::Rival;
 use lo_bots::ship::{Act, Entrance, Exit, Ground, Haul, View, Watcher};
 use lo_core::pyrandom::Random;
@@ -802,6 +804,35 @@ impl Fleet {
                     reply,
                 });
             }
+            Act::Beam {
+                target,
+                damage,
+                kind,
+                cannon,
+                ammo,
+                shield,
+            } => {
+                let target = EntityId(target);
+                h.try_send(MapCmd::Pvp { target });
+                let (reply, _) = oneshot::channel();
+                let blow = Blow {
+                    damage,
+                    attack_type: kind,
+                    split: shield.then_some((damage, 0)),
+                    cannon,
+                    ammo,
+                    ..Blow::default()
+                };
+                h.try_send(MapCmd::Strike {
+                    player,
+                    target,
+                    blow,
+                    reply,
+                });
+            }
+            Act::Jam(sec) => {
+                h.try_send(MapCmd::Jam { player, sec });
+            }
             Act::Suffer { target, damage } => {
                 h.try_send(MapCmd::Damage {
                     player: PlayerId(target),
@@ -1042,7 +1073,8 @@ fn strike(h: &MapHandle, player: PlayerId, target: u64, damage: i64, kind: i32, 
 
 /// `hero_power`: a rough idea of a player's strength.
 fn rival(p: &crate::Player) -> (i64, Rival) {
-    let d = p.lock();
+    let mut d = p.lock();
+    let (points, evasion, lens) = p.particle.shell(&mut d, ELEMENTS.map(|e| e.0));
     let items = &p.items.e;
     let lasers = ship_lasers(&d, &p.lasers);
     let lasers: f64 = lasers
@@ -1062,6 +1094,11 @@ fn rival(p: &crate::Player) -> (i64, Rival) {
         power: power_score(dps, ehp),
         company: d.d["pilot"]["factionId"].as_i64().unwrap_or(0),
         untouchable: admin,
+        shell: Shell {
+            points,
+            evasion,
+            lens,
+        },
     };
     (d.user_id().unwrap_or(0), rival)
 }
