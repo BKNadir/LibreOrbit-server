@@ -1182,10 +1182,7 @@ impl MapState {
                 data: json!({"collectorId": c.owner.0}),
             });
         }
-        packets.push(crate::msg::OutPacket {
-            class: "AssetRemoveCommand",
-            data: json!({"assetType": {"_": "AssetTypeModule", "typeValue": 45}, "uid": aid}),
-        });
+        packets.push(crate::state::Capsule::remove_packet(aid));
         self.broadcast_packets(packets);
         self.log(format!("   capsule {why}: {}", c.kind));
     }

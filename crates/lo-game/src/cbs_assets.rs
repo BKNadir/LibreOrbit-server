@@ -30,6 +30,15 @@ impl CbsAssets {
         })
     }
 
+    /// An asteroid's name and map.
+    pub fn asteroid(&self, id: i64) -> Option<(&str, i64)> {
+        let a = self
+            .asteroids
+            .iter()
+            .find(|a| a["uid"].as_i64() == Some(id))?;
+        Some((a["name"].as_str()?, a["map"].as_i64()?))
+    }
+
     /// Whether the map has any asteroid (`BY_MAP`).
     pub fn on_map(&self, map_id: i64) -> bool {
         self.asteroids

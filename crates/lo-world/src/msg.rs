@@ -82,6 +82,7 @@ pub enum SessionMsg {
         victim_name: String,
         victim_loot: String,
         victim_faction: i64,
+        victim_clan: i64,
     },
     /// The P.E.T. took damage (HP Link): the session writes its HP/shield to the profile.
     PetDamaged {
@@ -137,6 +138,29 @@ pub struct PeaceZone {
 impl PeaceZone {
     pub fn holds(&self, x: f64, y: f64, margin: f64) -> bool {
         (x - self.x).hypot(y - self.y) <= self.r + margin
+    }
+}
+
+/// A pilot's clan and what it has with others: 1 alliance, 2 non-aggression, 3 war.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ties {
+    pub clan: i64,
+    pub relations: Vec<(i64, i64)>,
+}
+
+impl Ties {
+    pub fn with(&self, other: &Ties) -> i64 {
+        let found = self.relations.iter().find(|(c, _)| *c == other.clan);
+        found.map_or(0, |(_, t)| *t)
+    }
+
+    /// The relation drawn on the other's ship: a member of the own clan shows as an ally (`shown_relation`).
+    pub fn shown(&self, other: &Ties) -> i64 {
+        if self.clan != 0 && self.clan == other.clan {
+            1
+        } else {
+            self.with(other)
+        }
     }
 }
 
@@ -256,8 +280,10 @@ pub enum MapCmd {
         ship: ShipSnapshot,
         out: tokio::sync::mpsc::UnboundedSender<SessionMsg>,
     },
+    /// The player leaves the map; `left` gets what their client has to remove when it stays connected.
     Leave {
         player: PlayerId,
+        left: Option<tokio::sync::oneshot::Sender<Vec<OutPacket>>>,
     },
     Move {
         player: PlayerId,
@@ -303,6 +329,7 @@ pub enum MapCmd {
         player: PlayerId,
         look: Vec<OutPacket>,
         hidden: bool,
+        ties: Ties,
     },
     /// Messages the player's client got from its session: what everyone sees also goes to the others near.
     Mirror {

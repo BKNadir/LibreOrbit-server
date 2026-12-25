@@ -548,24 +548,33 @@ fn stack(shop: &crate::shop::Shop, key: &str) -> Value {
     shop.stack_msg(key)
 }
 
-/// `Mail.send`: a message to oneself in single player (other players need the friend server).
+/// The names as Python's log writes a list.
+fn quoted(names: &[impl AsRef<str>]) -> String {
+    let names: Vec<String> = names.iter().map(|n| format!("'{}'", n.as_ref())).collect();
+    format!("[{}]", names.join(", "))
+}
+
+/// `Mail.send` -> the answer, and the letter for the other pilots. `others`: the recipients on the server apart from the sender.
 pub fn send(
     p: &mut Profile,
     shop: &crate::shop::Shop,
     f: &Value,
     now: f64,
+    others: &[Addressee],
     log: &dyn Fn(&str),
-) -> Vec<crate::bundles::Msg> {
+) -> (Vec<crate::bundles::Msg>, Option<Letter>) {
     let reply = |_p: &Profile, ok: bool, key: &str, info: Option<Value>| {
-        vec![(
+        let msgs = vec![(
             "UserMessageSendCommand".to_string(),
             json!({
                 "textCommand": stack(shop, &format!("{key}_text")), "success": ok,
                 "messageInfoCommand": info, "titleCommand": stack(shop, &format!("{key}_title")),
                 "captchaStatus": 0,
             }),
-        )]
+        )];
+        (msgs, None)
     };
+    let own = p.d["pilot"]["userName"].as_str().unwrap_or("").to_string();
     let clan = f.get("recipientType").and_then(Value::as_str) == Some("clan");
     let mut names: Vec<String> = f
         .get("recipients")
@@ -577,8 +586,15 @@ pub fn send(
         .filter(|s| !s.is_empty())
         .collect();
     if clan {
-        // the clan's members: no clan in single player
-        names = Vec::new();
+        // the clan's members on the server
+        let mine = p.d.get("clan").and_then(|k| k["members"].as_object());
+        let me = own.trim().to_lowercase();
+        names = mine
+            .into_iter()
+            .flat_map(Map::keys)
+            .filter(|a| **a == me || others.iter().any(|o| o.is(a)))
+            .cloned()
+            .collect();
     }
     if names.is_empty() {
         return reply(p, false, "messaging_errorLayer_noRecipient", None);
@@ -609,15 +625,32 @@ pub fn send(
     if body.chars().count() > 5000 {
         return reply(p, false, "messaging_errorLayer_bodyTooLong", None);
     }
-    let own = p.d["pilot"]["userName"].as_str().unwrap_or("").to_string();
-    if names.iter().any(|n| !n.eq_ignore_ascii_case(&own)) {
-        log(&format!("   mail: no recipient: {names:?}"));
-        return reply(p, false, "messaging_errorLayer_noRecipient", None);
+    let me = own.to_lowercase();
+    // `None`: the sender
+    let mut to: Vec<Option<&Addressee>> = Vec::new();
+    for n in &names {
+        let other = others.iter().find(|o| o.is(n));
+        if n.to_lowercase() != me && other.is_none() {
+            log(&format!("   mail: no recipient: {}", quoted(&names)));
+            return reply(p, false, "messaging_errorLayer_noRecipient", None);
+        }
+        to.push(other);
     }
-    let uid = p.d["pilot"]["userId"].as_i64().unwrap_or(0);
+    for o in to.iter().flatten() {
+        if o.blacklisted {
+            return reply(p, false, "messaging_errorLayer_blacklisted", None);
+        }
+        if o.blocked {
+            return reply(p, false, "messaging_errorLayer_blocked", None);
+        }
+    }
+    let uid = p.user_id().unwrap_or(0);
     let mut extra = Map::new();
-    extra.insert("recipients".into(), json!([own]));
-    extra.insert("recipient_ids".into(), json!([uid]));
+    let shown: Vec<&str> = to.iter().map(|o| o.map_or(&*own, |o| &o.name)).collect();
+    let ids: Vec<i64> = to.iter().map(|o| o.map_or(uid, |o| o.uid)).collect();
+    log(&format!("   mail sent: {subject} -> {}", quoted(&shown)));
+    extra.insert("recipients".into(), json!(shown));
+    extra.insert("recipient_ids".into(), json!(ids));
     if clan {
         extra.insert(
             "clanTag".into(),
@@ -628,19 +661,100 @@ pub fn send(
     let body = body.chars().take(5000).collect::<String>();
     let kind = if clan { CLAN } else { USER };
     let sent = add_record(p, now, kind, &subject, &body, &own, uid, &extra, false);
-    let mut out = reply(
+    let (mut out, _) = reply(
         p,
         true,
         "messaging_successLayer_messageSent",
         Some(info(p, &sent, false)),
     );
-    let got = add_record(p, now, kind, &subject, &body, &own, uid, &extra, true);
-    out.push((
-        "UserMessageNewCommand".to_string(),
-        json!({"userMessageInfoCommand": info(p, &got, true), "unreadCount": unread(p)}),
-    ));
-    log(&format!("   mail sent: {subject} -> ['{own}']"));
-    out
+    let mut letter = Letter {
+        kind,
+        subject,
+        body,
+        sender: own,
+        sender_id: uid,
+        extra,
+        to: to.iter().flatten().map(|o| o.name.clone()).collect(),
+    };
+    letter.to.sort();
+    letter.to.dedup();
+    if to.contains(&None) {
+        out.push(letter.put(p, now));
+    }
+    (out, Some(letter))
+}
+
+/// Another pilot on the server, as a mail's recipient.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Addressee {
+    pub name: String,
+    pub uid: i64,
+    /// The sender is on their mail blacklist, or blocked in their contacts.
+    pub blacklisted: bool,
+    pub blocked: bool,
+}
+
+impl Addressee {
+    /// `sender` by id or name: a guest gets a new id on every join.
+    pub fn new(p: &Profile, sender: &str, sender_id: i64) -> Addressee {
+        let sender = sender.to_lowercase();
+        let rows = |a: &str, b: &str| {
+            let v = p.d.get(a).and_then(|m| m.get(b));
+            v.and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        let id = |x: &Value| x.get("id").and_then(lo_save::hangar::num).unwrap_or(0.0) as i64;
+        let named = |x: &Value| {
+            let n = x.get("name").unwrap_or(x).as_str().unwrap_or("");
+            !n.is_empty() && n.to_lowercase() == sender
+        };
+        Addressee {
+            name: p.d["pilot"]["userName"].as_str().unwrap_or("").to_string(),
+            uid: p.user_id().unwrap_or(0),
+            blacklisted: rows("mailer", "blacklist")
+                .iter()
+                .any(|x| id(x) == sender_id || named(x)),
+            blocked: rows("contacts", "blocked").iter().any(named),
+        }
+    }
+
+    fn is(&self, name: &str) -> bool {
+        self.name.trim().to_lowercase() == name.trim().to_lowercase()
+    }
+}
+
+/// A mail on its way to other pilots.
+#[derive(Clone, Debug)]
+pub struct Letter {
+    pub kind: i64,
+    pub subject: String,
+    pub body: String,
+    pub sender: String,
+    pub sender_id: i64,
+    pub extra: Map<String, Value>,
+    /// The names of the pilots that get it.
+    pub to: Vec<String>,
+}
+
+impl Letter {
+    /// Into a mailbox -> the mail icon's message.
+    pub fn put(&self, p: &mut Profile, now: f64) -> crate::bundles::Msg {
+        open(p, now);
+        let got = add_record(
+            p,
+            now,
+            self.kind,
+            &self.subject,
+            &self.body,
+            &self.sender,
+            self.sender_id,
+            &self.extra,
+            true,
+        );
+        (
+            "UserMessageNewCommand".to_string(),
+            json!({"userMessageInfoCommand": info(p, &got, true), "unreadCount": unread(p)}),
+        )
+    }
 }
 
 /// `Mail.loot`: the attachments of the messages, claimed through the shop's reward path.

@@ -154,6 +154,8 @@ pub struct Hub {
     pub friends: Option<Friends>,
     /// Session key -> guest or extra save.
     others: Mutex<HashMap<String, Arc<Player>>>,
+    /// The saves nobody plays, as last read for the Hall of Fame, with their file's time.
+    offline: Mutex<HashMap<std::path::PathBuf, (std::time::SystemTime, Profile)>>,
     /// Address -> (wrong passwords, end of the lock).
     failed: Mutex<HashMap<String, (u32, f64)>>,
 }
@@ -164,8 +166,49 @@ impl Hub {
             main,
             friends,
             others: Mutex::default(),
+            offline: Mutex::default(),
             failed: Mutex::default(),
         }
+    }
+
+    /// The saves nobody plays (`ranks.offline_saves`), read again only when their file changes.
+    pub(crate) fn offline_saves(
+        &self,
+    ) -> MutexGuard<'_, HashMap<std::path::PathBuf, (std::time::SystemTime, Profile)>> {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let mut played: Vec<_> = self
+            .players()
+            .iter()
+            .map(|x| real(&x.lock().path))
+            .collect();
+        played.push(real(&self.main.lock().path));
+        let mut old = self.offline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut found = HashMap::new();
+        for slot in std::fs::read_dir(self.main.save_dir.join("slots"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let file = slot.path().join("profile.json");
+            let Ok(time) = file.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            if played.contains(&real(&file)) {
+                continue;
+            }
+            let kept = old.remove(&file).filter(|k| k.0 == time);
+            let read = || {
+                let d: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+                d["pilot"]
+                    .is_object()
+                    .then(|| (time, Profile::from_value(&file, d)))
+            };
+            if let Some(k) = kept.or_else(read) {
+                found.insert(file, k);
+            }
+        }
+        *old = found;
+        old
     }
 
     fn others(&self) -> MutexGuard<'_, HashMap<String, Arc<Player>>> {

@@ -670,6 +670,25 @@ impl Shop {
         })
     }
 
+    /// A text whose key may not be one of the client's `BaseKey`s: raw text, translated by the client (`clan.text`).
+    pub fn stack_res(&self, key: &str, args: &[(&str, &str)]) -> Value {
+        let mut out = self.stack_msg_args(key, args);
+        if !self.basekeys.contains_key(key) {
+            out["type"] = json!(1);
+            out["stringBasekey"] = json!("XXX");
+            if let Some(list) = out["argsList"].as_array_mut() {
+                list.push(json!({"_": "ArgStackCommand", "type": 0, "value2": null, "key": 12, "value": format!(":res:{key}")}));
+            }
+        }
+        out
+    }
+
+    /// The client's text followed by numbers in every language (`stack_extra`).
+    pub fn stack_extra(&self, key: &str, extra: &str) -> Value {
+        json!({"_": "BaseStackCommand", "type": 1, "enumBaseKey": 0, "stringBasekey": format!("XXX{extra}"),
+               "argsList": [{"_": "ArgStackCommand", "type": 0, "value2": null, "key": 12, "value": format!(":res:{key}")}]})
+    }
+
     /// `change_formation`: a formation from the shortcut bar (`MenuActionRequest drone_formation_*`). The wait between
     /// two changes reads the profile's cooldown group; starting it needs the world's item timers, which are not ported,
     /// so a change does not start a timer yet.

@@ -203,7 +203,7 @@ impl Session {
             let (x, y) = game.links.arrival(map_id, dest, fac);
             (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0))
         });
-        self.change_map(dest, x, y, at_portal, now);
+        self.change_map(dest, x, y, at_portal, now).await;
         self.reply(vec![self.stm("msg_cpu_jump_sequence_complete")]);
     }
 

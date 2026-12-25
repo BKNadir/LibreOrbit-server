@@ -778,6 +778,34 @@ impl Chat {
         }
     }
 
+    /// `update_rooms`: a player joined a clan or group: its rooms to their connections.
+    pub async fn update_rooms(&self, rooms: &[(String, String, String)], who: &str) {
+        let of = |c: &Conn| c.user.as_ref().is_some_and(|u| u["id"] == *who);
+        let conns = self.conns.lock().await;
+        let eps: Vec<String> = conns
+            .iter()
+            .filter(|(_, c)| of(c))
+            .map(|(ep, _)| ep.clone())
+            .collect();
+        drop(conns);
+        for ep in eps {
+            for (rt, rc, name) in rooms {
+                self.join(&ep, rt, rc, name).await;
+            }
+        }
+    }
+
+    /// `room_drop`: a player left a clan or group: no message of its room any more.
+    pub async fn room_drop(&self, who: &str, room_class: &str, name: &str) {
+        let prefix = format!("/room/{room_class}/{name}/");
+        for c in self.conns.lock().await.values_mut() {
+            if c.user.as_ref().is_some_and(|u| u["id"] == *who) {
+                c.handlers.retain(|p| !p.starts_with(&prefix));
+                c.joined.remove(&prefix);
+            }
+        }
+    }
+
     /// `update_user`: the fields of a logged-in connection (`Chat.update_user`).
     pub async fn update_user(
         &self,

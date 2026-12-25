@@ -58,6 +58,8 @@ pub struct Totals {
 pub struct Rules {
     levels: Vec<(i64, i64)>,
     x1_reward: Vec<(i64, f64)>,
+    /// The clans, which tax what their members earn.
+    pub clans: std::sync::Mutex<crate::clan::Book>,
 }
 
 fn pilot(p: &Profile, k: &str) -> i64 {
@@ -82,6 +84,7 @@ impl Rules {
                 .map(|(l, n)| (l, n as i64))
                 .collect(),
             x1_reward: rows(&npc["combat"]["x1_reward"]),
+            clans: Default::default(),
         })
     }
 
@@ -114,6 +117,11 @@ impl Rules {
         reason: Option<&str>,
         detail: &str,
     ) -> Totals {
+        let mut g = g;
+        if let Some(r) = reason {
+            let mut clans = self.clans.lock().unwrap_or_else(|e| e.into_inner());
+            g.credits -= clans.tax(p, g.credits, r);
+        }
         for (field, n) in [
             ("ep", g.ep),
             ("honourPoints", g.honor),

@@ -436,6 +436,15 @@ pub fn user_score(p: &Profile) -> i64 {
     (ep / 1000.0 + honor / 100.0) as i64
 }
 
+/// `user_score_since`: the user points gained over the last `days` days.
+pub fn user_score_since(r: &Ranks, p: &mut Profile, days: i64, now: f64) -> i64 {
+    let (ep, honor) = (
+        since(r, p, "ep", days, now),
+        since(r, p, "honor", days, now),
+    );
+    (ep as f64 / 1000.0 + honor as f64 / 100.0) as i64
+}
+
 /// `_since`: the gain of the last `days` days from the daily records (or from the oldest one).
 pub fn since(r: &Ranks, p: &mut Profile, field: &str, days: i64, now: f64) -> i64 {
     let hist = p.d["rank"]["history"]
@@ -470,7 +479,7 @@ pub fn since(r: &Ranks, p: &mut Profile, field: &str, days: i64, now: f64) -> i6
     }
 }
 
-fn zero_points() -> Value {
+pub fn zero_points() -> Value {
     let mut m = Map::new();
     m.insert("_".into(), json!("HallOfFameRankingPoints"));
     for k in [
@@ -577,8 +586,7 @@ fn ranking_points(r: &Ranks, p: &mut Profile, now: f64) -> Value {
 pub fn hof_top(r: &Ranks, p: &mut Profile, f: &Value, now: f64) -> Option<Msg> {
     let t = f.get("type").and_then(num).unwrap_or(0.0) as i64;
     if matches!(t, 12..=15 | 19) {
-        // the clans need clan.py
-        return None;
+        return None; // the clans: `Session::hall_of_clans`
     }
     if t == 17 {
         // the NPC/monster pages: counters from the profile, points from ranks.json
@@ -637,11 +645,7 @@ pub fn hof_top(r: &Ranks, p: &mut Profile, f: &Value, now: f64) -> Option<Msg> {
         };
         let value = if field == "points" {
             match days {
-                Some(d) => {
-                    let ep = since(r, p, "ep", d, now);
-                    let honor = since(r, p, "honor", d, now);
-                    ep / 1000 + honor / 100
-                }
+                Some(d) => user_score_since(r, p, d, now),
                 None => user_score(p),
             }
         } else {
@@ -733,6 +737,42 @@ pub fn hof_events(p: &mut Profile, f: &Value) -> Msg {
         "HallOfFameDataListCommand".to_string(),
         json!({"dataList": rows, "type": t, "pages": [], "myList": mine}),
     )
+}
+
+/// One list from the same page of every player (`_ranked`): largest value first, then by name. `all[mine]` is the asking player's.
+pub fn hof_shared(mut all: Vec<Msg>, mine: usize, page: i64) -> Option<Msg> {
+    let mut out = (mine < all.len()).then(|| all[mine].clone())?;
+    let list = if out.0 == "HallOfFameTopDataListCommand" {
+        ["allRankList", "myRankList"]
+    } else {
+        ["dataList", "myList"]
+    };
+    if out.1["type"] == 17 && out.0 == "HallOfFameTopDataListCommand" {
+        return Some(out);
+    }
+    let mut rows: Vec<(bool, Value)> = Vec::new();
+    for (i, (_, f)) in all.iter_mut().enumerate() {
+        let own = f[list[0]].as_array_mut().map(std::mem::take);
+        rows.extend(own.into_iter().flatten().map(|r| (i == mine, r)));
+    }
+    rows.sort_by_cached_key(|(_, r)| {
+        let name = r["userName"].as_str().unwrap_or("").to_lowercase();
+        (std::cmp::Reverse(r["points"].as_i64().unwrap_or(0)), name)
+    });
+    for (i, (_, r)) in rows.iter_mut().enumerate() {
+        r["rank"] = json!(i + 1);
+    }
+    let own: Vec<Value> = rows.iter().filter(|r| r.0).map(|r| r.1.clone()).collect();
+    let total = rows.len().div_ceil(50).max(1);
+    let page = page.clamp(1, total as i64);
+    let shown = rows.into_iter().skip((page as usize - 1) * 50).take(50);
+    out.1[list[0]] = shown.map(|r| r.1).collect();
+    out.1[list[1]] = json!(own);
+    if out.0 == "HallOfFamePages" {
+        out.1["currentPage"] = json!(page);
+        out.1["totalPage"] = json!(total);
+    }
+    Some(out)
 }
 
 /// `stamp(t)`: Python's `%Y-%m-%d %H:%M:%S` in local time, with the trailing `.0`.

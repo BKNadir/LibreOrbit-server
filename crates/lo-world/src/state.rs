@@ -111,6 +111,13 @@ pub(crate) struct Capsule {
 }
 
 impl Capsule {
+    pub(crate) fn remove_packet(id: u64) -> OutPacket {
+        OutPacket {
+            class: "AssetRemoveCommand",
+            data: json!({"assetType": {"_": "AssetTypeModule", "typeValue": 45}, "uid": id}),
+        }
+    }
+
     /// The client's `AssetCreateCommand` (the capsule is a `BUFF_CAPSULE`, design 33/34/35 by colour).
     pub(crate) fn create_packet(&self) -> OutPacket {
         let name = match self.kind.as_str() {
@@ -188,6 +195,9 @@ pub struct MapState {
     pub(crate) visible: HashSet<(EntityId, EntityId)>,
     /// How each player's ship looks to the others, and whether it is cloaked.
     pub(crate) looks: HashMap<PlayerId, (Vec<OutPacket>, bool)>,
+    /// The players' clans, and the relation each client shows on a ship it sees (when there is one).
+    pub(crate) ties: HashMap<PlayerId, crate::msg::Ties>,
+    pub(crate) shown_ties: HashMap<(EntityId, EntityId), i64>,
     /// When the last player left (`WORLD_CACHE`).
     pub(crate) left_at: Option<f64>,
     /// `(player, alien)` pairs whose client already has the alien.
@@ -254,6 +264,8 @@ impl MapState {
             map_size: (0.0, 0.0),
             visible: HashSet::new(),
             looks: HashMap::new(),
+            ties: HashMap::new(),
+            shown_ties: HashMap::new(),
             left_at: None,
             alien_visible: HashSet::new(),
             box_visible: HashSet::new(),
@@ -501,6 +513,33 @@ impl MapState {
     }
 
     /// A player leaves the map; the others stop seeing it.
+    /// What the client of a player who changes map still shows of this one (`cleanup_msgs`).
+    pub(crate) fn left_behind(&self, player: PlayerId) -> Vec<OutPacket> {
+        let Some(me) = self.by_player.get(&player) else {
+            return Vec::new();
+        };
+        let ships = self.visible.iter().filter(|(a, b)| a == me && b != me);
+        let aliens = self.alien_visible.iter().filter(|(p, _)| *p == player);
+        let ids = ships.map(|x| x.1).chain(aliens.map(|x| x.1));
+        let mut out: Vec<OutPacket> = ids
+            .map(|id| OutPacket {
+                class: "ShipRemoveCommand",
+                data: json!({"userId": id.0}),
+            })
+            .collect();
+        let items = self.box_visible.iter().chain(&self.ore_visible);
+        out.extend(
+            items
+                .filter(|(p, _)| *p == player)
+                .map(|(_, hash)| OutPacket {
+                    class: "RemoveCollectableCommand",
+                    data: json!({"collected": false, "hash": hash}),
+                }),
+        );
+        out.extend(self.capsules.values().map(|c| Capsule::remove_packet(c.id)));
+        out
+    }
+
     pub fn leave(&mut self, player: PlayerId) {
         let Some(id) = self.by_player.remove(&player) else {
             return;
@@ -1811,6 +1850,7 @@ impl MapState {
                 victim_name: ship.name.clone(),
                 victim_loot: ship.loot.clone(),
                 victim_faction: ship.faction as i64,
+                victim_clan: self.ties.get(&ship.player).map_or(0, |t| t.clan),
             };
             self.send_msg(by, msg);
         }
@@ -1822,13 +1862,14 @@ impl MapState {
         let mut changed = Vec::new();
         for s in self.ships.values().filter(|s| now >= s.threat.1) {
             let near = |o: &&ShipEntity| {
-                let friend = s.stance.clan != 0 && s.stance.clan == o.stance.clan;
+                // clan members, allies and non-aggression partners are no threat, a clan at war always is
+                let tie = self.tie(s, o);
                 o.id != s.id
                     && o.alive
                     && !o.stance.gone
                     && !o.stance.cloaked
-                    && !friend
-                    && o.faction != s.faction
+                    && !matches!(tie, 1 | 2)
+                    && (o.faction != s.faction || tie == 3)
                     && o.pos(now).distance(s.pos(now)) <= RADIUS
             };
             let n = self.ships.values().filter(near).take(5).count();
@@ -3591,6 +3632,34 @@ impl MapState {
 
     /// Sends only the visibility changes since the last call.
     pub fn refresh_visibility(&mut self, now: f64) {
+        // the clans' diplomacy changed: the ship is built again for those who see it otherwise
+        if !(self.ties.is_empty() && self.shown_ties.is_empty()) {
+            let tie = |pair: &(EntityId, EntityId)| {
+                let ships = self.ships.get(&pair.0).zip(self.ships.get(&pair.1));
+                ships.map_or(0, |(a, b)| self.tie(a, b))
+            };
+            let shown = |pair| self.shown_ties.get(pair).copied().unwrap_or(0);
+            let old: Vec<_> = self
+                .visible
+                .iter()
+                .filter(|p| tie(p) != shown(p))
+                .copied()
+                .collect();
+            for pair in old {
+                self.visible.remove(&pair);
+                self.shown_ties.remove(&pair);
+                if let Some(a) = self.ships.get(&pair.0) {
+                    let gone = json!({"userId": pair.1.0});
+                    self.send_only(
+                        a.player,
+                        vec![OutPacket {
+                            class: "ShipRemoveCommand",
+                            data: gone,
+                        }],
+                    );
+                }
+            }
+        }
         // a dead or cloaked ship is not shown to the others
         let hidden = |s: &ShipEntity| !s.alive || self.looks.get(&s.player).is_some_and(|l| l.1);
         let ships: Vec<(EntityId, Pos, bool, f64)> = self
@@ -3609,9 +3678,13 @@ impl MapState {
         for pair in current.difference(&self.visible) {
             let (a, b) = *pair;
             if let (Some(observer), Some(seen)) = (self.ships.get(&a), self.ships.get(&b)) {
-                let _ = observer.out.send(SessionMsg::Packets(
-                    seen.appear(self.looks.get(&seen.player), now),
-                ));
+                let mut msgs = seen.appear(self.looks.get(&seen.player), now);
+                let tie = self.tie(observer, seen);
+                if tie != 0 {
+                    msgs[0].data["clanDiplomacy"] = json!({"_": "ClanRelationModule", "type": tie});
+                    self.shown_ties.insert(*pair, tie);
+                }
+                let _ = observer.out.send(SessionMsg::Packets(msgs));
             }
         }
         for pair in self.visible.difference(&current) {
@@ -3624,7 +3697,14 @@ impl MapState {
                 let _ = observer.out.send(SessionMsg::Packets(vec![packet]));
             }
         }
+        self.shown_ties.retain(|pair, _| current.contains(pair));
         self.visible = current;
+    }
+
+    /// The clan relation shown on `b`'s ship in `a`'s client.
+    fn tie(&self, a: &ShipEntity, b: &ShipEntity) -> i64 {
+        let ties = self.ties.get(&a.player).zip(self.ties.get(&b.player));
+        ties.map_or(0, |(a, b)| a.shown(b))
     }
 }
 

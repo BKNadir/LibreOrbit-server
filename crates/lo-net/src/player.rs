@@ -60,6 +60,8 @@ pub struct Player {
     pub(crate) hangar_closed: AtomicBool,
     /// The map the player flies on, for what the others there see.
     pub(crate) map: Mutex<Option<crate::MapLink>>,
+    /// The way to the session that plays, for what other players do to this one.
+    pub(crate) inbox: Mutex<Option<tokio::sync::mpsc::UnboundedSender<crate::FromMap>>>,
     /// Event points and their end-of-event rewards (`event_points.py`), with this player's clock.
     pub(crate) event_points: Mutex<lo_game::event_points::EventPoints>,
     /// The monthly rankings' payout (`monthly_rankings.py`).
@@ -99,6 +101,7 @@ impl Player {
             hidden_buttons: Mutex::default(),
             hangar_closed: AtomicBool::new(false),
             map: Mutex::default(),
+            inbox: Mutex::default(),
             event_points,
             monthly: Mutex::default(),
         }
@@ -143,6 +146,15 @@ impl Player {
             .as_str()
             .unwrap_or("")
             .to_string()
+    }
+
+    /// Hands something to the session that plays; without one it comes back.
+    pub(crate) fn tell(&self, m: crate::FromMap) -> Result<(), Box<crate::FromMap>> {
+        let inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        match &*inbox {
+            Some(tx) => tx.send(m).map_err(|e| Box::new(e.0)),
+            None => Err(Box::new(m)),
+        }
     }
 
     /// Guest or the server's own player, for the GM console and admin mode.

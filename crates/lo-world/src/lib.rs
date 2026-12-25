@@ -20,7 +20,7 @@ pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
     Defense, MapCmd, NpcSnapshot, OutPacket, PeaceZone, RewardDelta, SessionMsg, ShipSnapshot,
-    Stance,
+    Stance, Ties,
 };
 pub use state::{MapState, Portal, ShipEntity};
 
@@ -125,6 +125,7 @@ impl MapRegistry {
             let _ = old
                 .send(MapCmd::Leave {
                     player: ship.player,
+                    left: None,
                 })
                 .await;
         }
@@ -273,9 +274,13 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Join { ship, out }) => {
                     state.join(ship, out);
                 }
-                Some(MapCmd::Leave { player }) => {
+                Some(MapCmd::Leave { player, left }) => {
+                    if let Some(left) = left {
+                        let _ = left.send(state.left_behind(player));
+                    }
                     state.leave(player);
                     state.looks.remove(&player);
+                    state.ties.remove(&player);
                     if state.is_empty() {
                         state.left_at = Some(clock.now());
                     }
@@ -285,7 +290,11 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     player,
                     look,
                     hidden,
-                }) => state.set_look(player, look, hidden, clock.now()),
+                    ties,
+                }) => {
+                    state.ties.insert(player, ties);
+                    state.set_look(player, look, hidden, clock.now());
+                }
                 Some(MapCmd::Mirror { player, packets }) => state.mirror(&[player], &packets),
                 Some(MapCmd::Move { player, to, from }) => {
                     let now = clock.now();

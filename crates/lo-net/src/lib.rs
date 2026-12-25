@@ -4,6 +4,7 @@
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
 mod abilities;
+mod clans;
 mod fire;
 mod gear;
 mod hits;
@@ -187,8 +188,6 @@ pub struct Game {
     pub cbs: cbs::Cbs,
     /// The Fiesta Gate (Birthday) outside its event.
     pub fiesta: fiesta::Fiesta,
-    /// Clans (`clan.py`), clanless answers.
-    pub clan: clan::Clan,
     /// Groups (`group.py`), single-player answers.
     pub group: group::Group,
     /// The GM console (disabled unless the panel enables it).
@@ -281,7 +280,11 @@ impl Game {
         let resonator = resonator::Resonator::load(&data)?;
         let synthesis = synthesis::Synthesis::load(&data)?;
         let battle_pass = battle_pass::BattlePass::load(&data)?;
-        let kills = kill::Rules::load(&data, &world_data.cfg)?;
+        let mut kills = kill::Rules::load(&data, &world_data.cfg)?;
+        // shared clans: what happened to an offline member applies at the next login
+        if cfg.multiplayer {
+            kills.clans = Mutex::new(clan::Book::open(layout.save.join("clans.json")));
+        }
         let achievement = achievement::Achievement::load(&data)?;
         let event_systems = event_systems::EventSystems::load(&data)?;
         let infiltration = data
@@ -294,7 +297,6 @@ impl Game {
         let gm_console = gm_console::GmConsole::new();
         let event_requests = event_requests::EventRequests::load(&data)?;
         let group = group::Group::new();
-        let clan = clan::Clan::new();
         let fiesta = fiesta::Fiesta::load(&data)?;
         let cbs = cbs::Cbs::new();
         let fever = fever::Fever::load(&data)?;
@@ -369,7 +371,6 @@ impl Game {
             gm_console,
             event_requests,
             group,
-            clan,
             fiesta,
             cbs,
             fever,
@@ -811,10 +812,16 @@ impl Player {
             .into_iter()
             .map(|(n, f)| lo_world::shared::packet(&n, f))
             .collect();
+        let clan = p.d["pilot"]
+            .get("clanId")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let relations = self.clans().relations(clan, now);
         lo_world::MapCmd::Look {
             player,
             look,
             hidden,
+            ties: lo_world::Ties { clan, relations },
         }
     }
 
@@ -1033,8 +1040,13 @@ async fn autosave(hub: Arc<Hub>) {
     };
     achievements();
     let mut last = std::time::Instant::now();
+    let mut clans = std::time::Instant::now();
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if clans.elapsed().as_secs_f64() >= 2.0 {
+            clans = std::time::Instant::now();
+            g.save_clans();
+        }
         if let Some(stop) = &g.cfg.stop_file
             && stop.exists()
         {
@@ -1042,6 +1054,7 @@ async fn autosave(hub: Arc<Hub>) {
                 g.log(&format!("panel: save error while stopping {e}"));
             }
             hub.shutdown().await;
+            g.save_clans();
             g.log("panel: stop request, profile saved, server shutting down");
             let _ = std::fs::remove_file(stop);
             std::process::exit(0);
@@ -1161,6 +1174,8 @@ struct Session {
     map_pending: bool,
     /// The chat's welcome announcement was sent (`chat_login`'s `welcomed`).
     welcomed: bool,
+    /// The clan room joined in the chat.
+    clan_rooms: Vec<(String, String, String)>,
     ready_n: u32,
     /// The last config switch (`shop.last_config`, 5 s apart).
     last_config: f64,
@@ -1307,6 +1322,9 @@ enum FromMap {
     /// Last Stand (or Volt Back-up) worked.
     Saved(bool),
     Killed(pvp::Victim),
+    /// Another pilot changed the clan, or sent a mail.
+    Clan(lo_game::clan::Notice),
+    Mail(lo_game::mail::Letter),
 }
 
 /// See `Session::ach_tick`.
@@ -1383,6 +1401,7 @@ impl Session {
             rng: Random::default(),
             map_pending: false,
             welcomed: false,
+            clan_rooms: Vec::new(),
             ready_n: 0,
             last_config: 0.0,
             map_size: (0, 0),
@@ -1450,6 +1469,22 @@ impl Session {
             combat_at: Arc::new(Mutex::new(0.0)),
             attack_until: 0.0,
         }
+    }
+
+    /// Where the station of a company's X-1 map is.
+    fn home_station(&self, home: i64) -> (f64, f64) {
+        let (fac, map_id) = {
+            let p = self.game.lock();
+            let fac = p.d["pilot"].get("factionId").and_then(Value::as_i64);
+            (fac, p.d["position"]["mapId"].as_i64().unwrap_or(5))
+        };
+        let links = &self.game.links;
+        let station = self.game.templates.station(links, home, fac);
+        let at = station.and_then(|s| Some((s.get("posX")?.as_f64()?, s.get("posY")?.as_f64()?)));
+        at.unwrap_or_else(|| {
+            let (x, y) = links.arrival(map_id, home, fac);
+            (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0))
+        })
     }
 
     /// `Auction.handle`: the ended periods' settlement (and the auto bids) before the reply.
@@ -1592,9 +1627,18 @@ impl Session {
                     )
                     .unwrap_or_default()
             };
-            let res = self
-                .quest
-                .event(&ctx, &mut p, kind, &kw, mult, &mut reward, &log);
+            let res = self.quest.event(
+                &ctx,
+                &mut p,
+                kind,
+                &kw,
+                mult,
+                &mut |p, loot, n| {
+                    game.quest_tax(p, loot, n);
+                    reward(p, loot, n)
+                },
+                &log,
+            );
             self.rng = rng;
             (res.msgs, res.completed)
         };
@@ -1783,9 +1827,18 @@ impl Session {
                     game.daily_rewards
                         .unity_event(kind, kw, &game.cal, &mut p, now, &log),
                 );
-                let q = self
-                    .quest
-                    .event(&ctx, &mut p, kind, kw, mult, &mut reward, &log);
+                let q = self.quest.event(
+                    &ctx,
+                    &mut p,
+                    kind,
+                    kw,
+                    mult,
+                    &mut |p, loot, n| {
+                        game.quest_tax(p, loot, n);
+                        reward(p, loot, n)
+                    },
+                    &log,
+                );
                 out.extend(q.msgs);
                 for quest in q.completed {
                     p.ach("quest", json!({"id": quest}));
@@ -2075,7 +2128,7 @@ impl Session {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    self.finish_jump();
+                    self.finish_jump().await;
                     continue;
                 }
                 // The same player connected again, or the server let go of them.
@@ -2132,6 +2185,8 @@ impl Session {
                         }
                         FromMap::Saved(last_stand) => self.saved(last_stand).await,
                         FromMap::Killed(v) => self.player_kill(v).await,
+                        FromMap::Clan(n) => self.clan_notice(n).await,
+                        FromMap::Mail(m) => self.mail_arrived(m).await,
                         FromMap::PetItem(hash) => {
                             self.pickup(&hash, true).await;
                         }
@@ -3277,12 +3332,13 @@ impl Session {
     }
 
     /// `world.jump_done`: the countdown is over, the session changes map.
-    fn finish_jump(&mut self) {
+    async fn finish_jump(&mut self) {
         let Some(j) = self.jump.take() else {
             return;
         };
         let now = lo_core::pytime::now();
-        self.change_map(j.dest, j.arrive.0, j.arrive.1, j.at_portal, now);
+        self.change_map(j.dest, j.arrive.0, j.arrive.1, j.at_portal, now)
+            .await;
     }
 
     /// The connection ended: the world loop stops, the profile is saved (`close_session`).
@@ -3301,6 +3357,15 @@ impl Session {
             p.mark_dirty();
         }
         if self.seat.is_some() {
+            *self.game.inbox.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            // what the others sent until now
+            while let Ok(m) = self.events_rx.try_recv() {
+                match m {
+                    FromMap::Clan(n) => self.clan_notice(n).await,
+                    FromMap::Mail(m) => self.mail_arrived(m).await,
+                    _ => {}
+                }
+            }
             self.game.touch();
             self.game.save_profile();
         }
@@ -3350,7 +3415,9 @@ impl Session {
                 player.uid()
             )),
         }
+        *player.inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.events_tx.clone());
         self.game = player;
+        self.clan_login();
         Ok(())
     }
 
@@ -3982,7 +4049,7 @@ impl Session {
                                 "factionId": fac.to_string(),
                                 "instanceId": "1",
                             }),
-                            vec![
+                            [
                                 (
                                     "global".to_string(),
                                     "global".to_string(),
@@ -3993,7 +4060,10 @@ impl Session {
                                     "faction".to_string(),
                                     fac.to_string(),
                                 ),
-                            ],
+                            ]
+                            .into_iter()
+                            .chain(Player::clan_rooms(&p))
+                            .collect::<Vec<_>>(),
                             uid.to_string(),
                             pl.get("userName")
                                 .and_then(Value::as_str)
@@ -4005,10 +4075,25 @@ impl Session {
                     if ok && !self.welcomed {
                         self.welcomed = true;
                         let tr = lang.as_deref() == Some("tr");
-                        let text = if tr {
-                            "%s, yerel sunucuya hoş geldin. Burada sohbet, posta, klan ve müzayede tek oyunculudur."
-                        } else {
-                            "%s, welcome to your local server. Chat, mail, clan and auction are single-player here."
+                        let text = match self.hub.friends.as_ref().map(|f| f.guests) {
+                            None if tr => {
+                                "%s, yerel sunucuya hoş geldin. Burada sohbet, posta, klan ve müzayede tek oyunculudur."
+                            }
+                            None => {
+                                "%s, welcome to your local server. Chat, mail, clan and auction are single-player here."
+                            }
+                            Some(true) if tr => {
+                                "%s, arkadaş sunucusuna hoş geldin. Sohbet, posta, grup, rehber, klanlar ve sıralamalar ortak; müzayede her oyuncunun kendisinin."
+                            }
+                            Some(true) => {
+                                "%s, welcome to your friend's server. Chat, mail, groups, contacts, clans and rankings are shared; auction is each player's own."
+                            }
+                            Some(false) if tr => {
+                                "%s, yerel sunucuya hoş geldin. Bu bilgisayardaki öteki kayıtlarınla aynı evrendesin: sohbet, posta, grup, rehber, klanlar ve sıralamalar ortak; müzayede her oyuncunun kendisinin."
+                            }
+                            Some(false) => {
+                                "%s, welcome to your local server. You share this universe with your other saves on this computer: chat, mail, groups, contacts, clans and rankings are shared; auction is each player's own."
+                            }
                         };
                         chat.announcement(&text.replace("%s", &name), "global", Some(&uid))
                             .await;
@@ -4908,35 +4993,9 @@ impl Session {
                     }
                 }
             }
-            _ if clan::Clan::is_handled(name) => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    let now = lo_core::pytime::now();
-                    let log = |s: &str| game.log(s);
-                    game.clan.handle(
-                        &kind,
-                        &f,
-                        &game.shop,
-                        &game.items,
-                        &game.settings,
-                        now,
-                        &mut p,
-                        &log,
-                    )
-                };
-                match msgs {
-                    Some(msgs) if !msgs.is_empty() => {
-                        self.send_bundle(msgs, &format!("sosyal: {name}")).await
-                    }
-                    Some(_) => Ok(()),
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
-                }
+            _ if clan::is_handled(name) => {
+                let f = d.msg.to_json(true);
+                self.clan_request(name, &f).await
             }
             "InvitationCreationRequest"
             | "GroupInvitationRequest"
@@ -6242,12 +6301,14 @@ impl Session {
                 self.send_bundle(msgs, "quest giver").await
             }
             "HallOfFameTopRequest" => {
-                // the ranking's main page (the NPC page and the clans are not ported)
+                // the ranking's main page
                 let f = d.msg.to_json(true);
-                let msg = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    ranks::hof_top(&game.ranks, &mut p, &f, lo_core::pytime::now())
+                let kind = f["type"].as_i64().unwrap_or(0);
+                let msg = if matches!(kind, 12..=15 | 19) {
+                    Some(self.hall_of_clans(kind))
+                } else {
+                    let now = lo_core::pytime::now();
+                    self.hall_of_fame(0, |r, p| ranks::hof_top(r, p, &f, now))
                 };
                 match msg {
                     Some(m) => {
@@ -6258,30 +6319,24 @@ impl Session {
                             .await
                     }
                     None => {
-                        self.game.log(
-                            "   LibreOrbit: Hall of Fame page not ported yet (NPC points, clans), no reply",
-                        );
+                        self.game
+                            .log("   LibreOrbit: Hall of Fame page not known, no reply");
                         Ok(())
                     }
                 }
             }
             "HallOfFamePagesRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    vec![ranks::hof_pages(&mut p, &f)]
-                };
-                self.send_bundle(msgs, "Hall of Fame page").await
+                let f = d.msg.to_json(true);
+                let page = f["page"].as_i64().unwrap_or(1);
+                let msg = self.hall_of_fame(page, |_, p| Some(ranks::hof_pages(p, &f)));
+                self.send_bundle(msg.into_iter().collect(), "Hall of Fame page")
+                    .await
             }
             "HallOfFameDataListRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    vec![ranks::hof_events(&mut p, &f)]
-                };
-                self.send_bundle(msgs, "Hall of Fame etkinlikleri").await
+                let f = d.msg.to_json(true);
+                let msg = self.hall_of_fame(0, |_, p| Some(ranks::hof_events(p, &f)));
+                self.send_bundle(msg.into_iter().collect(), "Hall of Fame etkinlikleri")
+                    .await
             }
             "GalaxyGateBuilderInfoRequest" => {
                 // the builder's window: the recorded template with the profile's values; identical again while a
@@ -6598,13 +6653,16 @@ impl Session {
                         )];
                         for (loot, n) in &contents {
                             match loot.as_str() {
-                                "credits" | "currency_credits" => lo_game::ranks::gain_currency(
-                                    &mut p,
-                                    "credits",
-                                    *n,
-                                    Some("collect_bonusbox"),
-                                    "",
-                                ),
+                                "credits" | "currency_credits" => {
+                                    self.game.tax(&mut p, *n, "collect_bonusbox");
+                                    lo_game::ranks::gain_currency(
+                                        &mut p,
+                                        "credits",
+                                        *n,
+                                        Some("collect_bonusbox"),
+                                        "",
+                                    );
+                                }
                                 "uridium" | "currency_uridium" => lo_game::ranks::gain_currency(
                                     &mut p,
                                     "uridium",
@@ -6761,13 +6819,16 @@ impl Session {
                         let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
                         for (loot, n) in &gained {
                             match loot.as_str() {
-                                "credits" | "currency_credits" => lo_game::ranks::gain_currency(
-                                    &mut p,
-                                    "credits",
-                                    *n,
-                                    Some("collect_bonusbox"),
-                                    "",
-                                ),
+                                "credits" | "currency_credits" => {
+                                    self.game.tax(&mut p, *n, "collect_bonusbox");
+                                    lo_game::ranks::gain_currency(
+                                        &mut p,
+                                        "credits",
+                                        *n,
+                                        Some("collect_bonusbox"),
+                                        "",
+                                    );
+                                }
                                 "uridium" | "currency_uridium" => lo_game::ranks::gain_currency(
                                     &mut p,
                                     "uridium",
@@ -6813,12 +6874,9 @@ impl Session {
             "ExpeditionBackRequest" => {
                 // pve_modes.py: back to the company's home map (X-1), at its station.
                 let now = lo_core::pytime::now();
-                let (fac, map_id) = {
-                    let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    (
-                        p.d["pilot"].get("factionId").and_then(Value::as_i64),
-                        p.d["position"]["mapId"].as_i64().unwrap_or(5),
-                    )
+                let fac = {
+                    let p = self.game.lock();
+                    p.d["pilot"].get("factionId").and_then(Value::as_i64)
                 };
                 let home = match fac.unwrap_or(1) {
                     1 => 1,
@@ -6826,21 +6884,8 @@ impl Session {
                     3 => 9,
                     _ => 5,
                 };
-                let pos = self
-                    .game
-                    .templates
-                    .station(&self.game.links, home, fac)
-                    .and_then(|s| {
-                        Some((
-                            s.get("posX").and_then(Value::as_f64)?,
-                            s.get("posY").and_then(Value::as_f64)?,
-                        ))
-                    })
-                    .unwrap_or_else(|| {
-                        let (x, y) = self.game.links.arrival(map_id, home, fac);
-                        (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0))
-                    });
-                self.change_map(home, pos.0, pos.1, false, now);
+                let pos = self.home_station(home);
+                self.change_map(home, pos.0, pos.1, false, now).await;
                 Ok(())
             }
             "KillScreenRepairRequest" => {
@@ -6953,7 +6998,8 @@ impl Session {
                             y.as_f64().unwrap_or(0.0),
                             false,
                             now,
-                        );
+                        )
+                        .await;
                     }
                     return Ok(());
                 }
@@ -7708,6 +7754,12 @@ impl Session {
             | "BlackListDeleteRequest"
             | "UserMessageSendRequest"
             | "UserMessageLootRequest" => {
+                let others = if name == "UserMessageSendRequest" {
+                    self.hub.addressees(&d.msg.to_json(true), &self.game)
+                } else {
+                    Vec::new()
+                };
+                let mut letter = None;
                 let msgs = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -7715,7 +7767,9 @@ impl Session {
                     let now = lo_core::pytime::now();
                     if name == "UserMessageSendRequest" {
                         let log = |s: &str| game.log(s);
-                        mail::send(&mut p, &game.shop, &f, now, &log)
+                        let (msgs, sent) = mail::send(&mut p, &game.shop, &f, now, &others, &log);
+                        letter = sent;
+                        msgs
                     } else if name == "UserMessageLootRequest" {
                         let log = |s: &str| game.log(s);
                         let menu = self.menu.status_cache.clone();
@@ -7784,6 +7838,9 @@ impl Session {
                         }
                     }
                 };
+                if let Some(m) = letter {
+                    self.hub.deliver(m);
+                }
                 self.send_bundle(msgs, &format!("sosyal: {name}")).await
             }
             "ContactListRequest" => {
@@ -7869,6 +7926,8 @@ impl Session {
             "InternalPilotBioRequest" => {
                 // the recorded card with the profile's saved fields and the rank; the time played is accounted here
                 let f = d.msg.to_json(true);
+                let clan = self.clan_card();
+                let ranking = self.hall_place();
                 let msgs = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -7892,10 +7951,10 @@ impl Session {
                             "{}.0",
                             p.d.get("created").and_then(Value::as_str).unwrap_or("")
                         ),
-                        "ranking": 1,
-                        "clanName": "",
-                        "clanRank": 0,
-                        "clanMemberCount": 0,
+                        "ranking": ranking,
+                        "clanName": clan.0,
+                        "clanRank": clan.1,
+                        "clanMemberCount": clan.2,
                     });
                     game.templates
                         .response("InternalPilotBioRequest", &f)
@@ -7927,6 +7986,9 @@ impl Session {
                 // the pilot's name (game.rename): 3-20 characters, printable, no banned names, 48 h apart with the setting on
                 let name = d.msg.str("userName").unwrap_or("").trim().to_string();
                 let now = lo_core::pytime::now();
+                let other = self.hub.find_name(&name);
+                let other = other.is_some_and(|x| !Arc::ptr_eq(&x, &self.game));
+                let old = self.game.name();
                 let (reply, changed) = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -7941,6 +8003,8 @@ impl Session {
                         Some("change_pilotname_error_signs_illegal")
                     } else if lo_game::name_banned(&name) {
                         Some("name_banned")
+                    } else if other || game.clans().is_member_name(&name, &old) {
+                        Some("change_pilotname_error_inUse")
                     } else if game.settings.switch("clan_cooldown") && now - last < 48.0 * 3600.0 {
                         Some("name_cooldown")
                     } else {
@@ -7993,6 +8057,7 @@ impl Session {
                     }
                 };
                 if changed {
+                    self.clan_renamed(&old, &name);
                     let chat = self
                         .game
                         .chat
@@ -8688,16 +8753,21 @@ impl Session {
     }
 
     /// Portal jump (`game.change_map`): leaves the old map, `JumpToServerCommand`, then the new map's entry.
-    fn change_map(&mut self, dest: i64, x: f64, y: f64, at_portal: bool, now: f64) {
+    async fn change_map(&mut self, dest: i64, x: f64, y: f64, at_portal: bool, now: f64) {
         let game = self.game.clone();
         self.map_ready
             .store(false, std::sync::atomic::Ordering::SeqCst);
         *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Some(link) = self.map.take() {
-            let _ = link.handle.try_send(lo_world::MapCmd::Leave {
-                player: link.player,
-            });
+        if let Some(player) = self.map.as_ref().map(|l| l.player) {
+            let leave = |left| lo_world::MapCmd::Leave {
+                player,
+                left: Some(left),
+            };
+            let left = self.map_ask(leave).await.unwrap_or_default();
+            let msgs = left.into_iter().map(|p| (p.class.to_string(), p.data));
+            let _ = self.write(game.encode_msgs(msgs.collect()));
+            self.map = None;
         }
         let (old, fac) = {
             let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -9801,12 +9871,14 @@ impl Session {
                             victim_name,
                             victim_loot,
                             victim_faction,
+                            victim_clan,
                         } => {
                             let _ = events2.send(FromMap::Killed(pvp::Victim {
                                 uid: victim_uid,
                                 name: victim_name,
                                 loot: victim_loot,
                                 faction: victim_faction,
+                                clan: victim_clan,
                             }));
                         }
                         lo_world::SessionMsg::Reward(d) => {
@@ -10799,6 +10871,7 @@ impl Drop for Session {
             *self.game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {
                 player: link.player,
+                left: None,
             });
         }
     }

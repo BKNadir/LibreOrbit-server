@@ -10,6 +10,7 @@ pub(crate) struct Victim {
     pub name: String,
     pub loot: String,
     pub faction: i64,
+    pub clan: i64,
 }
 
 fn int(v: &Value) -> i64 {
@@ -46,7 +47,11 @@ impl Session {
         if clan != 0 && clan == s.clan {
             return denied(self, "friendlyfire_disabled");
         }
-        if faction != 0 && faction == aim.faction as i64 {
+        let ties = self.clan_ties(clan, s.clan);
+        if ties.iter().any(|t| matches!(t, 1 | 2)) {
+            return denied(self, "friendlyfire_disabled");
+        }
+        if faction != 0 && faction == aim.faction as i64 && !ties.contains(&3) {
             let links = &self.game.links;
             let name = links.name(map_id);
             let start = matches!(name.split('-').next_back(), Some("1" | "2"));
@@ -119,10 +124,14 @@ impl Session {
         let mut won = false;
         let msgs = {
             let mut p = game.lock();
+            // a clan at war: no penalty for the own company
+            let war = self
+                .clan_ties(int(&p.d["pilot"]["clanId"]), v.clan)
+                .contains(&3);
             let uid = p.user_id().unwrap_or(0);
             let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(1);
             let mut out = Vec::new();
-            if int(&p.d["pilot"]["factionId"]) == v.faction {
+            if int(&p.d["pilot"]["factionId"]) == v.faction && !war {
                 let n = p.d.get("friendly_kills").map_or(0, int) + 1;
                 p.d["friendly_kills"] = json!(n);
                 let c = ranks::counters(&mut p);

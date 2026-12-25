@@ -425,12 +425,18 @@ async fn leaving_tells_the_others() {
         Some("ShipCreateCommand")
     );
 
+    let (left, behind) = tokio::sync::oneshot::channel();
     registry
         .handle(1, Clock::fixed(0.0))
         .send(MapCmd::Leave {
             player: PlayerId(2),
+            left: Some(left),
         })
         .await;
+    // the one who stays connected clears its own screen too
+    let gone = behind.await.unwrap();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].class, "ShipRemoveCommand");
     assert_eq!(
         next_packet(&mut a).await.as_deref(),
         Some("ShipRemoveCommand")
