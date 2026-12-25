@@ -1424,6 +1424,11 @@ impl Quests {
             } else {
                 (n * mult) as i64
             };
+            let n = match loot {
+                "currency_experience" => (n as f64 * (1.0 + p.cbs_mod("ep"))) as i64,
+                "currency_honour" => (n as f64 * (1.0 + p.cbs_mod("honor"))) as i64,
+                _ => n,
+            };
             msgs.extend(grant(p, loot, n));
         }
         log(&format!(

@@ -1242,7 +1242,7 @@ impl MapState {
             return;
         }
         let pid = pet.id;
-        self.pet_damage_alien(player, target, damage, pid, now, true);
+        self.pet_damage_alien(player, target, damage, (pid, 1), now, true);
     }
 
     /// Heat Release's blast: every alien within `range` of the P.E.T. takes `damage` (`pet.release_step`).
@@ -1262,7 +1262,7 @@ impl MapState {
             .map(|a| a.id)
             .collect();
         for target in targets {
-            self.pet_damage_alien(player, target, damage, pid, now, false);
+            self.pet_damage_alien(player, target, damage, (pid, 1), now, false);
         }
     }
 
@@ -1415,7 +1415,7 @@ impl MapState {
             .map(|a| a.id)
             .collect();
         for target in targets {
-            self.pet_damage_alien(player, target, damage, pid, now, false);
+            self.pet_damage_alien(player, target, damage, (pid, 1), now, false);
         }
         self.pets.remove(&owner);
         if let Some(ship) = self.ships.get(&owner) {
@@ -1429,9 +1429,35 @@ impl MapState {
         player: PlayerId,
         target: EntityId,
         damage: i64,
-        pid: i64,
+        (pid, attack): (i64, i64),
         now: f64,
         run: bool,
+    ) {
+        self.helper_damage(player, target, damage, (pid, attack), now, run, true);
+    }
+
+    /// `hit_npc(engage=False)`: a Clan Battle Station's weapon hits an alien, which does not turn on the pilot.
+    pub fn station_hits_alien(
+        &mut self,
+        player: PlayerId,
+        target: EntityId,
+        damage: i64,
+        by: (i64, i64),
+        now: f64,
+    ) {
+        self.helper_damage(player, target, damage, by, now, false, false);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn helper_damage(
+        &mut self,
+        player: PlayerId,
+        target: EntityId,
+        damage: i64,
+        (pid, attack): (i64, i64),
+        now: f64,
+        run: bool,
+        engage: bool,
     ) {
         let Some(alien) = self.aliens.get(&target) else {
             return;
@@ -1449,10 +1475,10 @@ impl MapState {
         let hit = OutPacket {
             class: "AttackHitCommand",
             data: json!({
-                "attackType": {"_": "AttackTypeModule", "attackTypeValue": 1},
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": attack},
                 "attackerId": pid, "victimId": target.0,
                 "victimHitpoints": hp_left.max(0), "victimShield": shield_left, "victimNanoHull": 0,
-                "damage": damage, "skilled": false, "strike": false, "cannonType": 0,
+                "damage": damage, "skilled": !engage && attack == 1, "strike": false, "cannonType": 0,
             }),
         };
         if run {
@@ -1465,16 +1491,23 @@ impl MapState {
                 }],
             );
         }
-        self.mark_alien(target, player, damage, now);
+        if engage {
+            self.mark_alien(target, player, damage, now);
+        }
         if hp_left > 0 {
             if let Some(a) = self.aliens.get_mut(&target) {
                 a.hp = hp_left;
                 a.shield = shield_left;
                 a.last_hit = now;
-                a.engaged = Some(player);
+                if engage {
+                    a.engaged = Some(player);
+                }
             }
             self.send_packets(player, vec![hit]);
-            self.on_alien_hit(target, player, now);
+            self.announce_selection(target);
+            if engage {
+                self.on_alien_hit(target, player, now);
+            }
             return;
         }
         let Some(dead) = self.aliens.remove(&target) else {

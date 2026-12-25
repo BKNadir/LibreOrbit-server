@@ -99,7 +99,6 @@ d'OpenOrbit, qui sert de référence de comportement.
 
 ### Ce qui reste à porter
 
-* Stations de clan (CBS).
 * Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
   du client distant.
 * Bots et pilote (`lo-bots`), relais

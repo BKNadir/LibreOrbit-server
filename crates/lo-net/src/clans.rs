@@ -57,6 +57,7 @@ impl Player {
         f: impl FnOnce(&mut Book, &Cx, &mut Profile) -> R,
     ) -> R {
         let log = |s: &str| self.log(s);
+        let built = self.stations_by_clan();
         let mut p = self.lock();
         let settings = p.path.parent().map(|d| d.join("web_settings.json"));
         let lang = settings
@@ -72,6 +73,7 @@ impl Player {
             cbs: &self.cbs_assets,
             lang: &lang,
             multiplayer: self.cfg.multiplayer,
+            built,
             people,
             now: lo_core::pytime::now(),
             log: &log,
@@ -192,11 +194,38 @@ impl Session {
 
     /// `ChangeClanFirmaRequest` and the clan window's requests.
     pub(crate) async fn clan_request(&mut self, name: &str, f: &Value) -> std::io::Result<()> {
+        match name {
+            "ClanBattleStationInfoRequest" => {
+                let info = self.stations_and_clan(|c| vec![c.clan_info()]);
+                return self.send_bundle(info, &format!("sosyal: {name}")).await;
+            }
+            "BattleStationHistoryListRequest" => {
+                let start = f["startIndex"].as_i64().unwrap_or(0);
+                let page = self.stations_and_clan(|c| vec![c.history(start)]);
+                return self.send_bundle(page, &format!("sosyal: {name}")).await;
+            }
+            _ => {}
+        }
+        // the stations of a clan that ends go with it, a leaving member's modules go back to them
+        let who = self.leaving(name, f);
+        let mut more = Vec::new();
+        if let Some((clan, None)) = &who {
+            more = self.stations_and_clan(|c| c.clan_disbanded(*clan));
+        }
         let people = self.hub.people();
         let out = self
             .game
             .with_clans(people, |book, cx, p| book.handle(cx, p, name, f));
-        let Some(out) = out else { return Ok(()) };
+        let Some(mut out) = out else { return Ok(()) };
+        if let Some((clan, Some(member))) = &who
+            && !self.game.clans().has_member(*clan, member)
+        {
+            self.stations_and_clan(|c| {
+                c.member_left(*clan, member);
+                Vec::new()
+            });
+        }
+        out.msgs.extend(more);
         self.hub.tell_clans(out.notices);
         if out.moved {
             self.clan_moved().await;
@@ -211,6 +240,26 @@ impl Session {
             self.change_map(home, x, y, false, now).await;
         }
         Ok(())
+    }
+
+    /// What this request would end: the clan (`None`) or a pilot's membership in it.
+    fn leaving(&self, name: &str, f: &Value) -> Option<(i64, Option<String>)> {
+        let p = self.game.lock();
+        let book = self.game.clans();
+        let me = lo_game::clan::pilot_key(&p);
+        let k = book.of(&p)?;
+        let id = k["id"].as_i64()?;
+        match name {
+            "DeleteClanRequest" | "DelClanRequest" if k["leader"] == me.as_str() => {
+                Some((id, None))
+            }
+            "LeaveClanRequest" => Some((id, Some(me))),
+            "DeleteClanMemberRequest" => {
+                let uid = f["removeUserID"].as_i64()?;
+                Some((id, Some(book.member_by_id(id, uid)?)))
+            }
+            _ => None,
+        }
     }
 
     /// Another pilot's request changed this one's clan.

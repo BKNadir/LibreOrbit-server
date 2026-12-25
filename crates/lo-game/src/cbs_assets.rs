@@ -1,14 +1,10 @@
-//! The Clan Battle Stations' asteroids on a map (`cbs.refresh_changed`/`show_assets`): a vacant asteroid is an
-//! `AssetCreateCommand` type 35 with its name. The built stations, their modules and the deflector belong to the CBS
-//! module; only the vacant asteroid is sent here.
+//! Where the Clan Battle Stations' asteroids are (`cbs.position`, `exclusion_zones`). The stations are in `cbs`.
 
-use crate::bundles::Msg;
 use crate::bundles::Templates;
 use crate::map_links::MapLinks;
 use crate::map_links::{ASSET_RANGE, GATE_PEACE_RADIUS};
 use lo_data::GameData;
-use lo_save::Profile;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// `cbs.ASSET_BASE`: + asteroid × 100 (+ slot for the satellites).
 pub const ASSET_BASE: i64 = 157_000_000;
@@ -99,6 +95,17 @@ impl CbsAssets {
         (x as i64, y as i64)
     }
 
+    /// Where an asteroid is, clear of the portals and structures.
+    pub fn place(&self, templates: &Templates, links: &MapLinks, uid: i64) -> Option<(i64, i64)> {
+        let a = self
+            .asteroids
+            .iter()
+            .find(|a| a["uid"].as_i64() == Some(uid))?;
+        let map = a["map"].as_i64()?;
+        let obstacles = Self::obstacles(templates, links, map);
+        Some(Self::position(a, links.map_size(map), &obstacles))
+    }
+
     /// `exclusion_zones`: the areas aliens stay out of, `(x, y, radius)`.
     pub fn zones(
         &self,
@@ -119,55 +126,12 @@ impl CbsAssets {
             })
             .collect()
     }
-
-    /// `show_assets`: the vacant asteroids of the map (an owned or building station is left to the CBS module).
-    pub fn vacant_msgs(
-        &self,
-        templates: &Templates,
-        links: &MapLinks,
-        map_id: i64,
-        p: &Profile,
-    ) -> Vec<Msg> {
-        let mut out = Vec::new();
-        if !self.on_map(map_id) {
-            return out;
-        }
-        let obstacles = Self::obstacles(templates, links, map_id);
-        for a in &self.asteroids {
-            if a["map"].as_i64() != Some(map_id) {
-                continue;
-            }
-            let uid = a["uid"].as_i64().unwrap_or(0);
-            let state =
-                p.d.get("cbs")
-                    .and_then(|c| c.get("asteroids"))
-                    .and_then(|s| s.get(uid.to_string()))
-                    .and_then(|s| s.get("state"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("vacant");
-            if state == "built" || state == "building" {
-                continue;
-            }
-            let (x, y) = Self::position(a, links.map_size(map_id), &obstacles);
-            out.push((
-                "AssetCreateCommand".to_string(),
-                json!({
-                    "designId": 1, "clanId": 0, "showBubble": true, "userName": a["name"],
-                    "assetId": ASSET_BASE + uid * 100, "expansionStage": 0, "modifier": [],
-                    "type": {"_": "AssetTypeModule", "typeValue": ASTEROID},
-                    "detectedByWarnRadar": true, "invisible": false, "posY": y,
-                    "clanRelation": {"_": "ClanRelationModule", "type": 0}, "clanTag": "",
-                    "factionId": 0, "posX": x, "visibleOnWarnRadar": false,
-                }),
-            ));
-        }
-        out
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_vacant_asteroid_is_announced_with_its_asset_id() {
@@ -177,10 +141,8 @@ mod tests {
                                    "x_percent": 21.55714, "y_percent": 22.6374})],
         };
         assert!(assets.on_map(16));
-        let p = Profile::from_value("x.json", json!({}));
         // The map size comes from map_links; this test only checks the id/name, not the position.
         assert_eq!(ASSET_BASE + 19 * 100, 157_001_900);
-        let _ = &p;
     }
 
     #[test]

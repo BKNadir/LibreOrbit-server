@@ -126,6 +126,8 @@ pub struct Profile {
     write_lock: Mutex<()>,
     /// The running event's bonuses on the ship (`profile.event_mods`, Fever; never written to the save).
     pub event_mods: std::collections::HashMap<String, f64>,
+    /// The clan's battle stations' boosters (`profile.cbs_mods`, refreshed every second; never written to the save).
+    pub cbs_mods: Vec<(String, f64)>,
     /// The bonuses of the ship's status effects (`profile.world_mods`; never written to the save).
     pub world_mods: Map<String, Value>,
     /// On a friend server: the P.E.T.'s id in space is the pilot's own (never written to the save).
@@ -160,6 +162,7 @@ impl Profile {
                 dirty: false,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                cbs_mods: Vec::new(),
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
@@ -176,6 +179,7 @@ impl Profile {
             dirty: true,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            cbs_mods: Vec::new(),
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,
@@ -206,6 +210,7 @@ impl Profile {
                 dirty: true,
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
+                cbs_mods: Vec::new(),
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
@@ -233,6 +238,7 @@ impl Profile {
             dirty: false,
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
+            cbs_mods: Vec::new(),
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,
@@ -250,6 +256,15 @@ impl Profile {
             _ => Map::new(),
         };
         self.pending.push((kind.to_string(), kw));
+    }
+
+    /// The clan's battle stations' booster on experience (`ep`), `honor` or damage.
+    pub fn cbs_mod(&self, kind: &str) -> f64 {
+        self.cbs_mods
+            .iter()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, v)| v)
+            .sum()
     }
 
     /// Marks the profile saved (the caller wrote it, e.g. through `SaveStore`).

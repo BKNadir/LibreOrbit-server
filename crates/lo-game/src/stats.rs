@@ -309,6 +309,10 @@ pub fn mods(
     for (k, v) in event_mods {
         add(&mut out, &k, v);
     }
+    // the clan's battle stations
+    for (k, v) in p.cbs_mods.clone() {
+        add(&mut out, &k, v);
+    }
     // the ship's status effects (`world.all_mods`)
     for (k, v) in p.world_mods.clone() {
         add(&mut out, &k, num(&v).unwrap_or(0.0));

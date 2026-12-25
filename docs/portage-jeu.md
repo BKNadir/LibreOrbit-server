@@ -1323,15 +1323,26 @@ Corrigé au passage :
 
 Vérification : `tools/hangar_diff/compare.py` (25 étapes, 0 écart).
 
-## Station de combat de clan, sans station (`cbs.py`)
+## Stations de combat de clan (`cbs.py`)
 
-`cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par
-`BattleStationErrorCommand` UNSPECIFIED (type 0) : équiper, déséquiper, construire, changer le déflecteur et la
-réparation d'urgence. `HangarShipRepairModuleRequest` pour un module qui n'est pas dans l'inventaire ne répond rien
-(le fork renvoie une liste vide). Les réponses partent avec la note `event: <requête>` (extra_events), et une liste
-vide n'est pas journalisée. Vérification : `tools/game_diff … cbs_req:<requête>` pour les six — cinq erreurs
-identiques octet pour octet et un silence. La station elle-même (astéroïdes, modules, états, déflecteur) reste à
-porter.
+Règles dans `lo-game::cbs` (`cbs.rs`, `cbs/window.rs` pour les fenêtres, `cbs/raid.rs` pour les combats), session dans `lo-net::stations` :
+
+* modules : pose, retrait, amélioration, réparation, remplacement ; construction, déflecteur, réparation d'urgence, journal et classement ;
+* seul, l'état des astéroïdes est dans la sauvegarde ; sur un serveur partagé, il est dans un fichier commun à tous, et chaque session
+  apprend par la carte ce que les autres ont fait ;
+* combat : lasers, roquettes et lance-roquettes sur les modules, tirs de la station sur les pilotes ennemis et leur P.E.T., raids d'aliens
+  de 19 h ;
+* avantages : bonus d'EP, d'honneur et de dégâts, prix du minerai, protection à quai ; quitter ou dissoudre un clan rend les modules ;
+* un module absent des astéroïdes connus répond toujours `BattleStationErrorCommand` UNSPECIFIED.
+
+Ordre des verrous : sauvegarde, puis stations communes, puis clans ; jamais la sauvegarde d'un autre joueur en tenant la sienne.
+
+Corrigé au passage : la mort du pilote met fin à son attaque sans message (LibreOrbit envoyait un arrêt de tir à la sélection suivante).
+
+Reste : clans de bots, P.E.T. en garde ou en kamikaze sur un module, commande `battleStation` de la console GM.
+
+Vérification : `tools/cbs_diff/compare.py` (80 étapes, 0 écart ; `--prime`, raid de 19 h : 17 étapes, 0 écart, le nombre d'aliens et les
+dégâts étant tirés au hasard) et `crates/lo-game/tests/cbs_run.rs` (deux jours simulés, même graine : clans rivaux, déflecteur, réparations).
 
 ## Boutiques d'événement hors période (`stores.py`)
 

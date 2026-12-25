@@ -352,6 +352,7 @@ impl MapState {
             last_hit: a.last_hit,
             engaged: a.engaged.is_some() || a.kind.hunt,
             at: a.pos(now),
+            goal: a.goal.map_or(a.pos(now), |g| crate::Pos::new(g.0, g.1)),
             helper: a.ab.contains_key("helper"),
         };
         living.map(row).collect()
@@ -394,6 +395,110 @@ impl MapState {
             }),
         };
         self.send_packets(player, vec![packet]);
+    }
+
+    /// A Clan Battle Station's weapon hits the ship: no panel multiplier, no Anti-AI, nothing goes back to a structure.
+    pub fn station_hits_ship(
+        &mut self,
+        player: PlayerId,
+        (station, name): (EntityId, String),
+        amount: i64,
+        attack: i64,
+        now: f64,
+    ) {
+        let Some(id) = self.by_player.get(&player).copied() else {
+            return;
+        };
+        let Some(ship) = self.ships.get_mut(&id).filter(|s| s.alive) else {
+            return;
+        };
+        let d = &mut ship.defense;
+        let kept = (
+            d.npc_damage,
+            d.wave_damage,
+            d.hp_floor,
+            d.mirror,
+            d.absorb_hp,
+        );
+        (d.npc_damage, d.wave_damage, d.hp_floor) = (1.0, 1.0, 0);
+        (d.mirror, d.absorb_hp) = (0.0, 0.0);
+        let (died, hp, shield) = self.hit(player, amount, now, Some((station, name)), 1);
+        let mut nano = 0;
+        if let Some(ship) = self.ships.get_mut(&id) {
+            let d = &mut ship.defense;
+            nano = d.nano;
+            (
+                d.npc_damage,
+                d.wave_damage,
+                d.hp_floor,
+                d.mirror,
+                d.absorb_hp,
+            ) = kept;
+        }
+        let mut packets = vec![crate::msg::OutPacket {
+            class: "AttackHitCommand",
+            data: serde_json::json!({
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": attack},
+                "attackerId": station.0, "victimId": id.0, "victimHitpoints": hp, "victimShield": shield,
+                "victimNanoHull": nano, "damage": self.last_damage, "skilled": false, "strike": false, "cannonType": 0,
+            }),
+        }];
+        if died {
+            packets.push(crate::msg::OutPacket {
+                class: "ShipDestroyedCommand",
+                data: serde_json::json!({"destroyedUserId": id.0, "explosionTypeId": 0}),
+            });
+        }
+        self.send_packets(player, packets);
+    }
+
+    /// `pet.station_hit`: the P.E.T.'s shield takes its share (`absorb`), its hull the rest.
+    pub fn station_hits_pet(
+        &mut self,
+        player: PlayerId,
+        station: EntityId,
+        (amount, absorb): (i64, f64),
+        attack: i64,
+    ) {
+        let Some(owner) = self.by_player.get(&player).copied() else {
+            return;
+        };
+        let Some(pet) = self.pets.get_mut(&owner) else {
+            return;
+        };
+        let amount = amount.max(0);
+        let shield = pet.shield.min((amount as f64 * absorb) as i64);
+        let hull = pet.hp.min(amount - shield);
+        pet.shield -= shield;
+        pet.hp -= hull;
+        let (id, hp, left) = (pet.id, pet.hp, pet.shield);
+        if shield + hull <= 0 {
+            return;
+        }
+        let packet = crate::msg::OutPacket {
+            class: "AttackHitCommand",
+            data: serde_json::json!({
+                "attackType": {"_": "AttackTypeModule", "attackTypeValue": attack},
+                "attackerId": station.0, "victimId": id, "victimHitpoints": hp, "victimShield": left,
+                "victimNanoHull": 0, "damage": shield + hull, "skilled": false, "strike": false, "cannonType": 0,
+            }),
+        };
+        self.send_packets(player, vec![packet]);
+        self.send_msg(
+            player,
+            crate::msg::SessionMsg::PetDamaged { hp, shield: left },
+        );
+        if hp <= 0 {
+            self.pets.remove(&owner);
+            self.send_msg(player, crate::msg::SessionMsg::PetDestroyed { id });
+        }
+    }
+
+    /// The P.E.T.'s place.
+    pub fn pet_at(&self, player: PlayerId, now: f64) -> Option<(i64, crate::Pos)> {
+        let pet = self.pets.get(self.by_player.get(&player)?)?;
+        let (x, y) = pet.mover.pos(now);
+        Some((pet.id, crate::Pos::new(x, y)))
     }
 
     /// A wave alien; it stands still until `hold`.

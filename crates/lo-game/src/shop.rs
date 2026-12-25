@@ -27,6 +27,8 @@ pub struct Shop {
     pub assembly_ingredients: HashSet<String>,
     /// The shop's categories (`lists`): category -> ShopItemListCommand.
     pub(crate) lists: Map<String, Value>,
+    /// The Clan Battle Stations' modules in the hangar and in Assembly.
+    pub cbs: Option<std::sync::Arc<crate::cbs::Cbs>>,
     /// lootId -> the extra shop row (`extra_entry`).
     extra_entry: Map<String, Value>,
     /// lootId -> the shop item (`catalog`).
@@ -237,6 +239,7 @@ impl Shop {
             resonator: crate::resonator::Resonator::load(data)?,
             nova: crate::nova::Nova::load(data)?,
             assembly_ingredients,
+            cbs: None,
             lists,
             extra_entry,
             catalog,
@@ -1708,6 +1711,38 @@ impl Shop {
         for (loot, n) in resources {
             let iid = self.item_id(p, &loot);
             out.push(self.hangar_item(items, modules, p, rng, iid, &loot, n, 0, None));
+        }
+        out.extend(self.hangar_modules(items, modules, p, rng));
+        out
+    }
+
+    /// `hangar_modules`: the Clan Battle Station modules nobody fitted.
+    fn hangar_modules(
+        &self,
+        items: &ItemData,
+        modules: &ShipModules,
+        p: &mut Profile,
+        rng: &mut Random,
+    ) -> Vec<Value> {
+        let Some(cbs) = &self.cbs else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (iid, m) in cbs.spare(p) {
+            let loot = m["loot"].as_str().unwrap_or("");
+            let level = m["level"].as_f64().unwrap_or(0.0) as i64;
+            let mut it = self.hangar_item(items, modules, p, rng, iid, loot, 1, 0, None);
+            it["level"] = json!(level);
+            it["currentHitPoints"] = json!(m["hp"].as_f64().unwrap_or(0.0) as i64);
+            it["maxHitPoints"] = json!(cbs.full(&m).0);
+            it["asteroidId"] = json!(-1);
+            it["moduleRepairCosts"] = json!(cbs.repair_cost(&m));
+            if level > 0 {
+                let weapon = cbs.module(loot).is_some_and(|d| d.get("damage").is_some());
+                let key = if weapon { "damage" } else { "shield" };
+                it["UpgradeLevel"] = json!([format!("{key}UpgradeLevel,{}", level + 1)]);
+            }
+            out.push(it);
         }
         out
     }
@@ -6362,7 +6397,15 @@ impl Shop {
         for x in p.d["drones"].as_array().into_iter().flatten() {
             single.push(self.drone_item(p, x));
         }
-        // Clan Battle Station modules (`cbs`, not ported) add nothing yet.
+        for (iid, m) in self.cbs.iter().flat_map(|c| c.spare(p)) {
+            let loot = m["loot"].as_str().unwrap_or("");
+            let level = m["level"].as_f64().unwrap_or(0.0) as i64;
+            let mut item = self.inv_item(p, iid, loot, 1, 0, Some(level));
+            let hp = m["hp"].as_f64().unwrap_or(0.0) as i64;
+            item.1["item"]["inventoryItemAttributes"] =
+                json!([{"key": 0, "value": hp.to_string(), "_": "InventoryItemAttributeModule"}]);
+            single.push(item);
+        }
         (out, single)
     }
 }

@@ -728,15 +728,22 @@ pub fn hp_max_now(items: &ItemData, p: &mut Profile, now: f64) -> i64 {
 /// `shield_max()`: the generators' shield (HEAT's PX01 bonus and their upgrade levels), with the level's
 /// shield share and the AI-SH protocol.
 pub fn shield_max_now(items: &ItemData, p: &mut Profile, now: f64) -> i64 {
-    let heat = heat_lv(items, p, now);
     let row = level_row(items, level(p));
+    let total: f64 = shields(items, p, now).iter().map(|s| s.0).sum();
+    let proto_shield = proto(items, p, "shield");
+    (total * (1.0 + row["shield"].as_f64().unwrap_or(0.0) + proto_shield)) as i64
+}
+
+/// `shields()`: each generator's shield and absorption.
+fn shields(items: &ItemData, p: &mut Profile, now: f64) -> Vec<(f64, f64)> {
+    let heat = heat_lv(items, p, now);
     let ids = config_ids(p, "generators");
     let table = &items.e["shield_generators"];
     let px = pet(items)["heat"]["px01"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let mut total = 0.0;
+    let mut all = Vec::new();
     for iid in ids {
         let Some(loot) = p.d["items"]
             .get(iid.to_string())
@@ -759,12 +766,23 @@ pub fn shield_max_now(items: &ItemData, p: &mut Profile, now: f64) -> i64 {
                 .and_then(|m| m.get(iid.to_string()))
                 .and_then(num)
                 .unwrap_or(0.0) as i64;
-        total += base
-            * (1.0 + bonus)
-            * crate::upgrades::factor(items, &loot, ulv, crate::upgrades::SHIELD);
+        let factor = crate::upgrades::factor(items, &loot, ulv, crate::upgrades::SHIELD);
+        all.push((
+            base * (1.0 + bonus) * factor,
+            g["absorb"].as_f64().unwrap_or(0.0),
+        ));
     }
-    let proto_shield = proto(items, p, "shield");
-    (total * (1.0 + row["shield"].as_f64().unwrap_or(0.0) + proto_shield)) as i64
+    all
+}
+
+/// `absorb()`: the share of the damage the generators' shield takes.
+pub fn absorb(items: &ItemData, p: &mut Profile, now: f64) -> f64 {
+    let all = shields(items, p, now);
+    let total: f64 = all.iter().map(|s| s.0).sum();
+    if total == 0.0 {
+        return 0.8;
+    }
+    all.iter().map(|(k, e)| k * e).sum::<f64>() / total
 }
 
 /// `design()`: the equipped look.

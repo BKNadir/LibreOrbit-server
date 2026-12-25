@@ -8,7 +8,7 @@
 //! A request only writes the book and the asking pilot's own save. What it changes for others comes back as [`Notice`]s: each pilot's
 //! session applies its own ([`Book::notice`]).
 
-mod book;
+pub(crate) mod book;
 mod requests;
 mod texts;
 
@@ -84,6 +84,8 @@ pub struct Cx<'a> {
     /// The pilot's login language, for the news.
     pub lang: &'a str,
     pub multiplayer: bool,
+    /// A multiplayer server's built Clan Battle Stations: clan -> `Name (map)`.
+    pub built: std::collections::HashMap<i64, Vec<String>>,
     /// Everyone on the server, read just before the request (the asking pilot included).
     pub people: Vec<Person>,
     pub now: f64,

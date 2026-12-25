@@ -70,6 +70,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     background); whole fights with one seed in `crates/lo-game/tests/apotheosis_run.rs` (fixture from `gen_apotheosis_fixture.py`);
   * keyed loot boxes: `tools/booty_diff/compare.py`, same arguments (no key, a green key bought by itself, a second click, a box left while it
     opens, money, a package and an item; about 90 s, with one known reward a box in a copy of the data);
+  * Clan Battle Stations: `tools/cbs_diff/compare.py`, same arguments (modules, building, deflector, a siege, repairs, the clan's log and ranking;
+    `--prime` for the aliens' raid at 19 h); two days of one pilot's asteroids with one seed in `crates/lo-game/tests/cbs_run.rs`
+    (fixture from `tools/cbs_diff/gen_fixture.py`);
   * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
     warp for a voucher, its refusals and its cancelation; about 90 s);
   * the panel's game menus: `tools/panel_diff/channel_compare.py`, same arguments (Shop, Hangar, Skylab, Auction and Season pages, every operation and

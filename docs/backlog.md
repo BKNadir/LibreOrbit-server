@@ -73,12 +73,12 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 | `group.py` | 520 | à porter | étape `game_diff group_*` | `community.py`, `cbs` |
 | `community.py` | 111 | à porter | étape `game_diff community_*` | `multiplayer.py` |
 | `multiplayer.py` | 677 | à porter | test socket + `panel_diff` (Play with Friends) | `player_profile`, `paths` |
-| `cbs.py` (stations) | 2101 | partiel (astéroïdes vacants) | étape `game_diff cbs_*` | `clan.py`, monde |
+| `cbs.py` (stations) | 2101 | fait, sauf les clans de bots | `cbs_diff`, test `cbs_run` | `clan.py`, monde |
 | `shared_maps.py` | 232 | à porter | scénario réseau à deux sessions | `lo-world`, multi-session |
 | `name_log.py` | 225 | à porter | test `name_log` | `paths` |
 | Salons clan/groupe du tchat | `chat.py`, `clan.py` | à porter | tests `lo-chat` | `clan`, `group` |
 | Serveur ami | `multiplayer.py`, `panel/friends.py` | à porter | `panel_diff` + deux clients | `multiplayer`, `lo-server` |
-| Stations de clan | `cbs.py`, `bot/clan_stations.py` | à porter | étape `game_diff cbs_station_*` | `clan.py`, `cbs.py` |
+| Stations de clan | `cbs.py`, `bot/clan_stations.py` | `cbs.py` fait ; bots à porter | `cbs_diff` | `clan.py`, `cbs.py` |
 
 ## 3. Modes
 

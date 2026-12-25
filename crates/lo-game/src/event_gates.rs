@@ -504,7 +504,13 @@ impl EventPortals {
             None => i(v),
         };
         let hit = |rng: &mut Random, v: f64| rng.random() < set.chance("drop", v, Some("gate"));
-        let mut money = |k: &str| match i(&r[k]) {
+        let more = |p: &Profile, k: &str, n: i64| (n as f64 * (1.0 + p.cbs_mod(k))) as i64;
+        let boosted = [
+            ("ep", more(p, "ep", i(&r["ep"]))),
+            ("honor", more(p, "honor", i(&r["honor"]))),
+        ];
+        let of = |k: &str| boosted.iter().find(|b| b.0 == k).map_or(i(&r[k]), |b| b.1);
+        let mut money = |k: &str| match of(k) {
             0 => 0,
             n => set.amount(k, n, Some("gate"), rng),
         };

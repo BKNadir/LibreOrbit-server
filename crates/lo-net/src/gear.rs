@@ -565,10 +565,15 @@ impl Session {
         if count <= 0 || !cfg.is_object() || !self.can_fire() {
             return;
         }
-        let Some(aim) = self.aim_at(target).await else {
+        let Some(aim) = self.target_at(target).await else {
             return;
         };
-        if aim.data.is_none() {
+        let module = self.at_module(target);
+        if module && let Some(denied) = self.station_denied(target).await {
+            self.reply(denied);
+            return;
+        }
+        if aim.data.is_none() && !module {
             return;
         }
         let k = game.settings.multiplier("weapon_range", None);
@@ -619,11 +624,20 @@ impl Session {
             let skills = c.skills.mods(p);
             let fusion = skills.iter().find(|(k, _)| k.as_str() == "rocket");
             let fusion = fusion.map_or(0.0, |(_, v)| *v);
+            let (versus, black) = if module {
+                (0.0, 1.0)
+            } else {
+                (m("npc"), black)
+            };
             let base = num(&cfg["damage"]);
             let sum: f64 = (0..count).map(|_| base * s.rng.uniform(0.85, 1.0)).sum();
-            let bonus = 1.0 + m("rocket") - fusion + m("npc") + m("launcher_damage");
+            let bonus = 1.0 + m("rocket") - fusion + versus + m("launcher_damage");
             let damage = (sum * bonus * (1.0 + lab) * up * black) as i64;
-            let k = c.settings.multiplier("player_damage", Some("pve"));
+            let k = if module {
+                1.0
+            } else {
+                c.settings.multiplier("player_damage", Some("pve"))
+            };
             let drain = num(&cfg["shield_drain"]) * count as f64;
             let blow = lo_world::Blow {
                 damage: (damage as f64 * k) as i64,
@@ -685,8 +699,62 @@ impl Session {
         self.fire.later.push((now + flight, then));
     }
 
+    /// `special_hit` on a Clan Battle Station's module: the damage and the stolen shield only.
+    async fn special_on_module(&mut self, target: i64, rocket: &str, now: f64) {
+        let game = self.game.clone();
+        let row = &game.items.e["rockets"][rocket];
+        let Some(aim) = self.target_at(target).await.filter(|_| self.can_fire()) else {
+            return;
+        };
+        if self.refused(target, &aim).await.is_some() {
+            return;
+        }
+        let base = num(&row["damage"]);
+        if base > 0.0 {
+            let damage = self.with_ctx(now, |s, c, _| {
+                let more = c.mods.get("rocket").map_or(0.0, num);
+                (base * s.rng.uniform(0.85, 1.0) * (1.0 + more)) as i64
+            });
+            let blow = lo_world::Blow {
+                damage,
+                hull_only: truthy(&row["hull_only"]),
+                ammo: rocket.to_string(),
+                ..Default::default()
+            };
+            self.strike(target, blow, None, now).await;
+        }
+        let steal = num(&row["shield_damage"]);
+        if steal > 0.0 {
+            let blow = lo_world::Blow {
+                shield: steal as i64,
+                lost: 1.0 - num(&row["shield_steal"]),
+                ammo: rocket.to_string(),
+                ..Default::default()
+            };
+            self.strike(target, blow, None, now).await;
+            self.self_slow(row, rocket);
+        }
+    }
+
+    /// The rocket slows the ship that fired it.
+    fn self_slow(&self, row: &Value, rocket: &str) {
+        if let (Some(link), Some(sec)) = (&self.map, row["self_slow"][1].as_f64()) {
+            let _ = link.handle.try_send(lo_world::MapCmd::Effect {
+                player: Some(link.player),
+                alien: None,
+                kind: "slow".into(),
+                sec,
+                value: row["self_slow"][0].clone(),
+                source: Some(rocket.into()),
+            });
+        }
+    }
+
     /// `special_hit`: the rocket's damage, then what it does to the alien.
     pub(crate) async fn special_hit(&mut self, target: i64, rocket: &str, now: f64) {
+        if self.at_module(target) {
+            return self.special_on_module(target, rocket, now).await;
+        }
         let Some(aim) = self.aim_at(target).await else {
             return;
         };
@@ -721,16 +789,7 @@ impl Session {
                 ..Default::default()
             };
             self.strike(target, blow, Some(&npc), now).await;
-            if let (Some(link), Some(sec)) = (&self.map, row["self_slow"][1].as_f64()) {
-                let _ = link.handle.try_send(lo_world::MapCmd::Effect {
-                    player: Some(link.player),
-                    alien: None,
-                    kind: "slow".into(),
-                    sec,
-                    value: row["self_slow"][0].clone(),
-                    source: Some(rocket.into()),
-                });
-            }
+            self.self_slow(row, rocket);
         }
         if self.aim_at(target).await.is_none() {
             return;

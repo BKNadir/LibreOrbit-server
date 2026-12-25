@@ -70,6 +70,8 @@ impl Session {
                 name,
                 data: Some(data),
                 friend: false,
+
+                structure: false,
             };
             (0..6)
                 .map(|_| shot::laser_damage(c, p, &mut s.fire.gun, &mut s.rng, UCB, &to).normal)

@@ -154,7 +154,7 @@ impl Book {
         }
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         let old = self.deleted.len().saturating_sub(DELETED_MAX);
         self.deleted.drain(..old);
         self.unsaved = self.file.is_some();
@@ -179,11 +179,24 @@ impl Book {
         self.unsaved = true;
     }
 
+    pub fn has_member(&self, id: i64, member: &str) -> bool {
+        self.get(id)
+            .is_some_and(|k| k["members"].get(member).is_some())
+    }
+
+    pub fn member_by_id(&self, id: i64, uid: i64) -> Option<String> {
+        super::requests::member_by_id(self.get(id)?, uid)
+    }
+
+    pub fn ids(&self) -> Vec<i64> {
+        self.clans.iter().map(|k| int(k, "id")).collect()
+    }
+
     pub fn get(&self, id: i64) -> Option<&Value> {
         self.clans.iter().find(|k| int(k, "id") == id)
     }
 
-    pub(super) fn get_mut(&mut self, id: i64) -> Option<&mut Value> {
+    pub(crate) fn get_mut(&mut self, id: i64) -> Option<&mut Value> {
         self.clans.iter_mut().find(|k| int(k, "id") == id)
     }
 
@@ -207,6 +220,18 @@ impl Book {
     /// The pilot's clan (`clan_of`).
     pub fn of(&self, p: &Profile) -> Option<&Value> {
         self.of_person(pilot(p, "clanId"), &pilot_key(p))
+    }
+
+    /// `right`: the pilot's right in the clan; the leader has them all.
+    pub fn right(&self, p: &Profile, right: &str) -> bool {
+        let me = pilot_key(p);
+        let Some(k) = self.of(p) else { return false };
+        if text(k, "leader") == me {
+            return true;
+        }
+        let rank = int(&k["members"][&me], "rank");
+        let mine = list(k, "ranks").iter().find(|r| int(r, "id") == rank);
+        mine.is_some_and(|r| list(r, "rights").iter().any(|x| x == right))
     }
 
     fn of_person(&self, clan: i64, key: &str) -> Option<&Value> {
@@ -546,9 +571,12 @@ impl Book {
         out
     }
 
-    /// The built Clan Battle Stations of a clan in single player: `Name (map)`.
+    /// The built Clan Battle Stations of a clan: `Name (map)`.
     fn stations(cx: &Cx, clan: i64, p: &Profile) -> Vec<String> {
-        if cx.multiplayer || pilot(p, "clanId") != clan {
+        if cx.multiplayer {
+            return cx.built.get(&clan).cloned().unwrap_or_default();
+        }
+        if pilot(p, "clanId") != clan {
             return Vec::new();
         }
         let all = p.d.get("cbs").and_then(|c| c.get("asteroids"));

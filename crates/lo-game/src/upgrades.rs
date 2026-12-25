@@ -500,7 +500,7 @@ fn upgrade_state(p: &mut Profile) -> &mut Map<String, Value> {
 }
 
 /// `target`: ('item', loot, iid) or ('drone', loot, uid).
-fn target(p: &Profile, key: &str, tid: i64) -> Option<(&'static str, String, i64)> {
+fn target(shop: &Shop, p: &Profile, key: &str, tid: i64) -> Option<(&'static str, String, i64)> {
     if let Some(loot) = p.d["items"].get(tid.to_string()).and_then(Value::as_str) {
         return Some(("item", loot.to_string(), tid));
     }
@@ -512,11 +512,17 @@ fn target(p: &Profile, key: &str, tid: i64) -> Option<(&'static str, String, i64
             .find(|x| x["uid"].as_i64() == Some(tid))?;
         return Some(("drone", x["lootId"].as_str().unwrap_or("").to_string(), tid));
     }
-    // the Clan Battle Station's modules need cbs.py
-    None
+    // a Clan Battle Station module that is not fitted
+    let cbs = shop.cbs.as_ref().filter(|_| key.contains("-cbs"))?;
+    let (_, m) = cbs.spare(p).into_iter().find(|(i, _)| *i == tid)?;
+    Some(("module", m["loot"].as_str().unwrap_or("").to_string(), tid))
 }
 
 fn level_of(p: &Profile, kind: &str, iid: i64) -> i64 {
+    if kind == "module" {
+        let level = &p.d["cbs"]["modules"][iid.to_string()]["level"];
+        return level.as_f64().unwrap_or(0.0) as i64;
+    }
     if kind == "drone" {
         p.d["drones"]
             .as_array()
@@ -530,8 +536,12 @@ fn level_of(p: &Profile, kind: &str, iid: i64) -> i64 {
     }
 }
 
-fn set_level(p: &mut Profile, kind: &str, iid: i64, n: i64) {
-    if kind == "drone" {
+fn set_level(shop: &Shop, p: &mut Profile, kind: &str, iid: i64, n: i64) {
+    if kind == "module" {
+        if let Some(cbs) = &shop.cbs {
+            cbs.upgrade(&mut p.d["cbs"]["modules"][iid.to_string()], n);
+        }
+    } else if kind == "drone" {
         if let Some(x) = p.d["drones"]
             .as_array_mut()
             .into_iter()
@@ -701,7 +711,7 @@ pub fn build(
     let key = f.get("recipeLootId").and_then(Value::as_str).unwrap_or("");
     items.client_items["upgrades"].get(key)?;
     let tid = f.get("targetItemId").and_then(num).unwrap_or(0.0) as i64;
-    let t = target(p, key, tid);
+    let t = target(shop, p, key, tid);
     let in_class = t.as_ref().is_some_and(|(_, loot, _)| {
         items.client_items["upgrades"][key]["items"]
             .as_array()
@@ -816,7 +826,7 @@ pub fn collect(
     };
     upgrade_state(p).shift_remove(&format!("{key}|{tid}"));
     p.mark_dirty();
-    let Some((kind, loot, iid)) = target(p, &key, tid) else {
+    let Some((kind, loot, iid)) = target(shop, p, &key, tid) else {
         return Some(vec![update(p, &key, tid, now)]);
     };
     let level = b["level"].as_i64().unwrap_or(0);
@@ -839,7 +849,7 @@ pub fn collect(
         }
         p.d["upgrade_paid"][iid.to_string()] = json!({"levels": level, "cost": cost_m});
     }
-    set_level(p, kind, iid, level);
+    set_level(shop, p, kind, iid, level);
     p.ach("upgrade", json!({"item": loot, "level": level}));
     crate::ranks::note(p, "upgraded_item", &loot, level, Some(now));
     log(&format!("   upgrade finished: {loot} level {level}"));

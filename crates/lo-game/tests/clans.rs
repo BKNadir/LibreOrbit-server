@@ -51,6 +51,7 @@ impl Server {
             links: &self.links,
             settings: &self.settings,
             cbs: &self.cbs,
+            built: Default::default(),
             lang: "en",
             multiplayer: true,
             people: who.iter().map(|p| person(p)).collect(),

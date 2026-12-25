@@ -16,6 +16,8 @@ use std::sync::atomic::Ordering::SeqCst;
 const TRADE_STATION: i64 = 1;
 const TRADE_DRONE: i64 = 2;
 const TRADE_PET: i64 = 3;
+/// At the clan's own battle station.
+const TRADE_CLAN: i64 = 4;
 const TRADE_PIRATE: i64 = 5;
 const PALLADIUM: i64 = 8;
 /// 5-2: its trader pays more and takes palladium.
@@ -84,6 +86,7 @@ impl Session {
     /// Where a sale happens now, and the prices there.
     async fn market(&mut self) -> (Option<i64>, BTreeMap<i64, i64>) {
         let at_trade = self.at_trade().await;
+        let clan = if at_trade { None } else { self.station_trade() };
         let game = self.game.clone();
         let mut p = game.lock();
         let honor = num(&p.d["pilot"]["honourPoints"]).unwrap_or(0.0) as i64;
@@ -99,6 +102,9 @@ impl Session {
         if bonus != 0.0 {
             raise(1.0 + bonus);
         }
+        if let Some(k) = clan {
+            raise(k);
+        }
         let pirate = at_trade && p.d["position"]["mapId"].as_i64() == Some(PIRATE_MARKET);
         if pirate {
             raise(PIRATE_PRICE);
@@ -108,6 +114,8 @@ impl Session {
             Some(TRADE_PIRATE)
         } else if at_trade {
             Some(TRADE_STATION)
+        } else if clan.is_some() {
+            Some(TRADE_CLAN)
         } else if self.pet_trade() {
             Some(TRADE_PET)
         } else {

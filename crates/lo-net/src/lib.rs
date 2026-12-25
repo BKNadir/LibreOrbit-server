@@ -28,6 +28,7 @@ mod pickup;
 mod player;
 mod pvp;
 mod raid;
+mod stations;
 mod tech;
 mod trade;
 
@@ -205,7 +206,9 @@ pub struct Game {
     /// Kristallon Apotheosis (`apotheosis.py`).
     pub apotheosis: Arc<lo_game::apotheosis::Apotheosis>,
     /// Clan Battle Stations (`cbs.py`), without a station.
-    pub cbs: cbs::Cbs,
+    pub cbs: Arc<cbs::Cbs>,
+    /// The stations everybody shares on a multiplayer server (out of the main save, put back when it is written).
+    pub stations: Mutex<Option<cbs::Shared>>,
     /// The Fiesta Gate (Birthday) outside its event.
     pub fiesta: fiesta::Fiesta,
     /// The old Invasion (`invasion.py`).
@@ -294,7 +297,7 @@ impl Game {
         let radiation = lo_game::radiation::RadiationCfg::load(&world_data.cfg["combat"]);
         let ship_modules = ship_module::ShipModules::load(&data)?;
         let particle = particle::Particle::load(&data)?;
-        let shop = shop::Shop::load(&data)?;
+        let mut shop = shop::Shop::load(&data)?;
         let assembly = assembly::Assembly::load(&data)?;
         let armory = armory::Armory::load(&data)?;
         let dispatch = dispatch::Dispatch::load(&data)?;
@@ -321,7 +324,6 @@ impl Game {
         let icons = group::Icons::load(&data)?;
         let fiesta = fiesta::Fiesta::load(&data)?;
         let invasion = invasion::Invasion::load(&data)?;
-        let cbs = cbs::Cbs::new();
         let fever = fever::Fever::load(&data)?;
         let apotheosis = Arc::new(lo_game::apotheosis::Apotheosis::load(&data)?);
         let daily_rewards = daily_rewards::DailyRewards::load(&data)?;
@@ -342,6 +344,9 @@ impl Game {
         let spaceball = spaceball::SpaceballData::load(&data)?;
         let labyrinth = lo_game::labyrinth::Labyrinth::load(&data)?;
         let cbs_assets = cbs_assets::CbsAssets::load(&data)?;
+        let cbs = cbs::Cbs::load(&data, &cbs_assets, &templates, &links, settings.clone())?;
+        let cbs = Arc::new(cbs);
+        shop.cbs = Some(cbs.clone());
         let auction = auction::Auction::load(&data)?;
         let autopilot = autopilot::Autopilot::load(&data)?;
         let gates = lo_game::gates::Gates::load(&data)?;
@@ -359,9 +364,10 @@ impl Game {
             .clone()
             .unwrap_or_else(|| layout.profile_path(None));
         let seed = templates.entry.get("seed").cloned().unwrap_or(Value::Null);
-        let profile =
+        let mut profile =
             Profile::load(&profile_path, &seed, &settings).map_err(|e| format!("profile: {e}"))?;
         let lasers = lo_game::lasers::Lasers::load(&data)?;
+        let stations = stations::open_shared(cfg.multiplayer, &cbs, &mut profile);
         let combat = lo_game::combat::CombatCfg::load(&world_data.cfg, &items.e);
         let loot = lo_game::loot::Loot::load(&data)?;
         let ach = Arc::new(achievement);
@@ -401,6 +407,7 @@ impl Game {
             fiesta,
             invasion,
             cbs,
+            stations: Mutex::new(stations),
             fever,
             apotheosis,
             daily_rewards,
@@ -1007,6 +1014,7 @@ impl Player {
     /// The profile to disk if it changed (`save_profile`); an error is logged and tried again later.
     pub fn save_profile(&self) {
         let mut p = self.lock();
+        self.stations_to_save(&mut p);
         if !p.is_dirty() {
             return;
         }
@@ -1121,7 +1129,12 @@ async fn autosave(hub: Arc<Hub>) {
         if let Some(stop) = &g.cfg.stop_file
             && stop.exists()
         {
-            if let Err(e) = g.lock().save(true) {
+            let saved = {
+                let mut p = g.lock();
+                g.stations_to_save(&mut p);
+                p.save(true)
+            };
+            if let Err(e) = saved {
                 g.log(&format!("panel: save error while stopping {e}"));
             }
             hub.shutdown().await;
@@ -1442,6 +1455,7 @@ struct Session {
     sent_items: lo_game::shop::SentItems,
     /// The ship warp that counts down.
     warp: Option<hangar::Warp>,
+    stations: stations::Stations,
     /// The repair robot, the shield refill and the combat music.
     hull: hull::Hull,
     /// When the map's last hit reached the ship (`last_hurt`).
@@ -1641,6 +1655,13 @@ enum FromMap {
     RaidOver,
     /// The calendar's events on this map.
     MapEvent(lo_world::events::Counts, lo_world::events::News),
+    /// A Clan Battle Station's news, with the share of a reward (uridium, credits, reason).
+    Station {
+        msgs: Vec<Msg>,
+        gain: Option<(i64, i64, &'static str)>,
+    },
+    /// Someone hit this module.
+    StationHit(i64, Vec<Msg>),
     /// A group member's ability repairs the ship.
     Heal(groups::Heal),
     /// The panel's game menus.
@@ -1723,6 +1744,7 @@ impl Session {
             opening: None,
             sent_items: Default::default(),
             warp: None,
+            stations: Default::default(),
             hull: Default::default(),
             hurt_at: Default::default(),
             rng: Random::default(),
@@ -2541,6 +2563,7 @@ impl Session {
                         self.raid_tick(now);
                         self.boss_tick(now);
                         self.emperor_tick(now).await;
+                        self.station_tick().await;
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -2588,7 +2611,13 @@ impl Session {
                         FromMap::Clan(n) => self.clan_notice(n).await,
                         FromMap::Mail(m) => self.mail_arrived(m).await,
                         FromMap::Group(msgs) => self.group_told(msgs).await,
-                        FromMap::Fell => self.group_death().await,
+                        FromMap::Fell => {
+                            // `hero_died`: the attack ends with the ship, without a word to the client
+                            *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                            self.group_death().await;
+                        }
+                        FromMap::Station { msgs, gain } => self.station_news(msgs, gain),
+                        FromMap::StationHit(asset, msgs) => self.station_watched(asset, msgs),
                         FromMap::Heal(h) => self.healed(h),
                         FromMap::GateFell(killer, cause, pos) => {
                             self.gate_death(killer, cause, pos, lo_core::pytime::now()).await;
@@ -3931,7 +3960,8 @@ impl Session {
             }
             "KeepAlive" => self.send(vec![Struct::new("StayinAlive")], true).await,
             "LoginRequest" => {
-                let msgs = {
+                self.stations_login();
+                let mut msgs = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     lo_game::mail::open(&mut p, lo_core::pytime::now());
@@ -4007,6 +4037,7 @@ impl Session {
                     let msgs = bundles::with_systems(&w, &mut p, quest, msgs, &mut grant, &log);
                     game.spaceball.replace_login(msgs, &game.cal, &mut p, now)
                 };
+                self.star_map(&mut msgs);
                 self.send_bundle(msgs, "login bundle").await?;
                 self.map_pending = true;
                 Ok(())
@@ -4133,6 +4164,7 @@ impl Session {
                     ));
                     msgs.extend(game.plutus_window(&mut p, lo_core::pytime::now()));
                 }
+                self.star_map(&mut msgs);
                 self.send_bundle(msgs, "ready bundle").await?;
                 // OpenOrbit's recorded tail: the part before the notices (portals, beacons, event systems) and
                 // the station's map assets after them. The middle is produced below.
@@ -4208,16 +4240,8 @@ impl Session {
                 if let Some(m) = self.experiment_attach(lo_core::pytime::now()) {
                     self.reply(vec![m]);
                 }
-                // The map's CBS asteroids (`show_assets`; vacant ones here).
-                let cbs = {
-                    let p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    self.game.cbs_assets.vacant_msgs(
-                        &self.game.templates,
-                        &self.game.links,
-                        map_id,
-                        &p,
-                    )
-                };
+                // the map's asteroids and Clan Battle Stations
+                let cbs = self.stations_attach(map_id);
                 if !cbs.is_empty() {
                     let _ = self.write(self.game.encode_msgs(cbs));
                 }
@@ -5312,18 +5336,8 @@ impl Session {
                     self.send_bundle(msgs, &format!("event: {name}")).await
                 }
             }
-            "EquipModuleRequest"
-            | "UnequipModuleRequest"
-            | "BuildStationRequest"
-            | "DeflectorShieldStatusChangeRequest"
-            | "EmergencyRepairRequest"
-            | "HangarShipRepairModuleRequest" => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    game.cbs.handle(&kind, &mut p)
-                };
+            _ if cbs::Cbs::handles(name) => {
+                let msgs = self.station_request(name, &d.msg.to_json(true)).await;
                 if msgs.is_empty() {
                     Ok(())
                 } else {
@@ -6618,7 +6632,10 @@ impl Session {
                 self.send_bundle(msgs, "quest: cancel").await
             }
             "MapAssetActivationRequest" => {
-                // a Clan Battle Station asset: cbs.py is not ported, the fork answers nothing for other assets
+                let asset = d.msg.int("mapAssetId").unwrap_or(0);
+                if let Some(msgs) = self.station_clicked(asset).await {
+                    return self.send_bundle(msgs, "CBS: pencere").await;
+                }
                 Ok(())
             }
             "PetRequest" => {
@@ -7645,6 +7662,16 @@ impl Session {
                         ));
                     }
                     self.write(self.game.encode_msgs(msgs))?;
+                } else if self.at_module(tid) {
+                    // a Clan Battle Station's module
+                    let msgs = self.station_select(tid).await;
+                    if !msgs.is_empty() {
+                        if self.attacking().is_some_and(|t| t != tid) {
+                            self.laser_stop();
+                        }
+                        *self.selected.lock().unwrap_or_else(|e| e.into_inner()) = Some(tid);
+                        self.reply(msgs);
+                    }
                 }
                 Ok(())
             }
@@ -9051,7 +9078,7 @@ impl Session {
             self.menu = menu;
             // game.py: `with_quests(login_batch('entry', first=False))`: the systems' values in place of the
             // recorded ones (quest list, chat address, unread mail, passes, events).
-            let msgs = {
+            let mut msgs = {
                 let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                 let log = |s: &str| game.log(s);
                 let rng = &mut self.rng;
@@ -9079,6 +9106,7 @@ impl Session {
                 let msgs = bundles::with_systems(&w, &mut p, quest, msgs, &mut grant, &log);
                 game.spaceball.replace_login(msgs, &game.cal, &mut p, now)
             };
+            self.star_map(&mut msgs);
             let count = msgs.len();
             let bytes = game.encode_msgs(msgs);
             game.log(&format!(
@@ -9112,6 +9140,10 @@ impl Session {
             return;
         };
         self.ach_tick(pos, now).await;
+        let dock = self.station_dock(pos);
+        if let Some(gc) = &mut self.gate_ctx {
+            gc.dock = dock;
+        }
         let (gid, peace, inside, here, station, old_gate, new_gate, last_combat) = {
             let Some(gc) = self.gate_ctx.as_ref() else {
                 return;

@@ -324,6 +324,8 @@ pub struct Living {
     /// After a pilot.
     pub engaged: bool,
     pub at: Pos,
+    /// Where it is flying.
+    pub goal: Pos,
     /// Another alien called it.
     pub helper: bool,
 }
@@ -604,6 +606,27 @@ pub enum MapCmd {
         attack: i64,
         /// The map's own (`source_asset`): the panel's multipliers and the protections do not count.
         asset: bool,
+    },
+    /// A Clan Battle Station's weapon hits the pilot's ship, or the P.E.T. with this shield absorption.
+    StationHit {
+        player: PlayerId,
+        station: EntityId,
+        name: String,
+        amount: i64,
+        attack: i64,
+        pet: Option<f64>,
+    },
+    /// A Clan Battle Station's weapon hits an alien of a raid.
+    StationShot {
+        player: PlayerId,
+        alien: EntityId,
+        station: EntityId,
+        damage: i64,
+        attack: i64,
+    },
+    PetAt {
+        player: PlayerId,
+        reply: tokio::sync::oneshot::Sender<Option<(i64, Pos)>>,
     },
     /// The P.E.T.'s selected gear and its collector range (`pet.select`): `GUARD`/`COMBO_GUARD` fire,
     /// `AUTO_LOOT` (4) collects boxes.

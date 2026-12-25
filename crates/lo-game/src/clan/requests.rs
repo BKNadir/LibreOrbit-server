@@ -88,7 +88,7 @@ fn rows<'a>(k: &'a mut Value, field: &str) -> &'a mut Vec<Value> {
 }
 
 /// The member the client names by id (`member_name`).
-fn member_by_id(k: &Value, uid: i64) -> Option<String> {
+pub(super) fn member_by_id(k: &Value, uid: i64) -> Option<String> {
     let m = k["members"].as_object()?;
     m.iter()
         .find(|(_, u)| int(u, "uid") == uid)

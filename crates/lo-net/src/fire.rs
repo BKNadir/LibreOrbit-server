@@ -72,6 +72,22 @@ impl Session {
         .flatten()
     }
 
+    /// The target of a shot: an alien, a ship, or a Clan Battle Station's module.
+    pub(crate) async fn target_at(&mut self, target: i64) -> Option<lo_world::Aim> {
+        if self.at_module(target) {
+            return self.aim_at_station(target).await;
+        }
+        self.aim_at(target).await
+    }
+
+    /// Why this target may not be attacked.
+    pub(crate) async fn refused(&mut self, target: i64, aim: &lo_world::Aim) -> Option<Vec<Msg>> {
+        if self.at_module(target) {
+            return self.station_denied(target).await;
+        }
+        self.attack_error(target, aim)
+    }
+
     /// `World.send`: the shield's look follows every shield update, or the client draws the bubble beside the ship.
     pub(crate) fn reply(&self, mut msgs: Vec<Msg>) {
         const SHIELD: &str = "AttributeShieldUpdateCommand";
@@ -146,10 +162,10 @@ impl Session {
 
     /// `laser_start`: the attack begins; the shots leave from `fire_tick`.
     pub(crate) async fn laser_start(&mut self, target: i64) -> std::io::Result<()> {
-        let Some(aim) = self.aim_at(target).await else {
+        let Some(aim) = self.target_at(target).await else {
             return Ok(());
         };
-        if let Some(denied) = self.attack_error(target, &aim) {
+        if let Some(denied) = self.refused(target, &aim).await {
             self.reply(denied);
             return Ok(());
         }
@@ -229,8 +245,8 @@ impl Session {
                     npc,
                 } => {
                     // a pilot hit in flight may have reached a safe zone, cloaked or jumped
-                    if npc.is_none() {
-                        let Some(aim) = self.aim_at(target).await else {
+                    if npc.is_none() && !self.at_module(target) {
+                        let Some(aim) = self.target_at(target).await else {
                             continue;
                         };
                         if self.attack_error(target, &aim).is_some() {
@@ -276,13 +292,18 @@ impl Session {
         let Some(target) = self.attacking() else {
             return;
         };
-        let Some(aim) = self.aim_at(target).await else {
+        let Some(aim) = self.target_at(target).await else {
+            if self.at_module(target) {
+                self.laser_stop();
+            }
             *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
             return;
         };
-        let pilot = aim.ship.is_some();
-        if let Some(denied) = self.attack_error(target, &aim) {
-            self.reply(denied);
+        let (pilot, module) = (aim.ship.is_some(), self.at_module(target));
+        if let Some(denied) = self.refused(target, &aim).await {
+            if !module {
+                self.reply(denied);
+            }
             self.laser_stop();
             return;
         }
@@ -363,6 +384,7 @@ impl Session {
                     data: aim.data.as_ref(),
                     friend: foe.is_some()
                         && p.d["pilot"]["factionId"].as_i64() == Some(aim.faction as i64),
+                    structure: module,
                 };
                 let d = shot::laser_damage(c, p, &mut s.fire.gun, &mut s.rng, &ammo, &to);
                 let source = if aim.data.is_some() { "pve" } else { "pvp" };
@@ -374,6 +396,7 @@ impl Session {
                         let k = k * (1.0 + s.laser_taken).max(0.0);
                         (v as f64 * k).round_ties_even() as i64
                     }
+                    None if module => v,
                     None => (v as f64 * k) as i64,
                 };
                 blow = Some(lo_world::Blow {
@@ -404,8 +427,8 @@ impl Session {
         self.fighting(now, 0.0);
         if let Some(blow) = blow {
             self.strike(target, blow, aim.data.as_ref(), now).await;
-            // destroying a pilot ends the attack
-            if pilot && self.aim_at(target).await.is_none() {
+            // destroying a pilot or a module ends the attack
+            if (pilot || module) && self.target_at(target).await.is_none() {
                 self.laser_stop();
             }
             // LF-5 Anchorlock: a chance to slow the target down
@@ -423,6 +446,9 @@ impl Session {
                     source: Some("lf-5-al".into()),
                 });
             }
+        }
+        if module && self.target_at(target).await.is_none() {
+            return;
         }
         // AROL-X fires the selected rocket by itself
         let auto = {
@@ -502,14 +528,17 @@ impl Session {
         };
         let (laser, ammo, normal) = (blow.attack_type == 1, blow.ammo.clone(), blow.damage);
         let kept = 1.0 - blow.lost;
-        let answer = self
-            .map_ask(|reply| lo_world::MapCmd::Strike {
+        let answer = if self.at_module(target) {
+            Some((0, self.station_struck(target, &blow).await))
+        } else {
+            self.map_ask(|reply| lo_world::MapCmd::Strike {
                 player,
                 target: lo_core::EntityId(target.max(0) as u64),
                 blow,
                 reply,
             })
-            .await;
+            .await
+        };
         let Some((dealt, drained)) = answer else {
             return;
         };
@@ -592,14 +621,14 @@ impl Session {
         if !self.can_fire() {
             return Ok(());
         }
-        let Some(aim) = self.aim_at(target).await else {
+        let Some(aim) = self.target_at(target).await else {
             return Ok(());
         };
-        if let Some(denied) = self.attack_error(target, &aim) {
+        if let Some(denied) = self.refused(target, &aim).await {
             self.reply(denied);
             return Ok(());
         }
-        let npc = aim.data.is_some();
+        let (npc, module) = (aim.data.is_some(), self.at_module(target));
         let game = self.game.clone();
         let selected = {
             let p = game.lock();
@@ -608,7 +637,10 @@ impl Session {
         };
         let row = &game.items.e["rockets"][selected.as_str()];
         let special = row.get("special").is_some_and(truthy);
-        if !npc && (special || !row.is_object()) {
+        if special && module && !harms(row) {
+            return Ok(());
+        }
+        if !npc && !module && (special || !row.is_object()) {
             let text = game.shop.reason_text("special_rocket_pvp");
             self.reply(vec![lo_game::shop::Shop::screen(text)]);
             return Ok(());
@@ -648,7 +680,7 @@ impl Session {
                 }
             }
             const PLT: &str = "ammunition_rocket_plt-2021";
-            if npc && rocket != PLT && shot::ammo(p, PLT) > 0 {
+            if (npc || module) && rocket != PLT && shot::ammo(p, PLT) > 0 {
                 let kind = lo_game::tips::EQUIP_YOUR_ROCKETS;
                 msgs.extend(lo_game::tips::show(c.settings, p, kind, &|l| game.log(l)));
             }
@@ -666,7 +698,7 @@ impl Session {
             msgs.push(shot::timer_msg(shot::ROCKET_GROUP, ms, true));
             let own = p.d["pilot"].get("factionId").and_then(Value::as_i64);
             let foreign = own != Some(aim.faction as i64);
-            let dmg = shot::rocket_damage(c, p, &mut s.rng, &rocket, npc, foreign);
+            let dmg = shot::rocket_damage(c, p, &mut s.rng, &rocket, npc, foreign, module);
             if stats::lab_bonus(c.items, p, 1) != 0.0 {
                 msgs.extend(s.lab_spend(p, 1, 1));
             }
@@ -674,7 +706,9 @@ impl Session {
             let k = c.settings.multiplier("player_damage", Some(source));
             let pierce = c.mods.get("shield_penetration").and_then(Value::as_f64);
             let scaled = dmg as f64 * k;
-            let scaled = if npc {
+            let scaled = if module {
+                dmg as f64
+            } else if npc {
                 scaled
             } else {
                 scaled.round_ties_even()
@@ -699,7 +733,7 @@ impl Session {
         self.reply(msgs);
         if let Some(reload) = reload {
             self.reveal(now);
-            if !npc {
+            if aim.ship.is_some() {
                 self.pvp_shot(target, now);
             }
             self.fighting(now, reload + flight);
@@ -779,4 +813,11 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// A special rocket that also damages a structure.
+pub(crate) fn harms(row: &Value) -> bool {
+    ["damage", "shield_damage"]
+        .iter()
+        .any(|k| row.get(*k).is_some_and(truthy))
 }

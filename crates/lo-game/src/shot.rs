@@ -84,6 +84,8 @@ pub struct Target<'a> {
     pub data: Option<&'a Value>,
     /// A pilot of the same company: no home advantage against a friend.
     pub friend: bool,
+    /// A Clan Battle Station's module: neither an alien nor a pilot.
+    pub structure: bool,
 }
 
 /// The game data a shot reads.
@@ -170,8 +172,8 @@ pub fn laser_damage(
     ammo: &str,
     target: &Target,
 ) -> Damage {
-    let pvp = target.data.is_none();
-    let name = (!pvp).then_some(target.name);
+    let pvp = target.data.is_none() && !target.structure;
+    let name = target.data.is_some().then_some(target.name);
     let ship = ship_lasers(p, c.lasers);
     let drones = drone_lasers(p, c.lasers);
     let vlo = if technology::is_active(p, "tech_versus-laser-overdrive", c.now) {
@@ -293,7 +295,7 @@ pub fn laser_damage(
             multiplier = m;
         }
     }
-    let flat = if multiplier != 0.0 {
+    let flat = if multiplier != 0.0 && !target.structure {
         c.lasers.flat_extra(&all, pvp) as i64
     } else {
         0
@@ -355,15 +357,16 @@ pub fn rocket_damage(
     rocket: &str,
     npc: bool,
     foreign: bool,
+    structure: bool,
 ) -> i64 {
     let r = &c.items.e["rockets"][rocket];
     let own = r.get("damage").and_then(num).unwrap_or(1000.0);
-    let base = if npc {
+    let base = if npc || structure {
         own
     } else {
         r.get("pvp_damage").and_then(num).unwrap_or(own)
     };
-    let enemy = if npc || foreign {
+    let enemy = if npc || foreign || structure {
         c.m("enemy_rocket")
     } else {
         0.0

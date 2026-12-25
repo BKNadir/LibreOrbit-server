@@ -616,8 +616,10 @@ impl Session {
                 + own.get("honor").map_or(0.0, of)
                 + ship.get("honor").map_or(0.0, of);
             let skills = game.skill_tree.mods(p);
-            ep *= 1.0 + sum(&boosts, "ep") + mods.get("gate_ep").map_or(0.0, of);
-            honor *= (1.0 + gear) * (1.0 + sum(&boosts, "honor")) * (1.0 + sum(&skills, "honor"));
+            ep *= 1.0 + sum(&boosts, "ep") + p.cbs_mod("ep") + mods.get("gate_ep").map_or(0.0, of);
+            let clan = p.cbs_mod("honor");
+            honor *=
+                (1.0 + gear) * (1.0 + sum(&boosts, "honor") + clan) * (1.0 + sum(&skills, "honor"));
         }
         let times =
             |v: &Value, k: f64| ((v.as_f64().unwrap_or(0.0) * k * 1e8).round() / 1e8) as i64;

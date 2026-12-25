@@ -222,6 +222,16 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::AlienHit { player, alien, amount, attack, asset }) => {
                     state.alien_hit(player, alien, amount, (attack, asset), clock.now());
                 }
+                Some(MapCmd::StationHit { player, station, name, amount, attack, pet }) => match pet {
+                    Some(absorb) => state.station_hits_pet(player, station, (amount, absorb), attack),
+                    None => state.station_hits_ship(player, (station, name), amount, attack, clock.now()),
+                },
+                Some(MapCmd::StationShot { player, alien, station, damage, attack }) => {
+                    state.station_hits_alien(player, alien, damage, (station.0 as i64, attack), clock.now());
+                }
+                Some(MapCmd::PetAt { player, reply }) => {
+                    let _ = reply.send(state.pet_at(player, clock.now()));
+                }
                 Some(MapCmd::PetSelection { player, id, reply }) => {
                     let _ = reply.send(state.pet_selection(player, id));
                 }

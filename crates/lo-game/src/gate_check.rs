@@ -25,6 +25,8 @@ pub struct GateContext {
     pub station: Option<Value>,
     /// The player's company's station (`home_station`).
     pub home: Option<Value>,
+    /// The Clan Battle Station the ship is at (`docking_station`), looked up before each check.
+    pub dock: Option<Value>,
     /// `map_layout.safe_zones`.
     pub safe: Vec<Zone>,
     /// The quest givers' demilitarized zones (`giver_zones`).
@@ -97,6 +99,7 @@ impl GateContext {
             gates,
             station,
             home,
+            dock: None,
             safe,
             givers,
             gate_peace,
@@ -145,11 +148,12 @@ impl GateContext {
         Self::near_any(&self.safe, x, y)
     }
 
-    /// `station_at`: the player's own company's station at this position (an alliance's CBS is not ported).
+    /// `station_at`: the player's own company's station at this position, or the clan's or an ally's battle station (`dock`).
     pub fn station_at(&self, x: f64, y: f64) -> Option<&Value> {
         self.home
-            .as_ref()
-            .filter(|s| (x - f(&s["posX"])).hypot(y - f(&s["posY"])) <= f(&s["peaceRadius"]))
+            .iter()
+            .chain(&self.dock)
+            .find(|s| (x - f(&s["posX"])).hypot(y - f(&s["posY"])) <= f(&s["peaceRadius"]))
     }
 
     /// `in_station`: can the equipment change here (before the combat delay is applied).

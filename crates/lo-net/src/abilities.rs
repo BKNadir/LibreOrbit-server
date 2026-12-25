@@ -1042,6 +1042,8 @@ impl Session {
                             name: "",
                             data: Some(&none),
                             friend: false,
+
+                            structure: false,
                         };
                         shot::laser_damage(c, p, &mut s.fire.gun, &mut s.rng, "", &to).normal as f64
                     });
