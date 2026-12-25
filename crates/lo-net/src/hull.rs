@@ -457,6 +457,7 @@ impl Session {
             shield_damage_taken: m("shield_damage_taken"),
             white_shield: white,
             npc_damage: game.settings.multiplier("npc_damage", Some("map")),
+            wave_damage: game.settings.multiplier("npc_damage", Some("wave")),
             npc_hit: game.settings.multiplier("npc_hit_chance", None),
             hp_floor: floor as i64,
             base_hp: (stats::ship_row(&game.items, p, None)["hp"]

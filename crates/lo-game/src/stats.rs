@@ -131,7 +131,7 @@ pub fn design_mods_in(
 }
 
 /// The active ship's permanent bonus (`ship_mods`).
-fn ship_mods(
+pub fn ship_mods(
     items: &ItemData,
     modules: &ShipModules,
     p: &mut Profile,

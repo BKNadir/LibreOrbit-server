@@ -795,25 +795,43 @@ impl Dispatch {
         msgs
     }
 
-    /// `collect_gate`: `DispatchCollectGateRewardRequest`; only the refusals are ported (the rewards need
-    /// `galaxy_gates.finish`).
-    pub fn collect_gate(&self, p: &mut Profile, f: &Value, now: f64) -> Option<Vec<Msg>> {
+    /// `collect_gate`: `DispatchCollectGateRewardRequest` -> the refusal, or the gate that is back (no longer sent).
+    pub fn collect_gate(&self, p: &mut Profile, f: &Value, now: f64) -> Result<String, Vec<Msg>> {
         self.ensure(p);
         let gid = f.get("gateId").and_then(Value::as_i64).unwrap_or(0);
         let key = Self::by_dispatch_id(gid);
         let Some(key) = key.filter(|k| p.d["dispatch"]["gates"].get(k).is_some()) else {
-            return Some(vec![(
+            return Err(vec![(
                 "DispatchMessageCommand".to_string(),
                 json!({"messageType": 7}),
             )]);
         };
         if now < p.d["dispatch"]["gates"][&key].as_f64().unwrap_or(0.0) {
-            return Some(vec![(
+            return Err(vec![(
                 "DispatchMessageCommand".to_string(),
                 json!({"messageType": 6}),
             )]);
         }
-        None
+        if let Some(sent) = p.d["dispatch"]["gates"].as_object_mut() {
+            sent.shift_remove(&key);
+        }
+        p.mark_dirty();
+        p.ach("dispatch", json!({"incident": "DISPATCH_GATE"}));
+        Ok(key)
+    }
+
+    /// Dispatch Day's multiplier, and what the running events add to a gate that came back.
+    pub fn gate_extras(
+        &self,
+        cal: &EventCalendar,
+        rng: &mut lo_core::pyrandom::Random,
+        now: f64,
+    ) -> (f64, Vec<(String, i64)>) {
+        let day = self.dispatch_day(cal, now);
+        let k = self.d["dispatch_day_multiplier"].as_f64().unwrap_or(1.0);
+        let extra = self.event_ranges("gate", cal, now).into_iter();
+        let extra = extra.map(|(l, r)| (l, rng.randint(r[0], r[1]))).collect();
+        (if day { k } else { 1.0 }, extra)
     }
 
     /// `handle`: the requests ported so far.

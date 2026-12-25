@@ -245,6 +245,8 @@ pub struct Defense {
     pub white_shield: bool,
     /// The panel's multipliers: the aliens' damage and hit chance.
     pub npc_damage: f64,
+    /// The same for the aliens of a gate or a mode.
+    pub wave_damage: f64,
     pub npc_hit: f64,
     /// Anti-AI Emergency Reserves: aliens cannot bring the hull below this.
     pub hp_floor: i64,
@@ -281,6 +283,7 @@ impl Default for Defense {
             shield_damage_taken: 0.0,
             white_shield: false,
             npc_damage: 1.0,
+            wave_damage: 1.0,
             npc_hit: 1.0,
             hp_floor: 0,
             base_hp: 0,
@@ -307,6 +310,24 @@ pub struct NpcSnapshot {
     /// Its current HP and shield (`world.selection` reads the live values).
     pub hp: i64,
     pub shield: i64,
+}
+
+/// A living alien, for a gate's run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Living {
+    pub id: EntityId,
+    pub hp: i64,
+    pub at: Pos,
+    /// Another alien called it.
+    pub helper: bool,
+}
+
+/// What a gate's run changes on one of its aliens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tune {
+    Guard(bool),
+    Shield(bool),
+    Floor(i64),
 }
 
 /// A command from a session to a map.
@@ -644,6 +665,23 @@ pub enum MapCmd {
         kind: Box<crate::alien::AlienKind>,
         pos: Pos,
         reply: tokio::sync::oneshot::Sender<EntityId>,
+    },
+    /// The pilot enters a gate map.
+    OpenGate,
+    /// A gate's wave alien.
+    WaveAlien {
+        kind: Box<crate::alien::AlienKind>,
+        pos: Pos,
+        hold: f64,
+        reply: tokio::sync::oneshot::Sender<EntityId>,
+    },
+    Tune {
+        alien: EntityId,
+        tune: Tune,
+    },
+    /// The aliens still alive.
+    Living {
+        reply: tokio::sync::oneshot::Sender<Vec<Living>>,
     },
     /// The calendar's events here, as this player's session sees them; `spots`: free places for their aliens and boxes.
     Events {

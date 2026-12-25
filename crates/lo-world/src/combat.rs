@@ -4,6 +4,9 @@ use crate::Pos;
 use crate::state::MapState;
 use lo_core::{EntityId, PlayerId};
 
+/// `VisualModifierCommand`: the Insta-Shield.
+const INVINCIBILITY: i64 = 33;
+
 /// The weapon used for one attack.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weapon {
@@ -297,6 +300,95 @@ impl MapState {
         Ok(())
     }
 
+    /// No damage: its helpers live (`world.guarded`), its escort protects it, or nothing can hurt it (Iceterion).
+    pub(crate) fn guarded(&self, id: EntityId) -> bool {
+        let Some(a) = self.aliens.get(&id) else {
+            return false;
+        };
+        let by_helpers = a.kind.abilities.get("invulnerable_while_summons_live");
+        a.guard
+            || a.kind.data["invulnerable"] == true
+            || by_helpers.is_some_and(|v| v.as_bool().unwrap_or(true))
+                && a.children
+                    .iter()
+                    .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0))
+    }
+
+    /// The hull after a hit, not below the alien's floor (`hp_floor`).
+    pub(crate) fn floored(&self, id: EntityId, hp: i64) -> i64 {
+        hp.max(
+            self.aliens
+                .get(&id)
+                .map_or(hp, |a| if a.floor > 0 { a.floor } else { hp }),
+        )
+    }
+
+    /// A gate map: it starts empty and shows every alien, however far.
+    pub fn open_gate(&mut self) {
+        self.clear_population();
+        self.wide = true;
+    }
+
+    /// Every living alien: hull, place, and whether another one called it.
+    pub fn living(&self, now: f64) -> Vec<crate::msg::Living> {
+        let living = self.aliens.values().filter(|a| a.hp > 0);
+        let row = |a: &crate::alien::AlienEntity| crate::msg::Living {
+            id: a.id,
+            hp: a.hp,
+            at: a.pos(now),
+            helper: a.ab.contains_key("helper"),
+        };
+        living.map(row).collect()
+    }
+
+    /// A wave alien; it stands still until `hold`.
+    pub fn wave_alien(
+        &mut self,
+        kind: crate::alien::AlienKind,
+        pos: crate::Pos,
+        hold: f64,
+    ) -> EntityId {
+        let id = self.summon(kind, pos);
+        if let Some(a) = self.aliens.get_mut(&id) {
+            a.summoned = false;
+            a.next_think = hold;
+        }
+        id
+    }
+
+    /// The run's hold on a wave alien: its protection, the shield's look, its hull's floor.
+    pub fn tune_alien(&mut self, id: EntityId, tune: crate::msg::Tune) {
+        let Some(a) = self.aliens.get_mut(&id) else {
+            return;
+        };
+        match tune {
+            crate::msg::Tune::Guard(on) => a.guard = on,
+            crate::msg::Tune::Floor(hp) => a.floor = hp,
+            crate::msg::Tune::Shield(on) => {
+                let look = serde_json::json!({"userId": id.0, "modifier": INVINCIBILITY, "attribute": 0,
+                                              "additionalAttribute": "", "count": i32::from(on), "activated": on});
+                // whoever sees it later gets it with the ship
+                let mut kept = look.clone();
+                kept["_"] = "VisualModifierCommand".into();
+                a.kind.create["modifier"] = if on {
+                    serde_json::json!([kept])
+                } else {
+                    serde_json::json!([])
+                };
+                for p in self.alien_observers(id) {
+                    let class = "VisualModifierCommand";
+                    self.send_only(
+                        p,
+                        vec![crate::msg::OutPacket {
+                            class,
+                            data: look.clone(),
+                        }],
+                    );
+                }
+            }
+        }
+    }
+
     /// An alien of a mode or an event, with an id of the map.
     pub fn summon(&mut self, kind: crate::alien::AlienKind, pos: crate::Pos) -> EntityId {
         let id = self.spawn_alien(kind, crate::Pos::new(pos.x.trunc(), pos.y.trunc()));
@@ -528,18 +620,7 @@ impl MapState {
         }
         // The player's weakness (Emperor Sibelon's damage capsules) lowers the laser and the rocket damage.
         let weak = self.ship(player).map_or(0.0, |s| s.effects.weakness(now));
-        // `invulnerable_while_summons_live` (`world.guarded`): no damage while a helper it summoned lives.
-        let guarded = self.aliens[&target]
-            .kind
-            .abilities
-            .get("invulnerable_while_summons_live")
-            .is_some_and(|v| v.as_bool().unwrap_or(true))
-            && self.aliens[&target]
-                .children
-                .iter()
-                .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0))
-            // Iceterion cannot be hurt at all
-            || self.aliens[&target].kind.data["invulnerable"] == true;
+        let guarded = self.guarded(target);
         let damage = if guarded {
             0
         } else if let Some((shield, hull)) = blow.split {
@@ -577,7 +658,7 @@ impl MapState {
             (damage, to_shield)
         };
         let shield_left = target_shield - to_shield;
-        let hp_left = target_hp - (damage - to_shield);
+        let hp_left = self.floored(target, target_hp - (damage - to_shield));
         let hit = |victim_hp: i64, shield: i64| crate::msg::OutPacket {
             class: "AttackHitCommand",
             data: serde_json::json!({

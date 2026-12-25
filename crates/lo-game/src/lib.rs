@@ -48,6 +48,7 @@ pub mod extras;
 pub mod fever;
 pub mod fiesta;
 pub mod gate_check;
+pub mod gate_run;
 pub mod gates;
 pub mod gm_console;
 pub mod group;

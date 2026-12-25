@@ -1,16 +1,22 @@
 //! Galaxy Gates (OpenOrbit's `galaxy_gates.py`). Ported so far: the profile's gate records (`d`, `fresh`), the
 //! builder's window (`info_cmd`, from the recorded template with the profile's gate values and the period's timed
 //! bonuses), the parts of a gate, the saved spin amount, buying a life and the spins (`spin`, with the draws,
-//! multipliers, rewards and the ABG synchronisation), preparing a gate and buying its lives. The gate portal in X-1
-//! and the gate maps come next.
+//! multipliers, rewards and the ABG synchronisation), preparing a gate, buying its lives, and the portals of X-1 and the gate
+//! maps. The waves are in `gate_run.rs`, the rewards of a completed gate in `lo-net/src/gates.rs`.
 
 use crate::bundles::Msg;
+use crate::extra_portals::{HOME_MAP, MAP_H, MAP_W, home_map};
 use lo_core::settings::truthy;
 use lo_data::GameData;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
 
 static EMPTY: Vec<Value> = Vec::new();
+
+/// The gates' portals: + uid in X-1, + 50 + uid home, + 100 + uid to the next wave.
+const PORTAL_BASE: i64 = 150_900_000;
+/// The shield absorption of a gate alien whose type has none.
+const GATE_ABSORB: f64 = 0.5;
 
 pub const ERR_NONE: i64 = 0;
 pub const ERR_OTHER: i64 = 2;
@@ -32,6 +38,16 @@ enum Spin {
     },
 }
 
+/// The storage name of a gate's loot (`LOOT_IDS`).
+pub fn loot_id(k: &str) -> &str {
+    match k {
+        "abr" => "resource_collectable_axion-beam-regulator",
+        "schism" => "resource_collectable_schism",
+        "green_key" => "resource_booty-key",
+        _ => k,
+    }
+}
+
 pub struct Gates {
     /// `gates.json`: the gates and the builder's spin amounts.
     pub d: Value,
@@ -51,6 +67,176 @@ impl Gates {
             .filter_map(|(k, v)| Some((v["uid"].as_i64()?.to_string(), json!(k))))
             .collect();
         Ok(Gates { d, by_id })
+    }
+
+    /// The gate made of the others' parts (Kronos).
+    pub fn kronos(&self) -> Option<&str> {
+        let mut all = self.d["gates"].as_object()?.iter();
+        all.find(|(_, g)| g.get("sources").is_some())
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// `kronos_part`: up to `n` parts for a completed gate -> `(new, total)`.
+    pub fn kronos_part(&self, p: &mut Profile, key: &str, n: i64) -> Option<(i64, i64)> {
+        let k = self.kronos()?;
+        let most = self.d["gates"][k]["sources"][key].as_i64()?;
+        let rec = &mut p.d["gates"]["gates"][k];
+        let have = rec["source"][key].as_i64().unwrap_or(0);
+        let got = n.min(most - have);
+        if got <= 0 {
+            return None;
+        }
+        rec["source"][key] = json!(have + got);
+        let all = rec["source"].as_object().into_iter().flatten();
+        let total: i64 = all.filter_map(|(_, v)| v.as_i64()).sum();
+        rec["parts"] = (1..=total).collect();
+        p.mark_dirty();
+        Some((got, total))
+    }
+
+    /// `claim_bonus`: the period's bonus of this gate, once (`mark`) -> `(loot, count)`.
+    pub fn claim_bonus(
+        &self,
+        p: &mut Profile,
+        settings: &lo_core::settings::Settings,
+        key: &str,
+        mark: bool,
+        now: f64,
+    ) -> Option<(String, i64)> {
+        let (period, _) = Self::bonus_period(settings, now);
+        if p.d["gates"]["bonus"]["period"] != period {
+            p.d["gates"]["bonus"] = json!({"period": period, "claimed": []});
+            p.mark_dirty();
+        }
+        let row = self.bonus_selection(settings, now).get(key).cloned()?;
+        let taken = p.d["gates"]["bonus"]["claimed"].as_array_mut()?;
+        if taken.iter().any(|k| k == key) {
+            return None;
+        }
+        if mark {
+            taken.push(json!(key));
+            p.mark_dirty();
+        }
+        Some((row[0].as_str()?.to_string(), row[1].as_i64()?))
+    }
+
+    /// The gate played on this map.
+    pub fn on_map(&self, map_id: i64) -> Option<&str> {
+        let mut all = self.d["gates"].as_object()?.iter();
+        let here = |g: &Value| {
+            g["maps"]
+                .as_array()
+                .is_some_and(|m| m.iter().any(|m| *m == map_id))
+        };
+        all.find(|(_, g)| here(g)).map(|(k, _)| k.as_str())
+    }
+
+    /// `wave_map`: the map of the wave (the last one's once all are done).
+    pub fn wave_map(&self, key: &str, wave: i64) -> i64 {
+        let waves = self.d["gates"][key]["waves"].as_array().unwrap_or(&EMPTY);
+        let n = (wave.max(0) as usize).min(waves.len().saturating_sub(1));
+        waves.get(n).and_then(|w| w["map"].as_i64()).unwrap_or(0)
+    }
+
+    pub fn map_size(&self, map_id: i64) -> (i64, i64) {
+        let gate = self.on_map(map_id).unwrap_or("");
+        let own = &self.d["gates"][gate]["sizes"][map_id.to_string()];
+        (
+            own[0].as_i64().unwrap_or(MAP_W),
+            own[1].as_i64().unwrap_or(MAP_H),
+        )
+    }
+
+    fn center(&self, map_id: i64) -> (i64, i64) {
+        let (w, h) = self.map_size(map_id);
+        (w / 2, h / 2)
+    }
+
+    /// `home_portals`: the prepared gates, in the company's X-1.
+    pub fn home_portals(&self, p: &Profile, map_id: i64, station: Option<&Value>) -> Vec<Value> {
+        let home = home_map(p.d["pilot"].get("factionId").and_then(Value::as_i64));
+        if map_id != home {
+            return Vec::new();
+        }
+        let ready = |k: &str| truthy(&p.d["gates"]["gates"][k]["ready"]);
+        let all = self.d["gates"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .enumerate();
+        all.filter(|(_, (k, _))| ready(k))
+            .map(|(i, (k, _))| self.home_portal(p, k, i, home, station))
+            .collect()
+    }
+
+    /// `home_portal`: beside the base towards the middle of the map, five to a circle, or at its known place.
+    fn home_portal(
+        &self,
+        p: &Profile,
+        key: &str,
+        i: usize,
+        home: i64,
+        station: Option<&Value>,
+    ) -> Value {
+        let g = &self.d["gates"][key];
+        let (cx, cy) = ((MAP_W / 2) as f64, (MAP_H / 2) as f64);
+        let at = |k: &str, d: f64| station.and_then(|s| s[k].as_f64()).unwrap_or(d);
+        let (sx, sy) = (at("posX", cx), at("posY", cy));
+        let a = (cy - sy).atan2(cx - sx) + [-0.45, 0.0, 0.45, 0.9, -0.9][i % 5];
+        let dist = self.d["portal_distance"].as_f64().unwrap_or(2200.0) + (i / 5) as f64 * 1400.0;
+        let company = HOME_MAP.iter().find(|h| h.1 == home).map_or(0, |h| h.0);
+        let fixed = &self.d["x1_position"][company.to_string()][key];
+        let x = fixed[0].as_i64().unwrap_or((sx + a.cos() * dist) as i64);
+        let y = fixed[1].as_i64().unwrap_or((sy + a.sin() * dist) as i64);
+        let dest = self.wave_map(
+            key,
+            p.d["gates"]["gates"][key]["wave"].as_i64().unwrap_or(0),
+        );
+        let (ax, ay) = self.center(dest);
+        json!({"gateId": PORTAL_BASE + g["uid"].as_i64().unwrap_or(0), "x": x, "y": y, "target": dest,
+               "designId": g["portal"], "gate": key, "arrival": [ax, ay]})
+    }
+
+    /// `exit_portal`: home from the middle of the gate map, or beside the next wave's portal.
+    pub fn exit_portal(&self, key: &str, map_id: i64, home: i64, side: bool) -> Value {
+        let (x, y) = self.center(map_id);
+        let id = PORTAL_BASE + 50 + self.d["gates"][key]["uid"].as_i64().unwrap_or(0);
+        json!({"gateId": id, "x": if side { x + 700 } else { x }, "y": y, "target": home, "designId": 1,
+               "gate": key, "exit": true, "arrival": "station"})
+    }
+
+    /// `next_portal`: to the next wave, on this map or the gate's next one.
+    pub fn next_portal(&self, key: &str, map_id: i64, dest: i64) -> Value {
+        let g = &self.d["gates"][key];
+        let (x, y) = self.center(map_id);
+        let (ax, ay) = self.center(dest);
+        json!({"gateId": PORTAL_BASE + 100 + g["uid"].as_i64().unwrap_or(0), "x": x - 700, "y": y, "target": dest,
+               "designId": g["portal"], "gate": key, "arrival": [ax, ay]})
+    }
+
+    /// `register_npcs`: the wave aliens as types of the world.
+    pub fn register(&self, types: &mut Map<String, Value>) {
+        for (key, g) in self.d["gates"].as_object().into_iter().flatten() {
+            for (n, w) in g["waves"].as_array().into_iter().flatten().enumerate() {
+                for (i, a) in w["alien_spawns"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
+                    let mut t = json!({
+                        "name": a["display_name"], "model": a["type"], "hp": a["hp"], "shield": a["shield"],
+                        "damage": a["damage"], "speed": a["speed"], "aggressive": true, "reward": a["reward"],
+                        "cargo": a["cargo"], "npc_id": a["npc_id"], "gate": key,
+                        "shield_absorb": a.get("shield_absorb").cloned().unwrap_or(json!(GATE_ABSORB)),
+                    });
+                    if truthy(&a["behavior"]) {
+                        t["behavior"] = a["behavior"].clone();
+                    }
+                    types.insert(crate::gate_run::npc_type(key, n as i64, i), t);
+                }
+            }
+        }
     }
 
     /// `fresh`: a gate's record in the profile.
@@ -354,7 +540,7 @@ impl Gates {
     }
 
     /// `sub_waves`: the client's wave counter after `n` main waves.
-    fn sub_waves(&self, key: &str, n: i64) -> i64 {
+    pub(crate) fn sub_waves(&self, key: &str, n: i64) -> i64 {
         let waves = self.d["gates"][key]["waves"]
             .as_array()
             .cloned()
@@ -407,7 +593,7 @@ impl Gates {
     }
 
     /// `bonus_period`: (index, end) of the timed bonuses, aligned to local midnight.
-    fn bonus_period(settings: &lo_core::settings::Settings, now: f64) -> (i64, f64) {
+    pub fn bonus_period(settings: &lo_core::settings::Settings, now: f64) -> (i64, f64) {
         let hours = settings
             .get("gate_bonus_hours")
             .as_i64()
@@ -420,7 +606,7 @@ impl Gates {
     }
 
     /// `bonus_selection`: this period's bonus gates -> {gate: (loot, count)}.
-    fn bonus_selection(
+    pub fn bonus_selection(
         &self,
         settings: &lo_core::settings::Settings,
         now: f64,
@@ -1012,7 +1198,7 @@ impl Gates {
 
     /// `give`: the rewards into the profile -> client updates.
     #[allow(clippy::too_many_arguments)]
-    fn give(
+    pub fn give(
         &self,
         shop: &crate::shop::Shop,
         items: &crate::items::ItemData,

@@ -250,7 +250,7 @@ impl Loot {
     }
 
     /// `gone`: an owned unique reward or a package all of whose parts are owned.
-    fn gone(&self, p: &Profile, row: &Value) -> bool {
+    pub fn gone(&self, p: &Profile, row: &Value) -> bool {
         let r = row.as_array().map(Vec::as_slice).unwrap_or(&[]);
         if r.first().and_then(Value::as_str) == Some(PACKAGE) {
             return r

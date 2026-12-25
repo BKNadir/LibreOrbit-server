@@ -6,6 +6,7 @@
 mod abilities;
 mod clans;
 mod fire;
+mod gates;
 mod gear;
 mod groups;
 mod hits;
@@ -147,7 +148,7 @@ pub struct Game {
     /// The autopilot's settings data (`autopilot.py`).
     pub autopilot: autopilot::Autopilot,
     /// The Galaxy Gates' data (`galaxy_gates.py`).
-    pub gates: gates::Gates,
+    pub gates: lo_game::gates::Gates,
     /// The Uridium Bank (`bank.py`).
     pub bank: bank::Bank,
     /// The ranking reward tables (`rankings.py`).
@@ -323,7 +324,7 @@ impl Game {
         let cbs_assets = cbs_assets::CbsAssets::load(&data)?;
         let auction = auction::Auction::load(&data)?;
         let autopilot = autopilot::Autopilot::load(&data)?;
-        let gates = gates::Gates::load(&data)?;
+        let gates = lo_game::gates::Gates::load(&data)?;
         let bank = bank::Bank::load(&data, settings.clone())?;
         let rankings = rankings::Rankings::load(&data)?;
         let daily_months = data
@@ -445,6 +446,8 @@ impl Game {
             now,
             self.labyrinth.entry(&self.links, &self.cal, now, rng),
         );
+        let own = self.gates.home_portals(p, map_id, station);
+        candidates.splice(0..0, own);
         candidates.extend(self.labyrinth_portals(map_id, fac));
         candidates.extend(self.arena.portals(&self.links, p, map_id, station));
         candidates.extend(self.expedition.portals(&self.links, p, map_id));
@@ -555,6 +558,8 @@ impl Game {
             managed: false,
             tip: tip.to_string(),
             abilities,
+            gate: false,
+            permanent: false,
         })
     }
 
@@ -647,8 +652,13 @@ impl Game {
                     managed: d.get("managed").is_some_and(truthy),
                     tip: tip.clone(),
                     abilities: self.world_data.ability_for(d),
+                    gate: false,
+                    permanent: false,
                 },
             );
+        }
+        for kind in out.values_mut() {
+            tough(kind, &self.settings, "map");
         }
         out
     }
@@ -689,6 +699,8 @@ impl Game {
             managed: true,
             tip: tip.to_string(),
             abilities: Value::Null,
+            gate: false,
+            permanent: false,
         })
     }
 
@@ -1143,6 +1155,186 @@ struct DeathCtx {
     options: Vec<Value>,
 }
 
+/// The panel's hull multiplier (`npc_hp`) on an alien of the map or of a wave.
+pub(crate) fn tough(kind: &mut lo_world::AlienKind, settings: &Settings, place: &str) {
+    let k = settings.multiplier("npc_hp", Some(place));
+    if kind.friendly {
+        return;
+    }
+    let of = |name: &str| kind.data.get(name).and_then(Value::as_f64);
+    if let Some(hp) = of("hp") {
+        kind.hp = ((hp * k) as i64).max(1);
+    }
+    if let Some(shield) = of("shield") {
+        kind.shield = ((shield * k) as i64).min(i64::from(i32::MAX));
+    }
+}
+
+/// `world.repair_options`: what the death screen offers. `gate`: on a gate map, the lives left and in Hades the seconds to come back.
+pub(crate) fn death_ctx(
+    game: &Player,
+    pos: lo_world::Pos,
+    portals: Vec<lo_world::Pos>,
+    gate: Option<(i64, Option<i64>)>,
+) -> DeathCtx {
+    // `world.repair_offers`: the station is free; the portal and the spot cost uridium
+    // unless a repair coupon or a free-repair map covers them.
+    let (uridium, vouchers, map_id, fever) = {
+        let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            p.d["pilot"]
+                .get("uridium")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            p.d["gates"]
+                .get("voucher")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .max(0),
+            p.d["position"]["mapId"].as_i64().unwrap_or(1),
+            lo_game::fever::Fever::free_repair(&p),
+        )
+    };
+    let map_free = game.world_data.cfg["maps"][map_id.to_string()]["free_repair"]
+        .as_bool()
+        .unwrap_or(false);
+    let free = map_free || fever || vouchers > 0;
+    let death = &game.items.e["death_screen"];
+    let k = game.settings.multiplier("repair_cost", None);
+    let portal_price = (death["portal_uridium"].as_f64().unwrap_or(0.0) * k).round() as i64;
+    let place_price = (death["in_place_uridium"].as_f64().unwrap_or(0.0) * k).round() as i64;
+    let mut offers = vec![(1i64, 0i64)];
+    match gate {
+        Some((_, Some(_))) => offers.push((gates::REPAIR_RAID_GATE, 0)),
+        Some(_) => {}
+        None => {
+            if !portals.is_empty() {
+                offers.push((2, if free { 0 } else { portal_price }));
+            }
+            offers.push((3, if free { 0 } else { place_price }));
+        }
+    }
+    let lives = gate.map_or(0, |g| g.0);
+    let voucher_texts = vouchers > 0 && !map_free && !fever;
+    let mut options = Vec::new();
+    for (kind, price) in &offers {
+        let (mut desc, tooltip, mut btn, mut count) = match *kind {
+            1 if gate.is_some() => (
+                if lives > 0 {
+                    "desc_killscreen_free_repair_cause_galaxygate_lives"
+                } else {
+                    "desc_killscreen_free_repair_cause_galaxygate"
+                },
+                "ttip_killscreen_basic_repair",
+                "btn_killscreen_repair_for_free",
+                lives,
+            ),
+            gates::REPAIR_RAID_GATE => (
+                "desc_killscreen_free_repair_cause_hadesgate",
+                "ttip_killscreen_repair_hadesgate",
+                "btn_killscreen_repair_for_free",
+                lives,
+            ),
+            1 => (
+                "desc_killscreen_free_repair_cause_unknown",
+                "ttip_killscreen_basic_repair",
+                "btn_killscreen_repair_for_free",
+                *price,
+            ),
+            2 => (
+                "desc_killscreen_repair_gate",
+                "ttip_killscreen_repair_jumpgate",
+                "btn_killscreen_repair_for_uri",
+                *price,
+            ),
+            _ => (
+                "desc_killscreen_repair_location",
+                "ttip_killscreen_repair_location",
+                "btn_killscreen_repair_for_uri",
+                *price,
+            ),
+        };
+        if matches!(*kind, 2 | 3) && voucher_texts {
+            desc = if vouchers == 1 {
+                "desc_killscreen_repair_voucher_s"
+            } else {
+                "desc_killscreen_repair_voucher_p"
+            };
+            btn = "btn_killscreen_repair_voucher";
+            count = vouchers;
+        }
+        let mut addon = loc_key("");
+        if let (gates::REPAIR_RAID_GATE, Some((_, Some(left)))) = (*kind, gate) {
+            addon = loc_count("desc_killscreen_option_available_countdown_hadesgate", left);
+            addon["wildCardReplacements"][0]["wildcard"] = json!("%COUNTDOWN%");
+        }
+        options.push(json!({
+            "_": "KillScreenOptionModule",
+            "repairType": {"_": "KillScreenOptionTypeModule", "repairTypeValue": kind},
+            "price": {"_": "PriceModule", "type": 1, "amount": price},
+            "affordableForPlayer": uridium >= *price,
+            "cooldownTime": 0,
+            "descriptionKey": loc_count(desc, count),
+            "descriptionKeyAddon": addon,
+            "toolTipKey": loc_key(tooltip),
+            "buttonKey": loc_count(btn, count),
+        }));
+    }
+    DeathCtx {
+        pos,
+        portals,
+        offers,
+        options,
+    }
+}
+
+/// `world.hero_death`: the death screen; the P.E.T. stops with its ship.
+pub(crate) fn death_msgs(
+    game: &Player,
+    shown_before: &std::sync::atomic::AtomicBool,
+    pet_active: &std::sync::atomic::AtomicBool,
+    killer_name: &str,
+    cause: i64,
+    ctx: &DeathCtx,
+) -> Vec<Msg> {
+    // game.py's death screen: the free repair at the station is the option it shows; a
+    // second screen clears the options the client still holds (`world.hero_death`).
+    let mut msgs = Vec::new();
+    if shown_before.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        msgs.push((
+            "KillScreenUpdateCommand".to_string(),
+            json!({"options": []}),
+        ));
+    }
+    let shown = if killer_name.is_empty() {
+        "?".to_string()
+    } else {
+        killer_name.to_string()
+    };
+    game.log(&format!("   player destroyed ({shown}): death screen"));
+    msgs.push((
+        "KillScreenPostCommand".to_string(),
+        json!({
+            "killerName": killer_name,
+            "killerEpppLink": "",
+            "playerShipAlias": game.lock().ship_look(None),
+            "cause": {"_": "DestructionTypeModule", "cause": cause},
+            "options": ctx.options,
+        }),
+    ));
+    // the P.E.T. stops with its ship (`pet.hero_died`: deactivate).
+    if pet_active.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let (pid, init) = {
+            let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
+            (lo_game::pet::uid(&p), lo_game::pet::init_msg(&p))
+        };
+        msgs.push(("PetDeactivationCommand".to_string(), json!({"petId": pid})));
+        msgs.push(("ShipRemoveCommand".to_string(), json!({"userId": pid})));
+        msgs.push(init);
+    }
+    msgs
+}
+
 /// A client connection.
 struct Session {
     game: Arc<Player>,
@@ -1299,6 +1491,11 @@ struct Session {
     /// Spaceball: the ball, its goals and the prize boxes the session grants.
     spaceball: lo_game::spaceball::Spaceball,
     visit: Option<labyrinth::Visit>,
+    gate_visit: Option<gates::Visit>,
+    /// What the gate's run asked for before the map was there.
+    gate_todo: Vec<lo_game::gate_run::Act>,
+    /// When the first wave of a gate began.
+    gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
     ball_id: Arc<Mutex<Option<u64>>>,
     ball_hits: Arc<Mutex<std::collections::VecDeque<(f64, i64, i64)>>>,
@@ -1356,6 +1553,10 @@ enum FromMap {
     Group(Vec<Msg>),
     /// The ship was destroyed.
     Fell,
+    /// Destroyed on a gate map: the killer's name, the cause and the place.
+    GateFell(String, i64, lo_world::Pos),
+    /// Hades: the time to come back is over.
+    RaidOver,
     /// The calendar's events on this map.
     MapEvent(lo_world::events::Counts, lo_world::events::News),
     /// A group member's ability repairs the ship.
@@ -1495,6 +1696,9 @@ impl Session {
             station_assets: None,
             spaceball: lo_game::spaceball::Spaceball::new(),
             visit: None,
+            gate_visit: None,
+            gate_todo: Vec::new(),
+            gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
             ball_hits: Arc::new(Mutex::new(std::collections::VecDeque::new())),
@@ -2218,6 +2422,7 @@ impl Session {
                     self.assets_tick().await;
                     self.labyrinth_tick(now).await;
                     self.map_events_tick(now);
+                    self.gate_tick(now).await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -2268,6 +2473,10 @@ impl Session {
                         FromMap::Group(msgs) => self.group_told(msgs).await,
                         FromMap::Fell => self.group_death().await,
                         FromMap::Heal(h) => self.healed(h),
+                        FromMap::GateFell(killer, cause, pos) => {
+                            self.gate_death(killer, cause, pos, lo_core::pytime::now()).await;
+                        }
+                        FromMap::RaidOver => self.raid_over(lo_core::pytime::now()),
                         FromMap::MapEvent(counts, news) => {
                             self.map_event(counts, news, lo_core::pytime::now());
                         }
@@ -4494,24 +4703,13 @@ impl Session {
                 Ok(())
             }
             "DispatchCollectGateRewardRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    let now = lo_core::pytime::now();
-                    game.dispatch.collect_gate(&mut p, &f, now)
-                };
-                match msgs {
-                    Some(msgs) => {
-                        let note =
-                            format!("{}: {name}", name.split("Request").next().unwrap_or(name));
-                        self.send_bundle(msgs, &note).await
-                    }
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
-                }
+                let f = d.msg.to_json(true);
+                let msgs = self.collect_gate(&f, lo_core::pytime::now());
+                self.send_bundle(
+                    msgs,
+                    "DispatchCollectGateReward: DispatchCollectGateRewardRequest",
+                )
+                .await
             }
             "DispatchSendRetrieverRequest"
             | "DispatchInstantCompleteRequest"
@@ -6555,6 +6753,7 @@ impl Session {
                 if let Some(seen) = sent {
                     self.gates_sent = Some(seen);
                 }
+                self.gate_prepared();
                 self.send_bundle(msgs, "gate builder: prepare").await
             }
             "GalaxyGateBuilderSaveSpinAmountRequest" => {
@@ -6981,6 +7180,12 @@ impl Session {
                     .map(|c| c.offers.clone())
                     .unwrap_or_else(|| vec![(1, 0)]);
                 let Some(price) = offers.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p) else {
+                    self.game
+                        .log(&format!("   no repair: option {kind}, price None"));
+                    if self.gate_visit.is_some() {
+                        self.raid_over(now);
+                        return Ok(());
+                    }
                     if let Some(ctx) = &ctx {
                         let msgs = vec![(
                             "KillScreenUpdateCommand".to_string(),
@@ -7043,7 +7248,7 @@ impl Session {
                     .as_bool()
                     .unwrap_or(false);
                 // a repair coupon covers the portal and the spot (unless the map already repairs for free)
-                let coupon = kind != 1 && vouchers > 0 && !map_free && !fever;
+                let coupon = matches!(kind, 2 | 3) && vouchers > 0 && !map_free && !fever;
                 if kind == 1 {
                     let msgs = {
                         let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -7084,7 +7289,18 @@ impl Session {
                 let Some(ctx) = &ctx else {
                     return Ok(());
                 };
+                let back = if kind == gates::REPAIR_RAID_GATE {
+                    self.gate_revive(now).await
+                } else {
+                    None
+                };
                 let (hp, shield, x, y, protection) = match kind {
+                    gates::REPAIR_RAID_GATE => {
+                        let Some(spot) = back else {
+                            return Ok(());
+                        };
+                        (hp_max, shield_max, spot.x, spot.y, 0.0)
+                    }
                     2 => {
                         let Some(spot) = ctx
                             .portals
@@ -7160,6 +7376,7 @@ impl Session {
                 }
                 let label = match kind {
                     2 => "at_portal",
+                    gates::REPAIR_RAID_GATE => "run option 7",
                     _ => "in_place",
                 };
                 self.game.log(&format!(
@@ -9753,133 +9970,15 @@ impl Session {
                             ..
                         } => {
                             let _ = events2.send(FromMap::Fell);
-                            let portals = gates.clone();
-                            // game.py's death screen: the free repair at the station is the option it shows; a
-                            // second screen clears the options the client still holds (`world.hero_death`).
-                            let mut msgs = Vec::new();
-                            if kill2.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                                msgs.push((
-                                    "KillScreenUpdateCommand".to_string(),
-                                    json!({"options": []}),
-                                ));
+                            if game2.gates.on_map(map_id).is_some() {
+                                let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
+                                let _ = events2.send(fell);
+                                continue;
                             }
-                            let shown = if killer_name.is_empty() {
-                                "?".to_string()
-                            } else {
-                                killer_name.clone()
-                            };
-                            game2.log(&format!("   player destroyed ({shown}): death screen"));
-                            // `world.repair_offers`: the station is free; the portal and the spot cost uridium
-                            // unless a repair coupon or a free-repair map covers them.
-                            let (uridium, vouchers, map_id, fever) = {
-                                let p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                (
-                                    p.d["pilot"]
-                                        .get("uridium")
-                                        .and_then(Value::as_i64)
-                                        .unwrap_or(0),
-                                    p.d["gates"]
-                                        .get("voucher")
-                                        .and_then(Value::as_i64)
-                                        .unwrap_or(0)
-                                        .max(0),
-                                    p.d["position"]["mapId"].as_i64().unwrap_or(1),
-                                    lo_game::fever::Fever::free_repair(&p),
-                                )
-                            };
-                            let map_free =
-                                game2.world_data.cfg["maps"][map_id.to_string()]["free_repair"]
-                                    .as_bool()
-                                    .unwrap_or(false);
-                            let free = map_free || fever || vouchers > 0;
-                            let death = &game2.items.e["death_screen"];
-                            let k = game2.settings.multiplier("repair_cost", None);
-                            let portal_price = (death["portal_uridium"].as_f64().unwrap_or(0.0) * k)
-                                .round() as i64;
-                            let place_price = (death["in_place_uridium"].as_f64().unwrap_or(0.0)
-                                * k)
-                                .round() as i64;
-                            let mut offers = vec![(1i64, 0i64)];
-                            if !portals.is_empty() {
-                                offers.push((2, if free { 0 } else { portal_price }));
-                            }
-                            offers.push((3, if free { 0 } else { place_price }));
-                            let voucher_texts = vouchers > 0 && !map_free && !fever;
-                            let mut options = Vec::new();
-                            for (kind, price) in &offers {
-                                let (mut desc, tooltip, mut btn, mut count) = match *kind {
-                                    1 => (
-                                        "desc_killscreen_free_repair_cause_unknown",
-                                        "ttip_killscreen_basic_repair",
-                                        "btn_killscreen_repair_for_free",
-                                        *price,
-                                    ),
-                                    2 => (
-                                        "desc_killscreen_repair_gate",
-                                        "ttip_killscreen_repair_jumpgate",
-                                        "btn_killscreen_repair_for_uri",
-                                        *price,
-                                    ),
-                                    _ => (
-                                        "desc_killscreen_repair_location",
-                                        "ttip_killscreen_repair_location",
-                                        "btn_killscreen_repair_for_uri",
-                                        *price,
-                                    ),
-                                };
-                                if *kind != 1 && voucher_texts {
-                                    desc = if vouchers == 1 {
-                                        "desc_killscreen_repair_voucher_s"
-                                    } else {
-                                        "desc_killscreen_repair_voucher_p"
-                                    };
-                                    btn = "btn_killscreen_repair_voucher";
-                                    count = vouchers;
-                                }
-                                options.push(json!({
-                                    "_": "KillScreenOptionModule",
-                                    "repairType": {"_": "KillScreenOptionTypeModule", "repairTypeValue": kind},
-                                    "price": {"_": "PriceModule", "type": 1, "amount": price},
-                                    "affordableForPlayer": uridium >= *price,
-                                    "cooldownTime": 0,
-                                    "descriptionKey": loc_count(desc, count),
-                                    "descriptionKeyAddon": loc_key(""),
-                                    "toolTipKey": loc_key(tooltip),
-                                    "buttonKey": loc_count(btn, count),
-                                }));
-                            }
-                            *death2.lock().unwrap_or_else(|e| e.into_inner()) = Some(DeathCtx {
-                                pos,
-                                portals,
-                                offers,
-                                options: options.clone(),
-                            });
-                            msgs.push((
-                                "KillScreenPostCommand".to_string(),
-                                json!({
-                                    "killerName": killer_name,
-                                    "killerEpppLink": "",
-                                    "playerShipAlias": game2.lock().ship_look(None),
-                                    "cause": {"_": "DestructionTypeModule", "cause": cause},
-                                    "options": options.clone(),
-                                }),
-                            ));
-                            // the P.E.T. stops with its ship (`pet.hero_died`: deactivate).
-                            if pet2.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                let (pid, init) = {
-                                    let p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());
-                                    (lo_game::pet::uid(&p), lo_game::pet::init_msg(&p))
-                                };
-                                msgs.push((
-                                    "PetDeactivationCommand".to_string(),
-                                    json!({"petId": pid}),
-                                ));
-                                msgs.push((
-                                    "ShipRemoveCommand".to_string(),
-                                    json!({"userId": pid}),
-                                ));
-                                msgs.push(init);
-                            }
+                            let ctx = death_ctx(&game2, pos, gates.clone(), None);
+                            let cause = i64::from(cause);
+                            let msgs = death_msgs(&game2, &kill2, &pet2, &killer_name, cause, &ctx);
+                            *death2.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
                             if tx2.send(game2.encode_msgs(msgs)).is_err() {
                                 break;
                             }
@@ -10066,7 +10165,7 @@ impl Session {
                 if !n.alive {
                     continue;
                 }
-                let kind = lo_world::AlienKind {
+                let mut kind = lo_world::AlienKind {
                     name: n
                         .d
                         .get("name")
@@ -10159,7 +10258,10 @@ impl Session {
                     managed: n.d.get("managed").is_some_and(truthy),
                     tip: n.tip.clone(),
                     abilities: game.world_data.ability_for(&n.d),
+                    gate: false,
+                    permanent: false,
                 };
+                tough(&mut kind, &game.settings, "map");
                 let (x, y) = n.mover.pos(now);
                 // Test hook: the scenario script reads the aliens' positions from gs.log.
                 if std::env::var_os("LO_DEBUG_NPCS").is_some() {
@@ -10214,6 +10316,7 @@ impl Session {
             self.tech = tech::Tech::new(game, map_id, now);
             self.abilities = abilities::Abilities::new(game, now);
         }
+        self.gate_enter(map_id, now);
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
         }

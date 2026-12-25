@@ -568,6 +568,7 @@ impl MapState {
         e.summoned = true;
         e.engaged = player;
         e.next_think = now;
+        e.ab.insert("helper".into(), 1.0);
         self.aliens.insert(id, e);
         Some(id)
     }
@@ -759,6 +760,14 @@ impl MapState {
             return false;
         };
         let has = |k: &str| a.kind.abilities.get(k).is_some();
+        if a.kind.gate {
+            return !(a.kind.permanent
+                || a.summoned
+                || a.kind.passive
+                || a.kind.speed <= 0.0
+                || has("kamikaze_threshold")
+                || has("player_speed"));
+        }
         let special = self.low_hp["special"].as_array().into_iter().flatten();
         !(self.low_hp["never"].as_bool().unwrap_or(false)
             || a.summoned
@@ -770,6 +779,17 @@ impl MapState {
             || special
                 .filter_map(serde_json::Value::as_str)
                 .any(|t| t == a.kind.tip))
+    }
+
+    /// A gate map: the nearer of its top left and bottom right corners.
+    fn corner(&self, here: Pos, margin: f64) -> Pos {
+        let (w, h) = self.map_size;
+        let (a, b) = (Pos::new(margin, margin), Pos::new(w - margin, h - margin));
+        if here.distance(b) < here.distance(a) {
+            b
+        } else {
+            a
+        }
     }
 
     /// `alien.flee_spot`: the edge point farthest from the ship, without going through a zone; else where it is.
@@ -865,7 +885,12 @@ impl MapState {
                 let Some(ppos) = away else {
                     continue;
                 };
-                let target = self.flee_spot(x.pos, ppos, f(&low["edge_margin"]));
+                let margin = f(&low["edge_margin"]);
+                let target = if self.aliens.get(&id).is_some_and(|a| a.kind.gate) {
+                    self.corner(x.pos, margin)
+                } else {
+                    self.flee_spot(x.pos, ppos, margin)
+                };
                 self.log(format!(
                     "   {} fleeing at low HP (HP %{})",
                     x.name,
@@ -939,7 +964,9 @@ impl MapState {
             if now >= st.reload && now - x.last_hit >= cooldown && hp_sec > 0.0 {
                 let gain = (x.max_hp as f64 * hp_sec) as i64;
                 if let Some(a) = self.aliens.get_mut(&id) {
-                    a.hp = (a.hp + gain).min(x.max_hp);
+                    if !a.kind.gate {
+                        a.hp = (a.hp + gain).min(x.max_hp);
+                    }
                     let more = (x.max_shield as f64 * shield_sec) as i64;
                     a.shield = (a.shield + more).min(x.max_shield);
                     if let Some(st) = a.flee.as_mut() {

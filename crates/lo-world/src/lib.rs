@@ -21,8 +21,8 @@ pub use combat::{Aim, AimedShip, Around, AttackResult, Blow, Near, NearShip, Wea
 pub use loot::{BoxEntity, MineEntity, OreEntity};
 pub use loot::{Found, Placed};
 pub use msg::{
-    Defense, MapCmd, NpcSnapshot, OutPacket, Part, PeaceZone, RewardDelta, SessionMsg,
-    ShipSnapshot, Stance, Ties,
+    Defense, Living, MapCmd, NpcSnapshot, OutPacket, Part, PeaceZone, RewardDelta, SessionMsg,
+    ShipSnapshot, Stance, Ties, Tune,
 };
 pub use state::{MapState, Portal, ShipEntity};
 
@@ -371,6 +371,14 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 }
                 Some(MapCmd::Summon { kind, pos, reply }) => {
                     let _ = reply.send(state.summon(*kind, pos));
+                }
+                Some(MapCmd::OpenGate) => state.open_gate(),
+                Some(MapCmd::WaveAlien { kind, pos, hold, reply }) => {
+                    let _ = reply.send(state.wave_alien(*kind, pos, hold));
+                }
+                Some(MapCmd::Tune { alien, tune }) => state.tune_alien(alien, tune),
+                Some(MapCmd::Living { reply }) => {
+                    let _ = reply.send(state.living(clock.now()));
                 }
                 Some(MapCmd::Events { player, plan, spots, respawn }) => state.set_events(player, *plan, spots, respawn),
                 Some(MapCmd::AlienMine { order, at, limit }) => {

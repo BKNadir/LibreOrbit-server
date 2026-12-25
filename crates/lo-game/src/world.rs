@@ -105,11 +105,20 @@ impl WorldData {
 
     /// The abilities of a type (`alien_abilities.json` by the client `npc_id`).
     pub fn ability_for(&self, d: &Value) -> Value {
-        d.get("npc_id")
+        let of_id = d
+            .get("npc_id")
             .and_then(Value::as_i64)
             .and_then(|id| self.abilities.get(id.to_string()))
             .cloned()
-            .unwrap_or(Value::Null)
+            .unwrap_or(Value::Null);
+        // the type's own come first; a null turns one off
+        let Some(own) = d.get("behavior").and_then(Value::as_object) else {
+            return of_id;
+        };
+        let mut all = of_id.as_object().cloned().unwrap_or_default();
+        all.extend(own.clone());
+        all.retain(|_, v| !v.is_null());
+        Value::Object(all)
     }
 
     pub fn load(data: &GameData) -> Result<WorldData, String> {
@@ -121,6 +130,7 @@ impl WorldData {
             .map_err(|e| format!("event_gates.json: {e}"))?;
         if let Some(types) = cfg["types"].as_object_mut() {
             crate::labyrinth::register(&gates, types);
+            crate::gates::Gates::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

@@ -106,7 +106,7 @@ impl Session {
     }
 
     /// The shop's reward function (`self.grant`).
-    fn grant(&mut self, p: &mut Profile, loot: &str, n: i64, now: f64) -> Vec<Msg> {
+    pub(crate) fn grant(&mut self, p: &mut Profile, loot: &str, n: i64, now: f64) -> Vec<Msg> {
         let game = self.game.clone();
         game.shop
             .reward(

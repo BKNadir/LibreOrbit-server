@@ -219,6 +219,8 @@ pub struct MapState {
     pub(crate) next_lure: f64,
     pub(crate) mine_seq: u64,
     pub(crate) events_here: crate::events::Events,
+    /// Every alien is shown, however far (a gate map).
+    pub(crate) wide: bool,
     /// The singularity's golden vortex visual is on (`alien.singularity_visual`), and for whom.
     sing_visual: bool,
     sing_player: Option<PlayerId>,
@@ -281,6 +283,7 @@ impl MapState {
             next_lure: 0.0,
             mine_seq: 0,
             events_here: Default::default(),
+            wide: false,
             sing_visual: false,
             sing_player: None,
             mirror_end: 0.0,
@@ -871,7 +874,7 @@ impl MapState {
         };
         let seen = self.alien_visible.contains(&(player, id));
         let pos = alien.pos(now);
-        if !seen && pos.distance(ship.pos(now)) > self.sight * ship.vision {
+        if !seen && !self.wide && pos.distance(ship.pos(now)) > self.sight * ship.vision {
             return;
         }
         let mut data = alien.kind.create.clone();
@@ -971,7 +974,15 @@ impl MapState {
         }
         let d = &ship.defense;
         let alien = cause == 1;
-        let k = if alien { d.npc_damage } else { 1.0 };
+        let of_wave = killer
+            .as_ref()
+            .and_then(|(id, _)| self.aliens.get(id))
+            .is_some_and(|a| a.kind.hunt);
+        let k = match (alien, of_wave) {
+            (true, true) => d.wave_damage,
+            (true, false) => d.npc_damage,
+            _ => 1.0,
+        };
         let raw = amount.max(0) as f64 * k;
         let amount = if ship.effects.invulnerable(now) {
             0
@@ -1418,9 +1429,10 @@ impl MapState {
             return;
         };
         let (hp, shield, absorb) = (alien.hp, alien.shield, alien.kind.shield_absorb);
+        let damage = if self.guarded(target) { 0 } else { damage };
         let to_shield = (((damage as f64) * absorb.clamp(0.0, 1.0)).round() as i64).min(shield);
         let shield_left = shield - to_shield;
-        let hp_left = hp - (damage - to_shield);
+        let hp_left = self.floored(target, hp - (damage - to_shield));
         let hit = OutPacket {
             class: "AttackHitCommand",
             data: json!({
@@ -3462,7 +3474,7 @@ impl MapState {
             };
             for (id, alien) in &self.aliens {
                 let pos = alien.pos(now);
-                if pos.distance(*ship_pos) > self.sight * ship.vision {
+                if !self.wide && pos.distance(*ship_pos) > self.sight * ship.vision {
                     continue;
                 }
                 let seen = self.alien_visible.contains(&(*player, *id));

@@ -36,6 +36,10 @@ pub struct AlienKind {
     /// A wave alien (gate, mode): always after the nearest ship, whatever its aggression and the distance, and it
     /// does not wander (`world.py: n.hunt`).
     pub hunt: bool,
+    /// A gate map's wave alien (`n.gate`): at low hull it flees to a corner, and it steps back onto its circle.
+    pub gate: bool,
+    /// The wave's boss (`Run.keep`): it does not flee.
+    pub permanent: bool,
     /// A passive alien (`world.py: n.passive`): does not chase and does not fire (Infiltration's commandos).
     pub passive: bool,
     /// A hidden alien (`world.py: n.hidden`): the client gets `cloaked` and the hit reveals it (`0|n|INV`).
@@ -57,6 +61,9 @@ pub struct AlienKind {
     /// `alien_abilities.json`'s behaviour of the type (`n.behavior`).
     pub abilities: Value,
 }
+
+/// A wave alien this far off its circle steps back onto it.
+const RING_SLACK: f64 = 10.0;
 
 /// The low-HP flight: the corner it runs to, whether it has parked, and its next regeneration.
 #[derive(Clone, Debug)]
@@ -186,6 +193,10 @@ pub struct AlienEntity {
     pub engaged: Option<PlayerId>,
     /// A roaming alien flies straight there, to arrive at that time; it chases nobody (`n.route`).
     pub route: Option<(Pos, f64)>,
+    /// Protected by its escort: no damage.
+    pub guard: bool,
+    /// Its hull does not go below this (`hp_floor`).
+    pub floor: i64,
     /// The destination of its last move and its duration (`MoveCommand.timeToTarget`), 0 when it stands still.
     pub goal: Option<(f64, f64, i64)>,
     /// Its timed effects (`status_effects.py`: slow, frozen, poison, damage bonus …).
@@ -216,6 +227,8 @@ impl AlienEntity {
             pending_hit: None,
             engaged: None,
             route: None,
+            guard: false,
+            floor: 0,
             goal: None,
             ab: std::collections::HashMap::new(),
             children: std::collections::HashSet::new(),
@@ -391,10 +404,12 @@ impl AlienEntity {
             let (keep, near) = (keep * k, (keep + 150.0).min(450.0) * k);
             self.next_think = now + 1.0;
             self.goal = None;
-            if d <= near || self.speed() <= 0.0 || self.effects.immobile(now) {
+            let off = self.kind.gate && (d - keep).abs() > RING_SLACK && self.mover.t1 <= now;
+            if (d <= near && !off) || self.speed() <= 0.0 || self.effects.immobile(now) {
                 // in position, immobile (Cubikon, Behemoth) or held in place (Aurum cannon): it fires from where it stands
                 return false;
             }
+            let spread = if off && d <= near { 0.0 } else { spread };
             let a = (here.y - ship.y).atan2(here.x - ship.x) + spread;
             let to = in_map(ship.x + a.cos() * keep, ship.y + a.sin() * keep);
             // the pilot fights on in the zone: the alien follows him in; else it stays out

@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **49 complets**, 41 partiels,
-  31 à faire.
+- Modules Python : **50 complets**, 41 partiels,
+  30 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -132,7 +132,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 ### 1.11 `dispatch.py` (9)
 
 - [x] `DispatchBuySlotRequest` — `tools/game_diff` dispatch_buyslot (trois achats puis refus de slot maximum avec `--money` : messages, `DispatchSlotInfoCommand` et journal identiques)
-- [x] `DispatchCollectGateRewardRequest` — `tools/game_diff` dispatch_collectgate (refus : porte inconnue, pas encore prête — identiques) ; récompenses de fin de porte non portées (`galaxy_gates.finish`)
+- [x] `DispatchCollectGateRewardRequest` — `tools/game_diff` dispatch_collectgate (refus : porte inconnue, pas encore prête — identiques) ; porte revenue et ses récompenses : `tools/gate_diff`
 - [x] `DispatchCollectRetrieverRequest` — `tools/game_diff` dispatch_collect (slot inconnu, pas encore prêt : `DispatchMessageCommand` identiques ; succès aléatoire avec primes de la boutique, non comparable octet pour octet)
 - [x] `DispatchGetGateListRequest` — `tools/game_diff` dispatch_gates (les dix portes, états et durées identiques octet pour octet)
 - [x] `DispatchGetRetrieverListRequest` — `tools/game_diff` dispatch_retrievers (statuts 0 et 1 : `DispatchGetRetrieverListCommand` et `DispatchActiveEventCommand` identiques octet pour octet)
@@ -174,12 +174,12 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `DisplaySettingsRequest` — `tools/game_diff` display_settings (`MenuInitializationCommand` des barres reconstruit, identique octet pour octet ; l'achèvement « display » n'envoie rien dans le fork)
 - [x] `EggTriggerRequest` — `tools/game_diff` egg_trigger (aucune réponse ni journal, comme le fork : `SILENT` et `UNLOGGED`)
 - [x] `EvoucherHistoryListRequest` — `tools/game_diff` evoucher (`EvoucherHistoryListCommand` liste vide identique)
-- [x] `GalaxyGateBuilderBuyLifeRequest` — `tools/game_diff` gate_life (refus ; avec `--gate-built --money`, cinq achats réels puis refus à la limite : commandes et journal identiques) ; portail de porte non ajouté
+- [x] `GalaxyGateBuilderBuyLifeRequest` — `tools/game_diff` gate_life (refus ; avec `--gate-built --money`, cinq achats réels puis refus à la limite : commandes et journal identiques)
 - [x] `GalaxyGateBuilderGetGatePartsRequest` — `tools/game_diff` gate_parts (portes connues : liste vide et code 0, porte inconnue : code 2, identiques octet pour octet) ; parties réelles et spirales à porter
 - [x] `GalaxyGateBuilderInfoRequest` — `tools/game_diff` gate_info (fenêtre identique octet pour octet, bonus de la période et pourcentages compris ; `countdown` à la tolérance d'horloge) ; spirales et préparation de porte à faire
 - [x] `GalaxyGateBuilderMultiEnergyRequest` — `tools/game_diff` gate_mult (refus : porte inconnue, montant nul, uridium insuffisant — identiques ; succès avec `--energy --money` : énergie libre, parties, multiplicateurs, récompenses et synchronisation ABG, mais tirages aléatoires non semés non comparables octet pour octet)
 - [x] `GalaxyGateBuilderSaveSpinAmountRequest` — `tools/game_diff` gate_spin (montant retenu ou ignoré, sans réponse) ; fenêtre du constructeur à porter
-- [x] `GalaxyGateBuilderSetupGateRequest` — `tools/game_diff` gate_setup (porte inconnue : fenêtre identique ; avec `--gate-built=alpha`, préparation identique — vies du panneau, prix de vie) ; portail dans X-1 non ajouté
+- [x] `GalaxyGateBuilderSetupGateRequest` — `tools/game_diff` gate_setup (porte inconnue : fenêtre identique ; avec `--gate-built=alpha`, préparation identique — vies du panneau, prix de vie) ; portail dans X-1 et saut : `tools/gate_diff`
 - [x] `GroupInvitationBlockToggleRequest` — `tools/game_diff` invite_block (`InvitationBlockModule` identique, profil identique après trois bascules)
 - [x] `HallOfFameDataListRequest` — `tools/game_diff` hof_events (types 0, 2, 4 : identiques octet pour octet)
 - [x] `HallOfFamePagesRequest` — `tools/game_diff` hof_pages (types 1 et 2 : identiques octet pour octet)
@@ -505,7 +505,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `fever.py` | 177 | lo-game::fever (créneaux hebdomadaires, fenêtre et compte à rebours, vaisseau et carte, effets lus par `stats`, commandes et tick ; fixture `fever`, 336 instants) |
 | [~] | `fiesta.py` | 210 | points et fenêtre d'entrée, portail X-1 ; niveaux et run à faire |
 | [ ] | `galactic_strife.py` | 510 | à porter |
-| [ ] | `galaxy_gates.py` | 1352 | à porter |
+| [x] | `galaxy_gates.py` | 1352 | lo-game::gates, lo-game::gate_run, lo-net::gates (`tools/gate_diff`, `tests/gate_run.rs`, `lo-world/tests/gates.rs`) |
 | [ ] | `galaxy_trek.py` | 284 | à porter |
 | [~] | `game.py` | 1716 | boucle, connexion et chargement de la carte ; les autres requêtes ne répondent pas encore |
 | [~] | `game_data.py` | 152 | chargement des JSON et des patches du monde par `lo_core::GameData` |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **163 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 49 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **162 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 50 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

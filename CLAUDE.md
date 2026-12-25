@@ -35,6 +35,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     without other load, or the logins are late and the steps are lost; damage is random, so the number of hits varies);
   * the pilot's shots: `tools/shot_diff/compare.py <OpenOrbit>` (same seeded salvos: hull and shield damage, critical hits, beam color,
     range, the ammo taken when one runs out);
+  * galaxy gates: `tools/gate_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (last wave, rewards, Hades, preparation, Dispatch;
+    about 100 s); every wave of every gate with one seed in `crates/lo-game/tests/gate_run.rs` (fixture from `gen_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the
