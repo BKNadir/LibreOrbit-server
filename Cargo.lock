@@ -587,6 +587,7 @@ dependencies = [
  "lo-data",
  "lo-game",
  "lo-save",
+ "lo-world",
  "serde_json",
  "unicode-normalization",
 ]
@@ -669,6 +670,7 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "getrandom 0.2.17",
+ "lo-bots",
  "lo-chat",
  "lo-core",
  "lo-data",

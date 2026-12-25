@@ -13,6 +13,7 @@ rust-version = "1.85"
 [workspace.dependencies]
 lo-store = { path = "crates/lo-store" }
 lo-world = { path = "crates/lo-world" }
+lo-bots = { path = "crates/lo-bots" }
 serde = { version = "1", features = ["derive"] }
 async-trait = "0.1"
 lo-data = { path = "crates/lo-data" }

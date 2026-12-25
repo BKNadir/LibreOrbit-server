@@ -33,7 +33,7 @@ impl Crowd {
         self.go(i, gateway, now);
     }
 
-    pub(super) fn raid_step(&mut self, i: usize, now: f64) {
+    pub(crate) fn raid_step(&mut self, i: usize, now: f64) {
         let b = &self.bots[i];
         match b.plan.raid {
             Some(Raid::Gathering(since)) if b.map() == b.gateway() => {

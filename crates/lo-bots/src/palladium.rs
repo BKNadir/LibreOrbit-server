@@ -6,19 +6,21 @@ use crate::number;
 use crate::quests::QuestKind;
 use serde_json::json;
 
-const PALLADIUM: i64 = 8;
+pub(crate) const PALLADIUM: i64 = 8;
 pub const LOOT: &str = "resource_ore_palladium";
 /// 5-2, the pirate trader's.
 pub const MARKET: i64 = 92;
 /// Palladium an hour, by map.
 pub const FIELDS: [(i64, f64); 2] = [(91, 500.0), (93, 1500.0)];
+/// With a ship, it collects and hunts in turns of this length.
+pub(crate) const COLLECT_PHASE_SEC: f64 = 90.0;
 /// The part of the time spent collecting instead of hunting.
 pub const COLLECT_SHARE: f64 = 0.5;
 /// It goes to the trader with this much energy's worth.
 const TRADE_ENERGY: i64 = 20;
 const LEAST_LEVEL: i64 = 10;
 
-fn field(map: i64) -> Option<f64> {
+pub(crate) fn field(map: i64) -> Option<f64> {
     FIELDS.iter().find(|f| f.0 == map).map(|f| f.1)
 }
 
@@ -50,7 +52,7 @@ impl Bot {
         0.6 + 0.4 * self.trait_of("ambition") + 0.3 * self.trait_of("rivalry")
     }
 
-    fn quest_wants_palladium(&mut self) -> bool {
+    pub(crate) fn quest_wants_palladium(&mut self) -> bool {
         self.may("cargo")
             && self
                 .next_objective()

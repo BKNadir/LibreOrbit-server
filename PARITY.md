@@ -7,13 +7,13 @@ Référence : `BKNadir/OpenOrbit-patch`, commit `3dfda7f`. Chaque case cochée s
 un outil de comparaison à **zéro différence** et `cargo test` sans échec, comme demandé par
 `docs/portage-jeu.md`.
 
-Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (voir la note).
+Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ ou hors périmètre (voir la note).
 
 ## Avancement
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **65 complets**, 35 partiels,
+- Modules Python : **65 complets**, 36 partiels,
   21 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -476,7 +476,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `assembly.py` | 456 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
 | [x] | `astral.py` | 511 | lo-game::astral, lo-net::modes (`tools/mode_diff/astral_compare.py`, `tests/astral_run.rs`) |
 | [~] | `auction.py` | 487 | listes, offres, achat immédiat, drapeau de courrier, rivaux virtuels, règlement de fin de période (gagné, perdu, déjà possédé, lot retiré), remboursement d'offre dépassée, courrier de confirmation, auto-enchères et alarmes (fixture `auction_settle`) ; reste `refresh` (rechargement par l'éditeur de monde) et les offres des autres joueurs (serveur mono-joueur) |
-| [~] | `autopilot.py` | 181 | info et sauvegarde du pilote automatique ; vol automatique à faire |
+| [~] | `autopilot.py` | 181 | info et sauvegarde des réglages ; le mode auto sera fait côté client |
 | [x] | `bank.py` | 56 | lo-game::bank (`tools/game_diff` bank_claim ; l'accumulation des gains d'uridium de la boutique est portée) |
 | [~] | `battle_pass.py` | 309 | connexion (fenêtres de la passe, état et quêtes, échange de clés), collecte et paiement des récompenses, échange de clés, filtres et progression des quêtes (`event`, mesures type 7/89 et Cloak identiques au fork) ; les appels par les événements du monde, `p.ach`, l'achat dans la boutique et la condition de la Passe Saison restent à brancher |
 | [~] | `booster.py` | 136 | partie profil |
@@ -556,7 +556,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `ranks.py` | 708 | lo-game::ranks (`tools/profile_diff`) |
 | [~] | `refraction_zone.py` | 31 | requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire |
 | [x] | `remote_accounts.py` | 127 | lo-gateway::accounts (jetons identiques à ceux du Python ; `tests/sign_in.rs`, `tools/gateway_diff`) |
-| [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; reste le mode auto du client (bots) |
+| [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; le mode auto sera fait côté client |
 | [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; slots et équipement du hangar, effets sur le vaisseau et démontage à faire |
 | [ ] | `return_pass.py` | 412 | à porter |
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
@@ -646,7 +646,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/pet.py` | 148 | à porter |
 | [ ] | `bot/playstyle.py` | 578 | à porter |
 | [ ] | `bot/progression.py` | 154 | à porter |
-| [ ] | `bot/ship.py` | 2154 | à porter |
+| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les capacités, objets actifs, armes à particules, escortes et appels à l'aide |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
 | [ ] | `bot/society.py` | 988 | à porter |
@@ -665,35 +665,35 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/talk/style.py` | 106 | à porter |
 | [ ] | `bot/technology.py` | 129 | à porter |
 | [ ] | `bot/weapons.py` | 262 | à porter |
-| [ ] | `pilot/__init__.py` | 9 | à porter |
-| [ ] | `pilot/act/__init__.py` | 17 | à porter |
-| [ ] | `pilot/act/allies.py` | 144 | à porter |
-| [ ] | `pilot/act/base.py` | 526 | à porter |
-| [ ] | `pilot/act/combat.py` | 203 | à porter |
-| [ ] | `pilot/act/economy.py` | 169 | à porter |
-| [ ] | `pilot/act/gates.py` | 90 | à porter |
-| [ ] | `pilot/act/players.py` | 184 | à porter |
-| [ ] | `pilot/act/quests.py` | 605 | à porter |
-| [ ] | `pilot/act/radar.py` | 103 | à porter |
-| [ ] | `pilot/act/travel.py` | 273 | à porter |
-| [ ] | `pilot/brain.py` | 626 | à porter |
-| [ ] | `pilot/config.py` | 506 | à porter |
-| [ ] | `pilot/stats.py` | 72 | à porter |
-| [ ] | `pilot/system.py` | 775 | à porter |
-| [ ] | `pilot/tasks/__init__.py` | 2 | à porter |
-| [ ] | `pilot/tasks/allies.py` | 297 | à porter |
-| [ ] | `pilot/tasks/economy.py` | 143 | à porter |
-| [ ] | `pilot/tasks/gates.py` | 176 | à porter |
-| [ ] | `pilot/tasks/helper.py` | 167 | à porter |
-| [ ] | `pilot/tasks/lure.py` | 83 | à porter |
-| [ ] | `pilot/tasks/modes.py` | 132 | à porter |
-| [ ] | `pilot/tasks/players.py` | 76 | à porter |
-| [ ] | `pilot/tasks/quests.py` | 421 | à porter |
-| [ ] | `pilot/tasks/recover.py` | 38 | à porter |
-| [ ] | `pilot/tasks/stop.py` | 27 | à porter |
-| [ ] | `pilot/tasks/support.py` | 136 | à porter |
-| [ ] | `pilot/tasks/travel.py` | 55 | à porter |
-| [ ] | `pilot/walls.py` | 200 | à porter |
+| [!] | `pilot/__init__.py` | 9 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/__init__.py` | 17 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/allies.py` | 144 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/base.py` | 526 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/combat.py` | 203 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/economy.py` | 169 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/gates.py` | 90 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/players.py` | 184 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/quests.py` | 605 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/radar.py` | 103 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/act/travel.py` | 273 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/brain.py` | 626 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/config.py` | 506 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/stats.py` | 72 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/system.py` | 775 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/__init__.py` | 2 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/allies.py` | 297 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/economy.py` | 143 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/gates.py` | 176 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/helper.py` | 167 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/lure.py` | 83 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/modes.py` | 132 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/players.py` | 76 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/quests.py` | 421 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/recover.py` | 38 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/stop.py` | 27 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/support.py` | 136 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/tasks/travel.py` | 55 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
+| [!] | `pilot/walls.py` | 200 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
 | [ ] | `panel/bots.py` | 799 | à porter |
 | [ ] | `panel/client.py` | 208 | à porter |
 | [ ] | `panel/client_download.py` | 353 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **153 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **123 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 122)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

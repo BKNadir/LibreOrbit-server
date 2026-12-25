@@ -697,7 +697,7 @@ impl Achievement {
     }
 
     /// `title_id`: the title's id (the table's, or 2000 + crc32 for an event title, stable across starts).
-    fn title_id(&self, key: &str) -> i64 {
+    pub fn title_id(&self, key: &str) -> i64 {
         if let Some(id) = self.titles.get(key).and_then(Value::as_i64) {
             return id;
         }

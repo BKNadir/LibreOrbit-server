@@ -408,6 +408,7 @@ DONE_MODULES = {
 
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
+    'bot/ship.py': "lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les capacités, objets actifs, armes à particules, escortes et appels à l'aide",
     'multiplayer.py': 'lo-net::multiplayer et lo-net::player (`tools/friends_diff` : infos, entrée, retour, attente de version, sortie, exclusion, joueurs locaux, mauvais mots de passe — réponses et journal identiques) ; page Amis du panneau à porter',
     'shared_maps.py': "lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres à porter",
     'player_combat.py': 'tir laser et roquettes entre joueurs, récompense et pénalité ; protections (zone de paix, camouflage, clan, compagnie) ; diplomatie des clans, groupes',
@@ -420,7 +421,7 @@ PARTIAL_MODULES = {
     'world.py': "aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire",
     'arena.py': "portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`)",
     'booster.py': 'partie profil',
-    'remote_gateway.py': "lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; reste le mode auto du client (bots)",
+    'remote_gateway.py': "lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; le mode auto sera fait côté client",
     'panel_channel.py': "lo-net::panel_channel et lo-game::panel_view : Boutique, Hangar, Skylab, Enchères et saisons du panneau pendant le jeu (`tools/panel_diff/channel_compare.py`, 252 étapes, 0 écart) ; restent les routes des bots",
     'ship_ability.py': "lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus",
     'combat_items.py': "partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; lo-net::mines + lo-world::mines : mines, appât, infection et Serum CPU, feux d'artifice, sprays ; lo-net::jumps : CPU de saut JP-01/02 et AJP-01, CPU d'aliens ; reste l'IEM sur le P.E.T. des autres joueurs",
@@ -437,7 +438,7 @@ PARTIAL_MODULES = {
     'cbs.py': "lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; restent les clans de bots, le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM",
     'spaceball.py': "lo-game::spaceball : balle gérée sur 4-4 (npc `managed`, jamais détruite), buts par compagnie, score du jour, attachement et `SpaceBallInitializeScoreCommand`, `SpaceBallUpdateSpeed/ScoreCommand`, `msg_spaceball_company_scored`, boîtes `FROM_SPACEBALL` au but (contenu accordé par la session) ; `tools/game_diff --map=16` (balle identique, nom/modèle/position) ; restent les tirs des bots, les boîtes Mayhem de la Space Cup et l'asset CBS de la carte",
     'capture_beacon.py': "lo-game::ctb : balises au repos, zones et score à l'entrée d'une X-2, collecte (niveau 13, couleur), livraison dans la zone, perte à la mort, livraisons simulées de l'heure ; tests unitaires ; la lenteur du porteur et les raids de bots restent à faire",
-    'autopilot.py': "info et sauvegarde du pilote automatique ; vol automatique à faire",
+    'autopilot.py': "info et sauvegarde des réglages ; le mode auto sera fait côté client",
     'admin_mode.py': "rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire",
     "daily_rewards.py": "fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire",
     'achievement.py': "état, synchronisation (niveau, P.E.T., vue 3D, équipement), niveaux, titres et liste ; les autres événements de jeu (combat, boîtes, portes, quêtes) viendront avec le monde",
@@ -588,7 +589,7 @@ def main():
     a('un outil de comparaison à **zéro différence** et `cargo test` sans échec, comme demandé par')
     a('`docs/portage-jeu.md`.')
     a('')
-    a('Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (voir la note).')
+    a('Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ ou hors périmètre (voir la note).')
     a('')
     a('## Avancement')
     a('')
@@ -651,6 +652,8 @@ def main():
             a(f'| {TICK} | `{name}` | {n} | {DONE_MODULES[name]} |')
         elif name in PARTIAL_MODULES:
             a(f'| {PART} | `{name}` | {n} | {PARTIAL_MODULES[name]} |')
+        elif name.startswith('pilot/'):
+            a(f'| {BLOCK} | `{name}` | {n} | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |')
         else:
             a(f'| {TODO} | `{name}` | {n} | à porter |')
     a('')

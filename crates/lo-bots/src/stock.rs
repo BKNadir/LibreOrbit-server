@@ -30,7 +30,7 @@ pub const SLOWERS: [&str; 2] = [
 ];
 const TARGETER: &str = "tech_precision-targeter";
 /// An alien that takes longer than this with LCB-10 is a tough one.
-const HARD_SEC: f64 = 90.0;
+pub(crate) const HARD_SEC: f64 = 90.0;
 /// The share of the time spent firing.
 const FIRING: f64 = 0.35;
 

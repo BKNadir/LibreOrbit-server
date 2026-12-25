@@ -5,6 +5,7 @@
 
 mod abilities;
 mod boss;
+mod bots;
 mod clans;
 mod emperor;
 mod escort;
@@ -1093,6 +1094,7 @@ pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
     panel_channel::start(hub.clone()).await;
     tokio::spawn(autosave(hub.clone()));
     tokio::spawn(hub.clone().group_loop());
+    bots::start(&hub);
     loop {
         let (sock, addr) = listener.accept().await?;
         let hub = hub.clone();
@@ -1137,6 +1139,7 @@ async fn autosave(hub: Arc<Hub>) {
             if let Err(e) = saved {
                 g.log(&format!("panel: save error while stopping {e}"));
             }
+            bots::stop(&hub).await;
             hub.shutdown().await;
             g.save_clans();
             g.log("panel: stop request, profile saved, server shutting down");

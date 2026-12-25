@@ -1691,7 +1691,7 @@ haut en boutique, et l'argent écrit en nombre décimal dans la sauvegarde.
 ## Bots : langues, noms et personnalités (`bot/language_data.py`, `name_style.py`, `personality.py`)
 
 Premier morceau de `lo-bots` : effectif d'un pack (nom, compagnie, archétype, traits, habitudes, style d'écriture), humeur, mémoire des
-autres pilotes, fuseau horaire et heures de jeu. Rien n'est encore branché au serveur : les bots n'apparaissent pas en jeu.
+autres pilotes, fuseau horaire et heures de jeu.
 
 Vérification : `crates/lo-bots/tests/personality.rs`, mêmes graines qu'OpenOrbit (effectifs, noms décorés, humeurs, mémoires, choix).
 
@@ -1741,7 +1741,7 @@ Palladium, files et matchs), `off_map` (trajets, chasse, morts et rencontres d'u
 Deathmatch et Sector Control entre bots), `fights` (combats entre compagnies et guerres de clans), `simple` (mode simple). Le reste du serveur
 (groupes, clans) passe par le trait `Society`. Côté règles, `lo-game::galactic_strife` contient les points, les séries et les paliers.
 
-**Pas encore branché au serveur** : les bots n'apparaissent pas en jeu.
+Le gestionnaire est lancé par le serveur (voir plus bas, « Bots sur les cartes »).
 
 Restent à porter de ces fichiers : les objectifs groupe, duel et station, les ordres d'un groupe ou d'un clan, les avertissements, le tchat
 (l'appel à la bataille, les bonjours et au revoir sont seulement signalés par `Crowd::cues`), les équipages de station, les matchs où un joueur
@@ -1750,3 +1750,25 @@ attend des bots, la partie du joueur de Galactic Strife (fenêtres, coffres, pro
 Vérification : `crates/lo-bots/tests/crowd.rs`, dix packs joués par le gestionnaire d'OpenOrbit et par celui de LibreOrbit avec les mêmes graines
 (débutants, vétérans, retour après une absence, départ avancé, mode simple, et les cinq événements entre pilotes) : 367 pilotes suivis du
 début à la fin, aucune différence. Les groupes et les relations de clans y sont simulés des deux côtés ; tchat et vie sociale sont coupés.
+
+### Bots sur les cartes (`bot/ship.py`)
+
+`lo-net::bots` lance le gestionnaire du pack nommé par `OO_BOT` et donne un vaisseau aux bots des cartes où se trouve un joueur : ils
+rejoignent la carte par les mêmes `MapCmd` qu'un joueur, sans socket. `lo-world::scene` est la vue d'une carte (vaisseaux, aliens, boîtes,
+minerais) ; `lo-bots::ship` en tire les gestes de chaque bot, dans l'ordre d'OpenOrbit : se réparer, se déconnecter, s'abriter, ramasser,
+suivre son objectif, fuir, partir par un portail, riposter, attaquer un pilote, chasser ou se reposer. `ship/fight.rs` porte les combats
+(lasers, roquettes, lance-roquettes, mines, approche, choix d'une cible, appel à la défense), `ship/work.rs` la chasse, les boîtes, le vol
+de cargaison et le Palladium, `rank.rs` le rang par compagnie. `state.json` est écrit chaque minute et à l'arrêt.
+
+Un vaisseau dont l'équipement change n'est pas redessiné chez ceux qui le voient déjà (`MapCmd::NextLook`), comme dans OpenOrbit.
+Corrigé au passage pour tous les joueurs : à l'arrivée d'un vaisseau, les autres vaisseaux en vol disparaissaient puis revenaient (leur
+position était calculée à l'instant 0).
+
+Restent à porter : capacités, objets actifs et armes à particules en combat, `tactics.py`, escortes, soutien, appels à l'aide, compagnons de
+porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
+Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
+vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
+les vétérans : des Citadel côté OpenOrbit).
+
+Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies) et `tools/bots_diff/ships_compare.py` (même pack
+et même état sur les deux serveurs, un joueur regarde : apparences comparées, messages comptés ; les tirages diffèrent, donc les nombres aussi).

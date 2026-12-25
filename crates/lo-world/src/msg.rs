@@ -402,6 +402,11 @@ pub enum MapCmd {
         ties: Ties,
         share: crate::share::ShareRules,
     },
+    /// The same for those who meet it from now on: the ships near keep what they see.
+    NextLook {
+        player: PlayerId,
+        look: Vec<OutPacket>,
+    },
     /// Messages the player's client got from its session: what everyone sees also goes to the others near.
     Mirror {
         player: PlayerId,
@@ -789,6 +794,10 @@ pub enum MapCmd {
     Around {
         player: PlayerId,
         reply: tokio::sync::oneshot::Sender<crate::combat::Around>,
+    },
+    /// The whole map, for the server's own pilots.
+    Scene {
+        reply: tokio::sync::oneshot::Sender<crate::scene::Scene>,
     },
     /// Packets for every other ship of the map.
     Others {

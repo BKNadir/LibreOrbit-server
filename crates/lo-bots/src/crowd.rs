@@ -67,6 +67,11 @@ pub trait Society: Send {
     }
 
     fn died(&mut self, _uid: i64, _now: f64) {}
+
+    /// A player as the bots weigh them.
+    fn rival(&self, _uid: i64) -> Option<crate::ship::fight::Rival> {
+        None
+    }
 }
 
 /// Bots on their own.
@@ -100,6 +105,11 @@ pub struct Crowd {
     pub(crate) events_at: f64,
     pub(crate) event_map: Arc<Vec<(i64, Draw)>>,
     names: std::collections::HashMap<String, usize>,
+    pub(crate) uids: std::collections::HashMap<i64, usize>,
+    /// Map -> the next call for help against an invader.
+    pub(crate) defenses: std::collections::HashMap<i64, f64>,
+    /// The boxes taken during this look.
+    pub(crate) taken: std::collections::HashSet<String>,
     /// Company -> the pilots that have not signed up yet, and when the next one does.
     sign_ups: Vec<(i64, std::collections::VecDeque<usize>, f64)>,
     fights_at: f64,
@@ -152,6 +162,9 @@ impl Crowd {
             events_at: -1e9,
             event_map: Arc::default(),
             names: Default::default(),
+            uids: Default::default(),
+            defenses: Default::default(),
+            taken: Default::default(),
             sign_ups: Vec::new(),
             fights_at: now,
             name_log: saved["name_log"].as_i64().unwrap_or(0),
@@ -184,6 +197,7 @@ impl Crowd {
             b.next_login = now + b.r.uniform(0.0, 20.0);
             b.resume_mode();
             self.names.insert(b.name().to_lowercase(), b.slot);
+            self.uids.insert(b.uid(), b.slot);
             self.bots.push(b);
         }
         if self.kind == Kind::Simple {
@@ -319,7 +333,7 @@ impl Crowd {
     }
 
     // ------------------------------------------------------------ the life of the pack
-    fn set_time(&mut self, now: f64) {
+    pub(crate) fn set_time(&mut self, now: f64) {
         self.now = now;
         self.pack.clock.set(now);
     }
@@ -537,6 +551,8 @@ impl Crowd {
         b.goal = None;
         b.k["target"] = Value::Null;
         b.embodied = false;
+        b.body = None;
+        b.carry = None;
         let map = b.map();
         self.take_off_map(i, map);
     }

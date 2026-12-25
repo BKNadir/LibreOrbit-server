@@ -54,7 +54,7 @@ impl Crowd {
     }
 
     /// Goes where the next condition counts.
-    fn quest_go(&mut self, i: usize, now: f64) {
+    pub(crate) fn quest_go(&mut self, i: usize, now: f64) {
         let b = &mut self.bots[i];
         let catalog = b.pack.catalog.clone();
         let next = b.next_objective().filter(|o| !o.maps.is_empty());

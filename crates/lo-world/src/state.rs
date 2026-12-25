@@ -455,6 +455,16 @@ impl MapState {
 
     /// A player enters the map (or comes back with a new snapshot).
     pub fn join(&mut self, ship: ShipSnapshot, out: UnboundedSender<SessionMsg>) -> EntityId {
+        self.join_at(ship, out, 0.0)
+    }
+
+    /// The same at `now`: the ships in flight are seen where they are.
+    pub fn join_at(
+        &mut self,
+        ship: ShipSnapshot,
+        out: UnboundedSender<SessionMsg>,
+        now: f64,
+    ) -> EntityId {
         self.leave(ship.player);
         // The ship keeps the player's id, so the client's attackerId/victimId match its own user.
         let id = EntityId(ship.player.0);
@@ -504,7 +514,7 @@ impl MapState {
             let _ = s.out.send(SessionMsg::Packets(packets));
         }
         self.show_mines(id);
-        self.refresh_visibility(0.0);
+        self.refresh_visibility(now);
         id
     }
 
@@ -3944,6 +3954,40 @@ mod tests {
         m.join(mk(PlayerId(2), 100.0), b_tx);
         assert!(m.visible.contains(&(EntityId(1), EntityId(2))));
         assert!(m.visible.contains(&(EntityId(2), EntityId(1))));
+    }
+
+    #[test]
+    fn an_arrival_keeps_the_ships_in_flight_in_view() {
+        let mut m = MapState::new(1);
+        m.configure(TEST_SIGHT, TEST_HARVEST, TEST_SIGHT, TEST_SIGHT);
+        let mk = |p: u64, x: f64| ShipSnapshot {
+            player: PlayerId(p),
+            name: format!("p{p}"),
+            map: 1,
+            pos: Pos::new(x, 0.0),
+            speed: 300.0,
+            hp: 1000,
+            shield: 1000,
+            faction: 0,
+        };
+        let (a_tx, mut a_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (b_tx, _b_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (c_tx, _c_rx) = tokio::sync::mpsc::unbounded_channel();
+        let now = 1_700_000_000.0;
+        m.join_at(mk(1, 0.0), a_tx, now);
+        m.join_at(mk(2, 100.0), b_tx, now);
+        let _ = m.move_ship(PlayerId(2), Pos::new(900.0, 0.0), None, now);
+        m.join_at(mk(3, 200.0), c_tx, now + 1.0);
+        assert!(m.visible.contains(&(EntityId(1), EntityId(2))));
+        while let Ok(msg) = a_rx.try_recv() {
+            if let SessionMsg::Packets(packets) = msg {
+                assert!(
+                    packets
+                        .iter()
+                        .all(|p| p.class != "ShipRemoveCommand" || p.data["userId"] != 2)
+                );
+            }
+        }
     }
 
     #[test]

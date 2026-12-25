@@ -16,6 +16,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 
 ## How porting is done
 
+* Auto Mode (`server/pilot/`) is out of scope: it will be done on the client side (LibreOrbit-client, owner's decision, 2026-12-25).
 * The reference is the `server-only` branch of BKNadir/OpenOrbit-patch (all of `main` plus the dedicated server), not `main`.
   Server and client are separate: the player's side (download, BepInEx, Wine, launch) belongs to LibreOrbit-client.
   Players sign in with Discord (`remote_gateway.py`, `remote_accounts.py`).
@@ -80,7 +81,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     fixture with `--full` elsewhere and name it in `BOTS_ECONOMY`), `activities.rs` (gates, modes, events, passes, Palladium, Black Light, quests;
     `gen_activities.py`, with `TZ=Europe/Paris`; same `--full`, `BOTS_ACTIVITIES`), `crowd.rs` (whole packs played by the manager: sessions, decisions,
     goals, encounters, team matches, raids, jumpstart; `gen_crowd.py`, with `TZ=Europe/Paris`; `--full --only=<pack> --ticks=<n>`, `BOTS_CROWD`; about
-    2 minutes, 40 s with `--release`);
+    2 minutes, 40 s with `--release`), `ship.rs` (what a bot does on a map); `tools/bots_diff/ships_compare.py`, same arguments as the game
+    comparisons (one pack on both servers, a player watches: looks compared, messages counted; draws are random, so counts vary; `--map`,
+    `--seconds`, `--near`, `--company`, `--steps`, `--keep`);
   * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
     warp for a voucher, its refusals and its cancelation; about 90 s);
   * the panel's game menus: `tools/panel_diff/channel_compare.py`, same arguments (Shop, Hangar, Skylab, Auction and Season pages, every operation and
@@ -116,7 +119,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions and manager so far; not started by the server yet); target crates still empty (see MIGRATION.md): lo-client, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; abilities, team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

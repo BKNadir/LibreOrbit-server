@@ -36,7 +36,7 @@ pub fn maps() -> impl Iterator<Item = i64> {
     (1..30).chain([91, 92, 93, 306, 307, 308])
 }
 
-pub(crate) fn roamed(map: i64) -> bool {
+pub fn roamed(map: i64) -> bool {
     maps().any(|m| m == map)
 }
 

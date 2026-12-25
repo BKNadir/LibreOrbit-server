@@ -17,6 +17,7 @@ pub fn num(v: &Value) -> f64 {
 }
 
 /// OpenOrbit creates some fields when it reads them.
+#[allow(dead_code)]
 fn nothing(v: &Value) -> bool {
     match v {
         Value::Null => true,
@@ -28,6 +29,7 @@ fn nothing(v: &Value) -> bool {
 }
 
 /// Equal, numbers within 1e-9; a missing field is an empty one, or one of empty ones.
+#[allow(dead_code)]
 pub fn check(rust: &Value, python: &Value, at: &str) {
     match (rust, python) {
         (Value::Number(_), Value::Number(_)) => {

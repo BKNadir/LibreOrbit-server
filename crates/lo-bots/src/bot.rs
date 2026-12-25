@@ -141,6 +141,9 @@ pub struct Bot {
     pub strife: Value,
     /// A ship on a map of the server; without one the bot lives in the abstract simulation.
     pub embodied: bool,
+    pub(crate) body: Option<Box<crate::ship::Body>>,
+    /// Its hull and shield while it has no ship.
+    pub(crate) carry: Option<crate::ship::Carry>,
     /// The ship must take the new equipment.
     pub refit: bool,
     /// What happened to it, at most `EVENTS`: read by its decisions.
@@ -272,6 +275,8 @@ impl Bot {
             next_team: 0.0,
             strife: Value::Null,
             embodied: false,
+            body: None,
+            carry: None,
             refit: false,
             events: Vec::new(),
             clan_income: 0,

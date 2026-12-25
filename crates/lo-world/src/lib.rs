@@ -12,6 +12,7 @@ pub mod loot;
 pub mod mines;
 pub mod mover;
 pub mod msg;
+pub mod scene;
 pub mod share;
 pub mod shared;
 pub mod state;
@@ -24,6 +25,7 @@ pub use msg::{
     Defense, Living, MapCmd, NpcSnapshot, OutPacket, Part, PeaceZone, RewardDelta, SessionMsg,
     ShipSnapshot, Stance, Ties, Tune,
 };
+pub use scene::Scene;
 pub use state::{MapState, Portal, ShipEntity};
 
 use lo_core::{Clock, EntityId, MapId, PlayerId};
@@ -326,7 +328,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     protection_sec,
                 }) => state.respawn_player(player, pos, hp, shield, protection_sec, clock.now()),
                 Some(MapCmd::Join { ship, out }) => {
-                    state.join(ship, out);
+                    state.join_at(ship, out, clock.now());
                 }
                 Some(MapCmd::Leave { player, left }) => {
                     if let Some(left) = left {
@@ -351,6 +353,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     state.ties.insert(player, ties);
                     state.set_look(player, look, hidden, clock.now());
                 }
+                Some(MapCmd::NextLook { player, look }) => state.set_next_look(player, look),
                 Some(MapCmd::Mirror { player, packets }) => state.mirror(&[player], &packets),
                 Some(MapCmd::Move { player, to, from }) => {
                     let now = clock.now();
@@ -412,6 +415,9 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Vision { player, factor }) => state.set_vision(player, factor),
                 Some(MapCmd::Around { player, reply }) => {
                     let _ = reply.send(state.around(player, clock.now()));
+                }
+                Some(MapCmd::Scene { reply }) => {
+                    let _ = reply.send(state.scene(clock.now()));
                 }
                 Some(MapCmd::Others { player, packets }) => state.show_others(player, &packets),
                 Some(MapCmd::Provoke { player, alien }) => state.provoke(player, alien),

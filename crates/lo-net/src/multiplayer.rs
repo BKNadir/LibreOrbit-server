@@ -161,6 +161,8 @@ pub struct Hub {
     pub(crate) rovers: Mutex<HashMap<String, f64>>,
     /// Address -> (wrong passwords, end of the lock).
     failed: Mutex<HashMap<String, (u32, f64)>>,
+    /// The bots' task, when a pack plays.
+    pub(crate) bots: Mutex<Option<crate::bots::Stop>>,
 }
 
 impl Hub {
@@ -173,6 +175,7 @@ impl Hub {
             groups: Mutex::default(),
             rovers: Mutex::default(),
             failed: Mutex::default(),
+            bots: Mutex::default(),
         }
     }
 

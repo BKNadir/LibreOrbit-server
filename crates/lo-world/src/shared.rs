@@ -175,6 +175,12 @@ impl MapState {
         self.refresh_visibility(now);
     }
 
+    pub fn set_next_look(&mut self, player: PlayerId, look: Vec<OutPacket>) {
+        if let Some(l) = self.looks.get_mut(&player) {
+            l.0 = look;
+        }
+    }
+
     /// The players whose client has this ship.
     fn seen_by(&self, id: EntityId) -> Vec<PlayerId> {
         self.visible

@@ -53,6 +53,14 @@ impl MapState {
         }
     }
 
+    /// The pilot whose alien it is, while the tag holds.
+    pub(crate) fn tagged_by(&self, a: &AlienEntity, now: f64) -> Option<PlayerId> {
+        let tag = a
+            .tag
+            .filter(|(_, at)| self.share.tag && now - at <= TAG_SEC);
+        tag.map(|t| t.0)
+    }
+
     /// On the map, alive and not jumping away.
     fn present(&self, player: PlayerId) -> bool {
         self.ship(player).is_some_and(|s| s.alive && !s.stance.gone)

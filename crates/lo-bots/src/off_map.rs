@@ -398,7 +398,7 @@ impl Crowd {
     }
 
     /// The honor and the EP of a kill, and what both remember of it.
-    fn kill(&mut self, winner: usize, loser: usize, now: f64) {
+    pub(crate) fn kill(&mut self, winner: usize, loser: usize, now: f64) {
         let o = &self.bots[loser];
         let (uid, name, ship) = (o.uid(), o.name().to_string(), o.ship().to_string());
         let b = &mut self.bots[winner];
@@ -458,7 +458,7 @@ fn points_value(each: f64, n: i64) -> Value {
 }
 
 impl Bot {
-    fn jump_sec(&mut self) -> f64 {
+    pub(crate) fn jump_sec(&mut self) -> f64 {
         JUMP_SEC * self.r.uniform(0.7, 1.3) * 320.0 / self.value().speed.max(200.0)
     }
 
