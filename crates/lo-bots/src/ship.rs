@@ -3,8 +3,9 @@
 //! The bot is on the map like a player: it sends the same orders, and the map's rules (vision, aliens, shots, boxes) are the same for both.
 //! This module only decides; the server's task carries out the `Act`s.
 //!
-//! Not ported yet: the ships' abilities, the active items, particle cannons, calls for help, escorts, the tactics of the team modes.
+//! Not ported yet: the active items, particle cannons, calls for help, escorts, the tactics of the team modes.
 
+pub mod ability;
 pub mod fight;
 mod work;
 
@@ -117,6 +118,38 @@ pub enum Act {
         delay: f64,
     },
     Mine(String),
+    /// A message everyone near sees; `ability::LINE`: an old text message.
+    Show(String, Value),
+    /// The same, in so many seconds.
+    Later(f64, String, Value),
+    /// An ability's own damage; `hull`: past the shield.
+    Blast {
+        target: u64,
+        damage: i64,
+        hull: bool,
+    },
+    /// The part of an ally's damage a Citadel takes.
+    Suffer {
+        target: u64,
+        damage: i64,
+    },
+    /// Another ship's hull and shield, or an alien's shield: given, or taken off.
+    Mend {
+        target: u64,
+        hp: i64,
+        shield: i64,
+    },
+    Afflict {
+        target: u64,
+        kind: &'static str,
+        sec: f64,
+        value: Value,
+        source: String,
+    },
+    /// The aliens around turn on it.
+    Draw(f64),
+    /// At once somewhere else.
+    Jump(Pos),
     /// Hull and shield that came back.
     Heal {
         hp: i64,
@@ -165,6 +198,7 @@ pub struct Body {
     pub at: Pos,
     pub hp: f64,
     pub shield: f64,
+    max_hp: f64,
     moving: bool,
     pace: f64,
     frozen: bool,
@@ -203,6 +237,9 @@ pub struct Body {
     boxes: HashMap<String, (bool, f64)>,
     opening: Option<(String, f64)>,
     quest_look: f64,
+    ab: ability::Abilities,
+    /// What others put on the ship.
+    effects: lo_core::status_effects::Effects,
     acts: Vec<Act>,
 }
 
@@ -222,6 +259,7 @@ impl Body {
             at,
             hp: v.hp,
             shield: v.shield,
+            max_hp: v.hp,
             moving: false,
             pace: 1.0,
             frozen: false,
@@ -252,6 +290,8 @@ impl Body {
             boxes: HashMap::new(),
             opening: None,
             quest_look: 0.0,
+            ab: Default::default(),
+            effects: Default::default(),
             acts: Vec::new(),
             r,
         }
@@ -352,6 +392,7 @@ pub struct Entrance {
     pub absorb: f64,
     pub evasion: f64,
     pub ship: String,
+    pub guard: ability::Guard,
     /// Repaired on the spot: nobody can hurt it for a moment.
     pub protection: f64,
 }
@@ -464,6 +505,7 @@ impl Crowd {
         b.refit = false;
         let v = b.value();
         let modules = catalog.module_effects(b.gear());
+        let guard = b.body.as_ref().map(|s| s.guard()).unwrap_or_default();
         let evasion = catalog.skill_value(b.gear(), "evasion") + effect(&modules, "evasion");
         Entrance {
             bot: i,
@@ -472,13 +514,14 @@ impl Crowd {
             company: b.company(),
             clan: b.int("clan"),
             at: b.body.as_ref().map_or(Pos::new(0.0, 0.0), |s| s.at),
-            speed: v.speed,
+            speed: guard.paced(v.speed),
+            guard,
             hp: v.hp as i64,
             shield: v.shield as i64,
             max_hp: v.hp as i64,
             max_shield: v.shield as i64,
             absorb: v.absorb,
-            evasion: evasion.min(0.5),
+            evasion: evasion.min(0.5) + guard.evasion,
             ship: b.ship().to_string(),
             protection: 0.0,
         }
@@ -487,7 +530,10 @@ impl Crowd {
     /// The ship is no longer on the map; the bot goes on without it.
     pub fn disembody(&mut self, i: usize, map: i64, ground: &[Ground; 3], now: f64) {
         let b = &mut self.bots[i];
-        let Some(body) = b.body.take() else { return };
+        let Some(mut body) = b.body.take() else {
+            return;
+        };
+        b.drop_abilities(&mut body, now);
         b.embodied = false;
         b.last_step = now;
         if b.map() != map {
@@ -510,14 +556,16 @@ impl Crowd {
 
     /// Someone hit it (`was_hit`).
     pub fn bot_hit(&mut self, i: usize, by: u64, now: f64) {
+        let player = self.pilot_of(by).is_none() && self.society.rival(by as i64).is_some();
         let b = &mut self.bots[i];
         let quick = number(&b.k["personality"]["reaction_sec"]).min(0.6);
         if let Some(body) = &mut b.body {
             body.attackers.retain(|a| a.0 != by);
             body.attackers.push((by, now));
             body.last_damage = now;
-            if body.next_think > now + 0.3 {
-                body.next_think = now + quick;
+            // A player's hit wakes its pilot up; a hit never makes it wait longer.
+            if player {
+                body.next_think = body.next_think.min(now + quick);
             }
         }
     }
@@ -558,12 +606,16 @@ impl Crowd {
                 continue;
             };
             body.at = seen.at;
+            body.max_hp = seen.max_hp as f64;
             (body.hp, body.shield) = (seen.hp as f64, seen.shield as f64);
             (body.moving, body.pace, body.frozen) = (seen.moving, seen.pace, seen.frozen);
+            body.effects = seen.effects.clone();
             self.fire(i, &mut body, v);
+            self.abilities_step(i, &mut body, v);
             if v.now >= body.next_think {
                 self.think(i, &mut body, v);
             }
+            self.guard(i, &mut body, v);
             let acts = std::mem::take(&mut body.acts);
             self.bots[i].body = Some(body);
             if !acts.is_empty() {
@@ -605,6 +657,7 @@ impl Crowd {
         if b.exit_request.is_some() && attackers.is_empty() {
             return self.go_logout(i, body, v);
         }
+        self.use_abilities(i, body, v);
         let most = (d.hp.trunc() + d.shield.trunc()).max(1.0);
         let ratio = (body.hp + body.shield) / most;
         if body.shelter.is_some() {
@@ -624,6 +677,9 @@ impl Crowd {
             return;
         }
         if self.pursue(i, body, v, attackers.is_empty()) {
+            return;
+        }
+        if self.support(i, body, v, ratio) {
             return;
         }
         // 1) In danger it flees, and stays away until it has recovered.

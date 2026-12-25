@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **65 complets**, 36 partiels,
+- Modules Python : **65 complets**, 37 partiels,
   21 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -588,7 +588,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
 | [x] | `world_boss.py` | 871 | lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`) |
 | [ ] | `bot/__init__.py` | 11 | à porter |
-| [ ] | `bot/abilities.py` | 1223 | à porter |
+| [~] | `bot/abilities.py` | 1223 | lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les ordres des tactiques d'équipe et la Protection d'un joueur |
 | [ ] | `bot/abstract_sim.py` | 329 | à porter |
 | [ ] | `bot/active_items.py` | 289 | à porter |
 | [ ] | `bot/admin_warnings.py` | 170 | à porter |
@@ -646,7 +646,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/pet.py` | 148 | à porter |
 | [ ] | `bot/playstyle.py` | 578 | à porter |
 | [ ] | `bot/progression.py` | 154 | à porter |
-| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les capacités, objets actifs, armes à particules, escortes et appels à l'aide |
+| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les objets actifs, armes à particules, escortes et appels à l'aide |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
 | [ ] | `bot/society.py` | 988 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **123 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 122)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **122 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 123)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

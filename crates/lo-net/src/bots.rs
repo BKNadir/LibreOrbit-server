@@ -78,6 +78,7 @@ struct Aboard {
     stance: Stance,
     clan: i64,
     company: usize,
+    cloaked: bool,
 }
 
 /// A rocket on its way.
@@ -379,6 +380,7 @@ impl Fleet {
             stance: Stance::default(),
             clan: e.clan,
             company: (e.company - 1).clamp(0, 2) as usize,
+            cloaked: false,
         };
         self.aboard.insert(e.bot, ship);
     }
@@ -395,6 +397,14 @@ impl Fleet {
                 absorb: e.absorb,
                 evasion: e.evasion,
                 base_hp: e.max_hp,
+                laser_taken: e.guard.laser_taken,
+                damage_taken: e.guard.damage_taken,
+                shield_damage_taken: e.guard.shield_damage_taken,
+                mirror: e.guard.mirror,
+                absorb_hp: e.guard.absorb_hp,
+                reflect: e.guard.reflect,
+                undying: e.guard.undying,
+                last_stand: e.guard.last_stand,
                 ..Defense::default()
             }),
         });
@@ -412,7 +422,7 @@ impl Fleet {
         field.handle.try_send(MapCmd::Look {
             player,
             look: self.look(e),
-            hidden: false,
+            hidden: self.crowd.is_cloaked(e.bot),
             ties: lo_world::Ties {
                 clan: e.clan,
                 relations,
@@ -437,11 +447,12 @@ impl Fleet {
         let done = |gate: &str| done.is_some_and(|d| d.iter().any(|g| g == gate));
         let rings = lo_game::login_markers::RINGS.iter();
         let rings: i64 = rings.filter(|r| done(r.0)).map(|r| r.1).sum();
+        let (modifiers, running) = b.ability_looks(pytime::now());
         let create = json!({
             "userId": e.uid, "typeId": b.look(), "expansionStage": stage, "clanTag": "", "userName": e.name, "x": 0, "y": 0,
             "factionId": e.company, "clanId": e.clan, "dailyRank": self.crowd.rank(e.bot, &self.ranked), "warnBox": false,
             "clanDiplomacy": {"_": "ClanRelationModule", "type": 0}, "galaxyGatesDone": rings, "useSystemFont": false,
-            "npc": false, "cloaked": false, "motherShipId": 0, "positionIndex": 0, "designSet": "", "modifier": [],
+            "npc": false, "cloaked": false, "motherShipId": 0, "positionIndex": 0, "designSet": "", "modifier": modifiers,
             "minimapStrategyModule": {"_": "MinimapStrategyModule", "minimapStrategy": 0}, "specialNpcType": "",
         });
         let mut out = vec![packet("ShipCreateCommand", create)];
@@ -466,7 +477,16 @@ impl Fleet {
             let line = format!("0|n|d|{}|{formation}|{}", e.uid, body.join("|"));
             out.push(self.line(&line));
         }
+        out.extend(running.into_iter().map(|(n, d)| self.message(&n, d)));
         out
+    }
+
+    /// A message of `lo-bots`: a command, or an old text.
+    fn message(&self, name: &str, data: Value) -> OutPacket {
+        match data.as_str() {
+            Some(text) if name == lo_bots::ship::ability::LINE => self.line(text),
+            _ => packet(name, data),
+        }
     }
 
     fn line(&self, text: &str) -> OutPacket {
@@ -535,10 +555,14 @@ impl Fleet {
                         && let Some(by) = p.data["attackerId"].as_u64().filter(|b| *b != me)
                     {
                         self.crowd.bot_hit(i, by, now);
+                        let laser = p.data["attackType"]["attackTypeValue"] == LASER;
+                        let damage = p.data["damage"].as_i64().unwrap_or(0);
+                        self.crowd.bot_wounded(i, by, damage, laser);
                     }
                 }
             }
             SessionMsg::Damaged { hp, shield } => self.crowd.bot_hull(i, hp, shield, now),
+            SessionMsg::Saved { last_stand } => self.crowd.bot_saved(i, last_stand, now),
             SessionMsg::Died {
                 killer,
                 killer_name,
@@ -642,12 +666,19 @@ impl Fleet {
     /// The zone around its ship and its fight, when they change.
     fn stand(&mut self, i: usize, field: &Field, scene: &Scene, now: f64) {
         let fighting = self.crowd.in_fight(i, now);
+        let cloaked = self.crowd.is_cloaked(i);
+        if self.aboard.get(&i).is_some_and(|a| a.cloaked != cloaked) {
+            let mut e = self.crowd.outfitted(i);
+            e.clan = 0;
+            self.dress(field, &e);
+        }
         let Some(a) = self.aboard.get_mut(&i) else {
             return;
         };
         let Some(ship) = scene.ship(a.player) else {
             return;
         };
+        a.cloaked = cloaked;
         let zones = field.zones[a.company].iter();
         let stance = Stance {
             peace: zones
@@ -655,7 +686,7 @@ impl Fleet {
                 .find(|z| z.holds(ship.at.x, ship.at.y, 0.0))
                 .copied(),
             fighting,
-            cloaked: false,
+            cloaked,
             gone: false,
             clan: a.clan,
             zones: field.guarded[a.company].clone(),
@@ -731,6 +762,104 @@ impl Fleet {
                 hit,
             }),
             Act::Mine(loot) => self.lay(field, player, loot),
+            Act::Show(name, data) => {
+                let p = self.message(&name, data);
+                // A repair pod is not a ship: those near get it as it is.
+                if name.starts_with("Asset") {
+                    let packets = vec![p];
+                    h.try_send(MapCmd::Others { player, packets });
+                } else {
+                    show(p);
+                }
+            }
+            Act::Later(delay, name, data) => {
+                let h = h.clone();
+                let packets = vec![self.message(&name, data)];
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                    h.try_send(MapCmd::Mirror { player, packets });
+                });
+            }
+            Act::Blast {
+                target,
+                damage,
+                hull,
+            } => {
+                let target = EntityId(target);
+                h.try_send(MapCmd::Pvp { target });
+                let (reply, _) = oneshot::channel();
+                let blow = Blow {
+                    damage,
+                    attack_type: LASER,
+                    hull_only: hull,
+                    pierce: if hull { 1.0 } else { 0.0 },
+                    ..Blow::default()
+                };
+                h.try_send(MapCmd::Strike {
+                    player,
+                    target,
+                    blow,
+                    reply,
+                });
+            }
+            Act::Suffer { target, damage } => {
+                h.try_send(MapCmd::Damage {
+                    player: PlayerId(target),
+                    amount: damage,
+                });
+            }
+            Act::Mend { target, hp, shield } => {
+                let alien = EntityId(target);
+                let player = PlayerId(target);
+                h.try_send(if scene.alien(alien).is_some() {
+                    MapCmd::ShieldBack {
+                        alien,
+                        amount: shield,
+                    }
+                } else if self.crowd.pilot_of(target).is_some() {
+                    MapCmd::Refill { player, hp, shield }
+                } else {
+                    MapCmd::Mend { player, hp, shield }
+                });
+            }
+            Act::Afflict {
+                target,
+                kind,
+                sec,
+                value,
+                source,
+            } => {
+                let alien = Some(EntityId(target)).filter(|a| scene.alien(*a).is_some());
+                h.try_send(match alien.filter(|_| kind == "shot_disrupted") {
+                    Some(alien) => MapCmd::Afflict {
+                        player,
+                        alien,
+                        kind: kind.into(),
+                        sec,
+                        value: json!(0),
+                        source,
+                        extra: serde_json::Map::from_iter([("interval".to_string(), value)]),
+                    },
+                    None => MapCmd::Effect {
+                        player: alien.is_none().then_some(PlayerId(target)),
+                        alien,
+                        kind: kind.into(),
+                        sec,
+                        value,
+                        source: Some(source),
+                    },
+                });
+            }
+            Act::Draw(radius) => {
+                h.try_send(MapCmd::DrawFire { player, radius });
+            }
+            Act::Jump(to) => {
+                h.try_send(MapCmd::Teleport { player, to });
+                show(packet(
+                    "MoveCommand",
+                    json!({"userId": uid, "x": to.x as i64, "y": to.y as i64, "timeToTarget": 0}),
+                ));
+            }
             Act::Heal { hp, shield } => {
                 h.try_send(MapCmd::Refill { player, hp, shield });
             }

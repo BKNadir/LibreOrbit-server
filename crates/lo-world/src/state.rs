@@ -361,6 +361,15 @@ impl MapState {
         }
     }
 
+    /// Another pilot's ability: the session is told what is left.
+    pub fn mend(&mut self, player: PlayerId, hp: i64, shield: i64) {
+        self.refill(player, hp, shield);
+        if let Some(s) = self.ship(player).filter(|s| s.alive) {
+            let (hp, shield) = (s.hp, s.shield);
+            let _ = s.out.send(SessionMsg::Damaged { hp, shield });
+        }
+    }
+
     /// The P.E.T.'s repair beam heals the ship (`pet.each_second`, G-CSR2).
     pub fn heal_ship(&mut self, player: PlayerId, amount: i64) {
         if let Some(id) = self.by_player.get(&player).copied()

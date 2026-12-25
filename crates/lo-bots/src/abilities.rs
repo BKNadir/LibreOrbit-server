@@ -1,4 +1,4 @@
-//! The ship abilities as the bots see them (`bot/abilities.py`): what each one is for. Using them comes with the bots' ships.
+//! The ship abilities as the bots see them (`bot/abilities.py`): what each one is for. `ship/ability.rs` uses them.
 
 /// What an ability does: heal_self, heal_ally, shield_ally, defense, burst, debuff, control, area, speed, cloak, taunt.
 pub fn kinds(ability: &str) -> &'static [&'static str] {

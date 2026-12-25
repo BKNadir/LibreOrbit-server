@@ -144,6 +144,8 @@ pub struct Bot {
     pub(crate) body: Option<Box<crate::ship::Body>>,
     /// Its hull and shield while it has no ship.
     pub(crate) carry: Option<crate::ship::Carry>,
+    /// Its abilities' cooldowns and charges, whatever ship it flies.
+    pub(crate) kept: crate::ship::ability::Kept,
     /// The ship must take the new equipment.
     pub refit: bool,
     /// What happened to it, at most `EVENTS`: read by its decisions.
@@ -277,6 +279,7 @@ impl Bot {
             embodied: false,
             body: None,
             carry: None,
+            kept: Default::default(),
             refit: false,
             events: Vec::new(),
             clan_income: 0,

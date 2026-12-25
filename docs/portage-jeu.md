@@ -1764,11 +1764,24 @@ Un vaisseau dont l'équipement change n'est pas redessiné chez ceux qui le voie
 Corrigé au passage pour tous les joueurs : à l'arrivée d'un vaisseau, les autres vaisseaux en vol disparaissaient puis revenaient (leur
 position était calculée à l'instant 0).
 
-Restent à porter : capacités, objets actifs et armes à particules en combat, `tactics.py`, escortes, soutien, appels à l'aide, compagnons de
+Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
+
+Restent à porter : objets actifs et armes à particules en combat, `tactics.py`, escortes, appels à l'aide, compagnons de
 porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
 Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
 vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
 les vétérans : des Citadel côté OpenOrbit).
 
-Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies) et `tools/bots_diff/ships_compare.py` (même pack
+#### Capacités de vaisseau (`bot/abilities.py`)
+
+`lo-bots::ship::ability` : le choix du moment (soin, défense, attaque, contrôle, zone, vitesse, camouflage, protection d'un allié), le temps
+de réaction, les oublis et les erreurs du pilote, les effets et leur fin, les recharges gardées d'un vaisseau à l'autre. Les effets passent
+par les règles de la carte (`Defense`, effets de statut, tirs) et par `MapCmd::Mend` pour le soin d'un joueur. Un soigneur vole vers l'allié
+qui a besoin de lui.
+
+Limites : le poison et le rayon de particules s'arrêtent si leur auteur quitte la carte ; la part de dégâts prise par la Protection d'un
+Citadel ne couvre que les bots ; un joueur est « sous le feu » quand un alien proche le poursuit ; `request` (ordres des tactiques d'équipe)
+et le marqueur sur la minicarte des alliés restent à faire. Les alliés sont ceux du clan et du groupe, donc presque aucun avant la vie sociale.
+
+Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies, soin, défense, poison, renvoi de dégâts) et `tools/bots_diff/ships_compare.py` (même pack
 et même état sur les deux serveurs, un joueur regarde : apparences comparées, messages comptés ; les tirages diffèrent, donc les nombres aussi).

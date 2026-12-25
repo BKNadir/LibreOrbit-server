@@ -155,6 +155,7 @@ fn ship(uid: i64, name: &str, at: Pos, faction: i64, (hp, shield): (i64, i64)) -
         pace: 1.0,
         laser_taken: 0.0,
         evasion: 0.0,
+        effects: Default::default(),
     }
 }
 
@@ -303,4 +304,139 @@ fn a_hunter_attacks_the_pilots_of_the_other_companies() {
     s.scene.ships[1].faction = 2;
     s.play(1.0);
     assert_eq!(shots(&s.play(120.0)).0, 0);
+}
+
+impl Stage {
+    /// The bot flies another ship, all its abilities ready.
+    fn board(&mut self, ship: &str) {
+        let b = &mut self.crowd.bots[self.i];
+        b.k["gear"]["ship"] = json!(ship);
+        b.k["gear"]["design"] = Value::Null;
+        b.loadout_changed();
+        let e = self.crowd.outfitted(self.i);
+        let own = &mut self.scene.ships[0];
+        (own.hp, own.shield) = (e.max_hp, e.max_shield);
+        (own.max_hp, own.max_shield) = (e.max_hp, e.max_shield);
+    }
+
+    fn shown(acts: &[Act], class: &str) -> usize {
+        let of = |a: &&Act| matches!(a, Act::Show(name, _) if name == class);
+        acts.iter().filter(of).count()
+    }
+}
+
+#[test]
+fn it_repairs_itself_once_until_its_ability_is_ready_again() {
+    let mut s = Stage::new(Box::new(Alone));
+    s.board("ship_solace");
+    let whole = s.scene.ships[0].max_hp;
+    s.scene.aliens = vec![alien(9001, "somebody_new", Pos::new(10900.0, 6000.0), 4000)];
+    s.scene.ships[0].hp = whole / 10;
+    let mut acts = Vec::new();
+    for _ in 0..20 {
+        s.crowd.bot_hit(s.i, 9001, s.now);
+        acts.extend(s.play(1.0));
+    }
+    let big = |a: &&Act| matches!(a, Act::Heal { hp, .. } if *hp > whole / 4);
+    assert_eq!(acts.iter().filter(big).count(), 1, "{acts:?}");
+    let drawn = acts
+        .iter()
+        .any(|a| matches!(a, Act::Show(_, Value::String(t)) if t.starts_with("0|n|SD|A|1|0|")));
+    assert!(drawn);
+}
+
+#[test]
+fn an_effect_changes_the_ship_while_it_runs() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.board("ship_spectrum");
+    let (hp, shield) = (s.scene.ships[0].max_hp, s.scene.ships[0].max_shield);
+    (s.scene.ships[0].hp, s.scene.ships[0].shield) = (hp * 6 / 10, shield * 6 / 10);
+    let at = Pos::new(10400.0, 6000.0);
+    s.scene
+        .ships
+        .push(ship(PLAYER, "watcher", at, 3, (9000, 0)));
+    let mut least: f64 = 0.0;
+    for _ in 0..40 {
+        s.crowd.bot_hit(s.i, PLAYER as u64, s.now);
+        s.play(1.0);
+        least = least.min(s.crowd.outfitted(s.i).guard.laser_taken);
+    }
+    assert_eq!(least, -0.9);
+    assert_eq!(s.crowd.outfitted(s.i).guard.laser_taken, 0.0, "it is over");
+}
+
+#[test]
+fn the_poison_goes_past_the_shield() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.board("ship_venom");
+    let at = Pos::new(10400.0, 6000.0);
+    s.scene
+        .ships
+        .push(ship(PLAYER, "watcher", at, 3, (90_000, 90_000)));
+    let mut acts = Vec::new();
+    for _ in 0..30 {
+        s.crowd.bot_hit(s.i, PLAYER as u64, s.now);
+        acts.extend(s.play(1.0));
+    }
+    let hits: Vec<i64> = acts
+        .iter()
+        .filter_map(|a| match a {
+            Act::Blast { damage, hull, .. } => {
+                assert!(hull);
+                Some(*damage)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(hits.len() > 5, "{acts:?}");
+    assert_eq!(hits[..3], [1500, 1700, 1900]);
+}
+
+#[test]
+fn a_mirror_answers_the_pilot_who_fires() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.board("ship_berserker");
+    let (hp, shield) = (s.scene.ships[0].max_hp, s.scene.ships[0].max_shield);
+    (s.scene.ships[0].hp, s.scene.ships[0].shield) = (hp / 2, shield / 2);
+    let at = Pos::new(10400.0, 6000.0);
+    s.scene
+        .ships
+        .push(ship(PLAYER, "watcher", at, 3, (9000, 0)));
+    for _ in 0..120 {
+        s.crowd.bot_hit(s.i, PLAYER as u64, s.now);
+        let acts = s.play(0.2);
+        if s.crowd.outfitted(s.i).guard.mirror > 0.0 {
+            assert!(Stage::shown(&acts, "VisualModifierCommand") > 0);
+            s.crowd.bot_wounded(s.i, PLAYER as u64, 50, true);
+            let acts = s.play(0.2);
+            // 5% got through: the whole hit goes back
+            let back = acts.iter().any(|a| {
+                matches!(
+                    a,
+                    Act::Blast {
+                        damage: 999..=1000,
+                        ..
+                    }
+                )
+            });
+            assert!(back, "{acts:?}");
+            return;
+        }
+    }
+    panic!("Revenge was never used");
+}
+
+#[test]
+fn a_hail_of_hits_does_not_stop_its_thinking() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.scene.ships[0].hp = 1;
+    s.scene.ships[0].shield = 0;
+    s.scene.aliens = vec![alien(9001, "somebody_new", Pos::new(10900.0, 6000.0), 4000)];
+    let mut acts = Vec::new();
+    for _ in 0..40 {
+        s.crowd.bot_hit(s.i, 9001, s.now);
+        s.crowd.bot_hit(s.i, PLAYER as u64, s.now);
+        acts.extend(s.play(0.2));
+    }
+    assert!(acts.iter().any(|a| matches!(a, Act::Fly(_))), "{acts:?}");
 }

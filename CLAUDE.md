@@ -38,7 +38,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * the pilot's shots: `tools/shot_diff/compare.py <OpenOrbit>` (same seeded salvos: hull and shield damage, critical hits, beam color,
     range, the ammo taken when one runs out);
   * galaxy gates: `tools/gate_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (last wave, rewards, Hades, preparation, Dispatch;
-    about 100 s); every wave of every gate with one seed in `crates/lo-game/tests/gate_run.rs` (fixture from `gen_fixture.py`);
+    about 100 s; which Sibelon destroys the guest is random: 2 differences on its name, in the kill screen and in gs.log, are expected
+    from time to time); every wave of every gate with one seed in `crates/lo-game/tests/gate_run.rs` (fixture from `gen_fixture.py`);
   * event gates: `tools/gate_diff/event_compare.py`, same arguments (Plutus' last wave, a death in the Trial of Terrors, the Fissure's CPU
     and portal; about 90 s); whole runs, rewards and entry portals with one seed in the same test (fixture from `gen_event_fixture.py`);
   * Plutus' Experiments: `tools/gate_diff/experiment_compare.py`, same arguments (tower, alien, box, progress reward, cooldown, escape;
@@ -119,7 +120,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; abilities, team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; active items, particle cannons, team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

@@ -2,6 +2,7 @@
 
 use crate::Pos;
 use crate::state::MapState;
+use lo_core::status_effects::Effects;
 use lo_core::{EntityId, PlayerId};
 use serde_json::Value;
 
@@ -31,6 +32,7 @@ pub struct SeenShip {
     /// `laser_taken`: a ratio added to 1.
     pub laser_taken: f64,
     pub evasion: f64,
+    pub effects: Effects,
 }
 
 /// A living alien.
@@ -114,6 +116,7 @@ impl MapState {
             pace: s.effects.speed_factor(now),
             laser_taken: s.defense.laser_taken,
             evasion: s.defense.evasion,
+            effects: s.effects.clone(),
         });
         let living = self.aliens.values().filter(|a| a.hp > 0);
         let aliens = living.map(|a| SeenAlien {

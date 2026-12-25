@@ -353,6 +353,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                     state.ties.insert(player, ties);
                     state.set_look(player, look, hidden, clock.now());
                 }
+                Some(MapCmd::Mend { player, hp, shield }) => state.mend(player, hp, shield),
                 Some(MapCmd::NextLook { player, look }) => state.set_next_look(player, look),
                 Some(MapCmd::Mirror { player, packets }) => state.mirror(&[player], &packets),
                 Some(MapCmd::Move { player, to, from }) => {

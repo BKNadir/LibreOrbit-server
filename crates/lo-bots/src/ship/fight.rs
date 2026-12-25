@@ -43,7 +43,7 @@ impl Crowd {
     }
 
     /// `can_attack_player`, `can_attack_bot`: may it fire at this ship?
-    fn may_attack(&self, i: usize, body: &Body, v: &View, s: &SeenShip) -> bool {
+    pub(super) fn may_attack(&self, i: usize, body: &Body, v: &View, s: &SeenShip) -> bool {
         let b = &self.bots[i];
         let uid = s.player.0;
         if !s.alive || s.gone || s.immune || s.cloaked && body.target != Some(uid) {
@@ -106,7 +106,16 @@ impl Crowd {
             body.target = None;
             return;
         }
-        body.next_shot = now + number(&combat["laser_interval_sec"]);
+        // Disruptor's DDoL: a shot every few seconds.
+        let held = body.effects.get("shot_disrupted", now);
+        let held = held.first().map(|e| e["value"].clone());
+        body.next_shot = now
+            + match held.filter(|h| h[1].is_number()) {
+                Some(h) => body.r.uniform(number(&h[0]), number(&h[1])),
+                None => number(&combat["laser_interval_sec"]),
+            };
+        // Seen as soon as it fires.
+        body.ab.cloaked = false;
         let pvp = ship.is_some();
         let b = &mut self.bots[i];
         let ehp = alien.map_or(0.0, |a| (a.max_hp + a.max_shield) as f64);
@@ -144,8 +153,11 @@ impl Crowd {
         }
         let hit = body.r.random() < chance;
         let b = &self.bots[i];
+        let bot = ship.filter(|_| self.uids.contains_key(&(target as i64)));
+        let taken = bot.map_or(1.0, |s| (1.0 + s.laser_taken).max(0.0));
         let damage = if hit {
-            b.salvo_damage(ammo, pvp, lab, body.r.uniform(0.0, 1.0))
+            let k = b.ability_shots(body, "laser", now) * taken;
+            (b.salvo_damage(ammo, pvp, lab, body.r.uniform(0.0, 1.0)) as f64 * k) as i64
         } else {
             0
         };
@@ -182,7 +194,8 @@ impl Crowd {
         if distance > range.trunc() || b.spend(rocket, 1.0) == 0.0 {
             return;
         }
-        body.next_rocket = v.now + b.rocket_cooldown();
+        let rapid = b.rapid_fire(body, v.now);
+        body.next_rocket = v.now + rapid.unwrap_or_else(|| b.rocket_cooldown());
         let row = &catalog.items["rockets"][rocket];
         let modules = catalog.module_effects(b.gear());
         let usual = row["hit"].as_f64();
@@ -193,7 +206,10 @@ impl Crowd {
         let more = b.lab_bonus(Part::Rocket)
             + catalog.skill_value(b.gear(), "rocket")
             + effect(&modules, "rocket");
-        let damage = weapon_damage(row, pvp) * body.r.uniform(0.85, 1.0) * (1.0 + more);
+        let damage = weapon_damage(row, pvp)
+            * body.r.uniform(0.85, 1.0)
+            * (1.0 + more)
+            * b.ability_shots(body, "rocket", v.now);
         if hit {
             b.lab_spend(Part::Rocket, 1.0);
         }
@@ -233,11 +249,12 @@ impl Crowd {
         }
         body.next_salvo = now + gap;
         let row = &rules["launcher_ammo"][rocket];
+        let power = b.ability_shots(body, "launcher", now);
         for k in 0..n {
             body.acts.push(Act::Rocket {
                 target,
                 kind: row["uid"].as_i64().unwrap_or(9),
-                damage: weapon_damage(row, pvp) as i64,
+                damage: (weapon_damage(row, pvp) * power) as i64,
                 ammo: rocket.to_string(),
                 hit: true,
                 delay: k as f64 * 0.5,

@@ -603,6 +603,12 @@ pub enum MapCmd {
         player: PlayerId,
         amount: i64,
     },
+    /// Another pilot's ability gives hull and shield to the ship, or takes some: its session learns it.
+    Mend {
+        player: PlayerId,
+        hp: i64,
+        shield: i64,
+    },
     /// An alien hurts the ship without shooting: its field (attack type 0, `source_asset`: no panel multiplier, no Anti-AI) or its missile (2).
     AlienHit {
         player: PlayerId,

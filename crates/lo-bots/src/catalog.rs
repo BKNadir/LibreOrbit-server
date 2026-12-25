@@ -117,6 +117,8 @@ pub struct Catalog {
     pub skylab: Value,
     /// `ship_abilities.json` `ships`.
     pub abilities: Value,
+    /// Its `skills`: every ability.
+    pub(crate) ability_items: Value,
     /// Credits for one uridium.
     pub exchange_rate: f64,
     /// Key box -> what it is worth (`loot.rs`).
@@ -201,6 +203,8 @@ impl Catalog {
             recipes: named("recipes.json", data.load("recipes.json"))?["recipes"].take(),
             boxes: named("boxes.json", data.raw("boxes.json"))?["boxes"].take(),
             skylab: named("skylab.json", data.raw("skylab.json"))?,
+            ability_items: named("ship_abilities.json", data.raw("ship_abilities.json"))?["skills"]
+                .take(),
             abilities: named("ship_abilities.json", data.raw("ship_abilities.json"))?["ships"]
                 .take(),
             exchange_rate: named("prices.json", data.raw("prices.json"))?["exchange_rate"]
