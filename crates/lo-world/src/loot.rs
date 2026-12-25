@@ -218,6 +218,11 @@ impl MapState {
             .partition::<Vec<_>, _>(|(at, ..)| *at <= now);
         self.places = wait;
         for (_, pos, item) in due {
+            if let Placed::Box { tip, load, .. } = &item
+                && self.event_box_over(tip, load)
+            {
+                continue;
+            }
             let hash = self.new_hash();
             match item {
                 Placed::Box {

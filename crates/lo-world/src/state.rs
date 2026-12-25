@@ -218,6 +218,7 @@ pub struct MapState {
     pub(crate) laid: Vec<crate::mines::LaidMine>,
     pub(crate) next_lure: f64,
     pub(crate) mine_seq: u64,
+    pub(crate) events_here: crate::events::Events,
     /// The singularity's golden vortex visual is on (`alien.singularity_visual`), and for whom.
     sing_visual: bool,
     sing_player: Option<PlayerId>,
@@ -279,6 +280,7 @@ impl MapState {
             laid: Vec::new(),
             next_lure: 0.0,
             mine_seq: 0,
+            events_here: Default::default(),
             sing_visual: false,
             sing_player: None,
             mirror_end: 0.0,
@@ -643,6 +645,7 @@ impl MapState {
         self.respawns.clear();
         self.dropped_mines.clear();
         self.capsules.clear();
+        self.events_here = Default::default();
     }
 
     /// Adds a box with the client's hash and type.
@@ -1455,10 +1458,11 @@ impl MapState {
         let dead_pos = dead.pos(now);
         let uncounted = dead.ab.contains_key("uncounted");
         let mut reward = dead.kind.reward.clone();
-        reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
+        reward.alien = Some((dead.kind.name.clone(), dead.kind.tagged()));
         reward.at = Some(dead_pos);
         if !uncounted {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
+            self.event_kill(&dead, dead_pos, player, now);
         }
         self.alien_scatter_summons(&dead.children, &dead.kind.abilities, now);
         if !dead.summoned && !uncounted {
@@ -2089,6 +2093,11 @@ impl MapState {
         }
     }
 
+    /// How many boxes of a type lie on the map.
+    pub fn box_count(&self, tip: &str) -> usize {
+        self.boxes.values().filter(|b| b.tip == tip).count()
+    }
+
     /// A box's position (`BoxPos`).
     pub fn box_pos(&self, hash: &str) -> Option<Pos> {
         self.boxes.values().find(|b| b.hash == hash).map(|b| b.pos)
@@ -2184,8 +2193,12 @@ impl MapState {
             .collect();
         self.respawns.retain(|(t, _, _, _)| *t > now);
         for (id, kind, pos) in due {
-            self.respawn_alien(id, kind, pos);
+            // the event it belongs to may be over
+            if !self.event_over(&kind.tip) {
+                self.respawn_alien(id, kind, pos);
+            }
         }
+        self.events_step(now);
         // `player_speed`: the alien matches its target's speed (+extra), or drops it above the hp_ratio
         // (`alien.match_speed`).
         let speeds: HashMap<PlayerId, f64> =

@@ -7,6 +7,7 @@
 pub mod abilities;
 pub mod alien;
 pub mod combat;
+pub mod events;
 pub mod loot;
 pub mod mines;
 pub mod mover;
@@ -371,6 +372,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Summon { kind, pos, reply }) => {
                     let _ = reply.send(state.summon(*kind, pos));
                 }
+                Some(MapCmd::Events { player, plan, spots, respawn }) => state.set_events(player, *plan, spots, respawn),
                 Some(MapCmd::AlienMine { order, at, limit }) => {
                     state.lay_alien_mine(*order, at, limit, clock.now());
                 }

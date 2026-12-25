@@ -4,10 +4,9 @@
 use crate::{FromMap, Game, Session};
 use lo_game::bundles::Msg;
 use lo_game::labyrinth::{self, Hunter, ICETERION, SKOLL, SYNK, ZONES};
-use lo_game::loot;
 use lo_game::shop::Shop;
 use lo_world::{AlienKind, MapCmd, Pos};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 
 /// One visit of a labyrinth map.
@@ -274,8 +273,10 @@ impl Session {
 
     /// `on_kill`: the keys and items of a labyrinth alien; it comes back in its region, the Synk hides elsewhere.
     pub(crate) fn labyrinth_kill(&mut self, data: &Value, at: Pos, now: f64) {
-        let (Some(tip), Some(map)) = (data["lab"].as_str(), self.visit.as_ref().map(|v| v.map))
-        else {
+        let (Some(tip), Some(map)) = (
+            data["tip"].as_str().filter(|t| t.starts_with("lab_")),
+            self.visit.as_ref().map(|v| v.map),
+        ) else {
             return;
         };
         let game = self.game.clone();
@@ -295,7 +296,7 @@ impl Session {
             }
         }
         if tip == SYNK {
-            msgs.extend(self.synk_killed(data, at, now));
+            msgs.extend(self.synk_killed(now));
         } else if tip != SKOLL {
             let zone = game.labyrinth.zone_of(&game.links, map, at.x, at.y);
             let wait = data["renew_sec"]
@@ -309,17 +310,10 @@ impl Session {
         self.reply(msgs);
     }
 
-    fn synk_killed(&mut self, data: &Value, at: Pos, now: f64) -> Vec<Msg> {
+    fn synk_killed(&mut self, now: f64) -> Vec<Msg> {
         let game = self.game.clone();
         if let Some(v) = &mut self.visit {
             v.synk = false;
-        }
-        let spec = &data["box"];
-        let chance = spec["probability"].as_f64().unwrap_or(1.0);
-        if spec.is_object()
-            && self.rng.random() < game.settings.chance("drop", chance, Some("event"))
-        {
-            self.event_box(spec, at);
         }
         let mut msgs = {
             let mut p = game.lock();
@@ -367,49 +361,5 @@ impl Session {
         };
         self.reply(vec![msg]);
         ok
-    }
-
-    /// A box whose contents are drawn when it is opened (`event_maps`).
-    pub(crate) fn event_box(&self, spec: &Value, at: Pos) {
-        let item = lo_world::Placed::Box {
-            tip: spec["type"].as_str().unwrap_or("").to_string(),
-            life: spec["lifetime_sec"].as_f64().unwrap_or(300.0),
-            load: json!({"event": spec}),
-            tag: None,
-            only: None,
-        };
-        if let Some(link) = &self.map {
-            let _ = link.handle.try_send(MapCmd::Place {
-                delay: 0.0,
-                pos: at,
-                item,
-            });
-        }
-    }
-
-    /// What such a box gives.
-    pub(crate) fn open_event_box(
-        &mut self,
-        spec: &Value,
-        tip: &str,
-        now: f64,
-    ) -> (Vec<Msg>, crate::pickup::Events) {
-        let game = self.game.clone();
-        let mut p = game.lock();
-        let mods = game.mods(&mut p, &mut self.rng, now);
-        let got = loot::roll(spec, &Value::Object(mods), &mut self.rng);
-        let (mut msgs, mut events) = (Vec::new(), crate::pickup::Events::new());
-        for (loot, n) in &got {
-            msgs.extend(self.grant_loot(&mut p, loot, *n, "box", now));
-            if loot.starts_with("resource_collectable_") {
-                events.push(crate::pickup::event(
-                    "loot",
-                    json!({"loot": loot, "amount": n}),
-                ));
-            }
-        }
-        let shown: Vec<String> = got.iter().map(|(l, n)| format!("{l} x{n}")).collect();
-        game.log(&format!("   event box {tip}: {}", shown.join(", ")));
-        (msgs, events)
     }
 }

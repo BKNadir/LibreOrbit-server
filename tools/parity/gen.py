@@ -348,6 +348,7 @@ DONE_MODULES = {
     'event_calendar.py': 'lo-game::event_calendar (`tools/calendar_diff`)',
     'event_appearances.py': 'lo-game::event_appearances (`tools/calendar_diff`)',
     'ranks.py': 'lo-game::ranks (`tools/profile_diff`)',
+    'event_maps.py': "lo-game::event_maps, lo-world::events, lo-net::map_events (`tools/event_maps_diff`, `tests/event_maps.rs`, `tests/events.rs`)",
     'labyrinth.py': "lo-game::labyrinth, lo-net::labyrinth (`tools/labyrinth_diff`, `tests/labyrinth.rs`) ; cartes privées à chaque joueur (`MapRegistry::own_handle`)",
     'group.py': "lo-game::group, lo-net::groups, lo-world::share (`tools/group_diff`, `tests/groups.rs`) ; les bots du groupe attendent `bot`",
     'clan.py': "lo-game::clan, lo-net::clans (`tools/clan_diff`, `tests/clans.rs`) ; les stations de combat attendent `cbs.py`",

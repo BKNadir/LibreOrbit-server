@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **48 complets**, 41 partiels,
-  32 à faire.
+- Modules Python : **49 complets**, 41 partiels,
+  31 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -497,7 +497,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `event_calendar.py` | 640 | lo-game::event_calendar (`tools/calendar_diff`) |
 | [x] | `event_end.py` | 127 | lo-game::event_end (`crates/lo-game/tests/event_end.rs`, fixture de `tools/eventend_diff/gen_fixture.py` : conversions en honneur, processeurs supprimés, Byte Remnant différé, titre du Labyrinthe) ; le tick d'une seconde est lancé au démarrage du monde |
 | [~] | `event_gate.py` | 644 | portails d'entrée des portes d'événement (`entry_portals`, règles de disponibilité) du Labyrinthe gelé, et de Fiesta, Mimesis, World Boss ; fenêtres et vagues à faire |
-| [ ] | `event_maps.py` | 449 | à porter |
+| [x] | `event_maps.py` | 449 | lo-game::event_maps, lo-world::events, lo-net::map_events (`tools/event_maps_diff`, `tests/event_maps.rs`, `tests/events.rs`) |
 | [x] | `event_points.py` | 165 | lo-game::event_points (`crates/lo-game/tests/event_points.rs`, fixture de `tools/points_diff/gen_fixture.py` : points, seuils, récompenses, kills, portes, participation, fin d'événement) ; le tick de 5 s est lancé au démarrage du monde |
 | [x] | `event_schedule.py` | 121 | lo-game::event_schedule (`crates/lo-game/tests/event_schedule.rs`, fixture de `tools/schedule_diff/gen_fixture.py` : intervalles, sections, sessions des contenus majeurs, choix manuels, prochains intervalles) |
 | [~] | `extra_events.py` | 186 | Fiesta, Vortex (fenêtre, boutique, portail), World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **164 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 48 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **163 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 49 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

@@ -648,7 +648,7 @@ fn clip(iv: Vec<Interval>, a: Dt, b: Dt) -> Vec<Interval> {
 }
 
 /// Intersection of two merged interval lists.
-fn intersect(x: &[Interval], y: &[Interval]) -> Vec<Interval> {
+pub(crate) fn intersect(x: &[Interval], y: &[Interval]) -> Vec<Interval> {
     let (mut out, mut i, mut j) = (Vec::new(), 0, 0);
     while i < x.len() && j < y.len() {
         let (s, e) = (x[i].0.max(y[j].0), x[i].1.min(y[j].1));

@@ -104,6 +104,8 @@ pub enum SessionMsg {
     },
     /// An EMP mine ends the cloaking.
     Uncloak,
+    /// An event of this map: where its counters stand, and what happened.
+    MapEvent(crate::events::Counts, crate::events::News),
     /// Another pilot shot at this one, hit or not (`last_pvp`).
     Pvp,
     /// A player destroyed another player (`player_combat.on_kill`): the session pays the PvP reward or the
@@ -642,6 +644,13 @@ pub enum MapCmd {
         kind: Box<crate::alien::AlienKind>,
         pos: Pos,
         reply: tokio::sync::oneshot::Sender<EntityId>,
+    },
+    /// The calendar's events here, as this player's session sees them; `spots`: free places for their aliens and boxes.
+    Events {
+        player: PlayerId,
+        plan: Box<crate::events::Plan>,
+        spots: Vec<Pos>,
+        respawn: (f64, f64),
     },
     /// A mine an alien drops: `order.player` holds the alien's id; no more than `limit` of its mines at once.
     AlienMine {

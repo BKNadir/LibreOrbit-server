@@ -123,6 +123,15 @@ fn spot_away(
     best.unwrap_or(Pos::new(w / 2.0, h / 2.0))
 }
 
+impl AlienKind {
+    /// Its data with its type (`tip`), for the session of the pilot who destroyed it.
+    pub(crate) fn tagged(&self) -> Value {
+        let mut d = self.data.clone();
+        d["tip"] = self.tip.clone().into();
+        d
+    }
+}
+
 /// An alien on the map.
 pub struct AlienEntity {
     pub id: EntityId,
@@ -175,6 +184,8 @@ pub struct AlienEntity {
     pub pending_hit: Option<(f64, PlayerId, i64)>,
     /// The ship it is chasing (`world.py: engaged`); set by aggression or by being hit.
     pub engaged: Option<PlayerId>,
+    /// A roaming alien flies straight there, to arrive at that time; it chases nobody (`n.route`).
+    pub route: Option<(Pos, f64)>,
     /// The destination of its last move and its duration (`MoveCommand.timeToTarget`), 0 when it stands still.
     pub goal: Option<(f64, f64, i64)>,
     /// Its timed effects (`status_effects.py`: slow, frozen, poison, damage bonus …).
@@ -204,6 +215,7 @@ impl AlienEntity {
             firing: None,
             pending_hit: None,
             engaged: None,
+            route: None,
             goal: None,
             ab: std::collections::HashMap::new(),
             children: std::collections::HashSet::new(),
@@ -348,6 +360,17 @@ impl AlienEntity {
         }
         if now < self.next_think {
             return false;
+        }
+        if let Some((to, until)) = self.route {
+            self.next_think = now + 10.0;
+            let left = to.distance(here);
+            if left <= 50.0 || self.effects.immobile(now) {
+                self.goal = None;
+                return false;
+            }
+            let speed = (left / (until - now).max(1.0)).max(30.0).min(self.speed());
+            self.go(to, speed, now);
+            return true;
         }
         if let Some(p) = self.engaged
             && let Some(s) = ships.iter().find(|s| s.player == p)

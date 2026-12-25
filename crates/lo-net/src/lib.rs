@@ -12,6 +12,7 @@ mod hits;
 mod hull;
 mod jumps;
 mod labyrinth;
+mod map_events;
 mod mines;
 mod multiplayer;
 mod pickup;
@@ -1298,6 +1299,7 @@ struct Session {
     /// Spaceball: the ball, its goals and the prize boxes the session grants.
     spaceball: lo_game::spaceball::Spaceball,
     visit: Option<labyrinth::Visit>,
+    events_here: map_events::Here,
     ball_id: Arc<Mutex<Option<u64>>>,
     ball_hits: Arc<Mutex<std::collections::VecDeque<(f64, i64, i64)>>>,
     ball_goals: std::collections::BTreeMap<i64, (f64, f64, i64)>,
@@ -1354,6 +1356,8 @@ enum FromMap {
     Group(Vec<Msg>),
     /// The ship was destroyed.
     Fell,
+    /// The calendar's events on this map.
+    MapEvent(lo_world::events::Counts, lo_world::events::News),
     /// A group member's ability repairs the ship.
     Heal(groups::Heal),
 }
@@ -1491,6 +1495,7 @@ impl Session {
             station_assets: None,
             spaceball: lo_game::spaceball::Spaceball::new(),
             visit: None,
+            events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
             ball_hits: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             ball_goals: std::collections::BTreeMap::new(),
@@ -2121,6 +2126,7 @@ impl Session {
             }
             if let Some(at) = d.at {
                 msgs.extend(self.alien_drops(&mut p, &data, (at, part), &boosts, &mut events, now));
+                msgs.extend(self.event_drops(&mut p, &data, (at, part), &boosts, &mut events, now));
             }
             if part.own
                 && let Some((n, key)) = self.streak.kill(now)
@@ -2211,6 +2217,7 @@ impl Session {
                     self.spaceball_tick(now).await;
                     self.assets_tick().await;
                     self.labyrinth_tick(now).await;
+                    self.map_events_tick(now);
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -2261,6 +2268,9 @@ impl Session {
                         FromMap::Group(msgs) => self.group_told(msgs).await,
                         FromMap::Fell => self.group_death().await,
                         FromMap::Heal(h) => self.healed(h),
+                        FromMap::MapEvent(counts, news) => {
+                            self.map_event(counts, news, lo_core::pytime::now());
+                        }
                         FromMap::PetItem(hash) => {
                             self.pickup(&hash, true).await;
                         }
@@ -9469,6 +9479,7 @@ impl Session {
             .clear();
         game.lock().ach("map", json!({"map": map_id}));
         self.labyrinth_enter(map_id, now);
+        self.events_here = Default::default();
         self.travel.last = None;
         self.ball_next = now + 1.0;
         self.ball_goals = if map_id == game.spaceball.map() {
@@ -9702,6 +9713,9 @@ impl Session {
                             }
                         }
                         lo_world::SessionMsg::Log(line) => game2.log(&line),
+                        lo_world::SessionMsg::MapEvent(counts, news) => {
+                            let _ = events2.send(FromMap::MapEvent(counts, news));
+                        }
                         lo_world::SessionMsg::AlienKilled { id } => {
                             let msgs = {
                                 let mut p = game2.profile.lock().unwrap_or_else(|e| e.into_inner());

@@ -157,6 +157,8 @@ pub struct Hub {
     /// The saves nobody plays, as last read for the Hall of Fame, with their file's time.
     offline: Mutex<HashMap<std::path::PathBuf, (std::time::SystemTime, Profile)>>,
     pub(crate) groups: Mutex<lo_game::group::Groups>,
+    /// When each roaming mothership's route began (`event_maps.ROVER`).
+    pub(crate) rovers: Mutex<HashMap<String, f64>>,
     /// Address -> (wrong passwords, end of the lock).
     failed: Mutex<HashMap<String, (u32, f64)>>,
 }
@@ -169,6 +171,7 @@ impl Hub {
             others: Mutex::default(),
             offline: Mutex::default(),
             groups: Mutex::default(),
+            rovers: Mutex::default(),
             failed: Mutex::default(),
         }
     }

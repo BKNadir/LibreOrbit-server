@@ -442,7 +442,7 @@ pub fn add_keys(p: &mut Profile, n: i64) -> Vec<Msg> {
     vec![key_cmd(p), crate::shop::Shop::screen(&text)]
 }
 
-/// The labyrinth's aliens as types of the world (`event_gate.register_npcs`); `lab` names the type in its own data.
+/// The labyrinth's aliens as types of the world (`event_gate.register_npcs`).
 pub fn register(gates: &Value, types: &mut Map<String, Value>) {
     const KEPT: [&str; 14] = [
         "box",
@@ -472,7 +472,7 @@ pub fn register(gates: &Value, types: &mut Map<String, Value>) {
         let mut d = json!({
             "name": a["display_name"], "model": model, "hp": a["hp"], "shield": a["shield"], "damage": a["damage"],
             "speed": a["speed"], "aggressive": a["aggressive"].as_bool().unwrap_or(!calm), "reward": a["reward"],
-            "cargo": a.get("cargo").cloned().unwrap_or(json!({})), "npc_id": a["npc_id"], "lab": k,
+            "cargo": a.get("cargo").cloned().unwrap_or(json!({})), "npc_id": a["npc_id"],
         });
         for key in KEPT {
             if a.get(key).is_some_and(lo_core::settings::truthy) {

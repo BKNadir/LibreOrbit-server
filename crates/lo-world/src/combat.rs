@@ -645,6 +645,7 @@ impl MapState {
         self.mark_fired(player, weapon, now);
         if !uncounted {
             self.alien_spawn_on_death(&dead.kind, dead_pos, now);
+            self.event_kill(&dead, dead_pos, player, now);
         }
         self.alien_scatter_summons(&dead.children, &dead.kind.abilities, now);
         if !dead.summoned && !uncounted {
@@ -685,7 +686,7 @@ impl MapState {
             reward.experience = (reward.experience as f64 * k).round() as i64;
             reward.honor = (reward.honor as f64 * k).round() as i64;
         }
-        reward.alien = Some((dead.kind.name.clone(), dead.kind.data.clone()));
+        reward.alien = Some((dead.kind.name.clone(), dead.kind.tagged()));
         reward.at = Some(dead.pos(now));
         self.share_kill(player, &dead, reward, now);
         // the Infiltration system counts its commandos (`on_kill`)

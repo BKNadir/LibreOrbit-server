@@ -212,7 +212,9 @@ impl Session {
             }
             return by_pet;
         }
-        if self.game.loot.key(&found.tip).is_some() {
+        // an event's box may look like a keyed or a cargo box
+        let event = found.load["event"].is_object();
+        if !event && self.game.loot.key(&found.tip).is_some() {
             return by_pet;
         }
         let dead = self.game.lock().d["ship"]["hitPoints"]
@@ -235,7 +237,7 @@ impl Session {
         if self.wish.as_ref().is_some_and(|(h, _)| h == hash) {
             self.wish = None;
         }
-        if cargo::is_cargo(&found.tip) {
+        if !event && cargo::is_cargo(&found.tip) {
             self.take_cargo(player, hash, found, by_pet, now).await;
         } else {
             self.take_other(player, hash, found, by_pet, now).await;
@@ -610,7 +612,7 @@ impl Session {
     }
 
     /// `random_spot`: away from the protected zones and the walls.
-    fn free_spot(&mut self, margin: f64) -> Pos {
+    pub(crate) fn free_spot(&mut self, margin: f64) -> Pos {
         let game = self.game.clone();
         let map_id = game.lock().d["position"]["mapId"].as_i64().unwrap_or(0);
         let (w, h) = (self.map_size.0 as f64, self.map_size.1 as f64);
@@ -779,6 +781,30 @@ impl Session {
         self.free_spot(700.0)
     }
 
+    /// `extra_loot` for an event's drops: everything goes to the storage at once.
+    pub(crate) fn extra_drops(
+        &mut self,
+        p: &mut Profile,
+        drops: &Value,
+        boosts: &[(String, f64)],
+        events: &mut Events,
+        now: f64,
+    ) -> Vec<Msg> {
+        let game = self.game.clone();
+        let special = &game.items.e["boosters"]["special_chance_sources"];
+        let data = json!({"extra_reward": drops});
+        let extra = cargo::extra_loot(&data, boosts, special, &game.settings, &mut self.rng);
+        let mut msgs = Vec::new();
+        for (loot, n) in &extra.now {
+            msgs.extend(self.grant(p, loot, *n, now));
+        }
+        for (loot, n) in &extra.boxed {
+            msgs.extend(self.material(p, loot, *n));
+            events.push(event("loot", json!({"loot": loot, "amount": n})));
+        }
+        msgs
+    }
+
     /// `extra_loot` and `cargo_of`: what the destroyed alien gives besides its reward -> the messages; its boxes come a moment later.
     pub(crate) fn alien_drops(
         &mut self,
@@ -819,7 +845,8 @@ impl Session {
         let bonus = mods.get("cargo").and_then(Value::as_f64).unwrap_or(0.0);
         let (links, settings) = (&game.links, &game.settings);
         let mut ores = cargo::cargo_of(data, bonus, cfg, links, map_id, settings, p, &mut self.rng);
-        if !part.cargo {
+        let tip = lo_world::events::base(data["tip"].as_str().unwrap_or(""));
+        if !part.cargo || lo_game::event_maps::no_cargo(&game.cal, tip) {
             ores.clear();
         }
         let sec = |k: &str, d: f64| cfg[k].as_f64().unwrap_or(d);
@@ -857,11 +884,13 @@ impl Session {
                 .map(|(t, n)| (t.to_string(), json!(n)))
                 .collect();
             let candy = game.cal.has_type("CandyCargo", now);
+            let look = if candy { "CANDY_CARGO" } else { "FROM_SHIP" };
+            let look = self.cargo_look().unwrap_or_else(|| look.to_string());
             self.place(
                 delay,
                 Pos::new(at.x.trunc(), at.y.trunc()),
                 Placed::Box {
-                    tip: if candy { "CANDY_CARGO" } else { "FROM_SHIP" }.to_string(),
+                    tip: look,
                     life,
                     load: json!({"cargo": content, "extra": rest}),
                     tag: me.filter(|_| game.settings.switch("cargo_ownership")),

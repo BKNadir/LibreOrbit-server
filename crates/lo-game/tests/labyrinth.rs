@@ -45,7 +45,6 @@ fn portals_regions_and_types_as_in_openorbit() {
     for (k, want) in fx["types"].as_object().unwrap() {
         let mut got = types[k].clone();
         let own = got.as_object_mut().unwrap();
-        own.remove("lab");
         own.remove("invulnerable");
         assert_eq!(&got, want, "{k}");
     }
