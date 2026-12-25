@@ -486,8 +486,14 @@ impl Session {
         let mut msgs = vec![self.beam(by_pet), Self::removed(hash)];
         let bonus = found.tip == "BONUS_BOX";
         if found.load["event"].is_object() {
+            let more = if found.tip.starts_with("MIMESIS_AI_") {
+                self.mimesis_chest(now).await
+            } else {
+                Vec::new()
+            };
             let (got, seen) = self.open_event_box(&found.load["event"], &found.tip, now);
             msgs.extend(got);
+            msgs.extend(more);
             events.extend(seen);
             let ach = json!({"tip": found.tip, "pet": by_pet});
             game.lock().ach("box", ach);

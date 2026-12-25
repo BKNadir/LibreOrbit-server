@@ -430,6 +430,10 @@ pub enum MapCmd {
     RemoveAlien {
         id: EntityId,
     },
+    /// The same, with its explosion.
+    BlowUp {
+        id: EntityId,
+    },
     /// A mine field's mine (a client object, no simulation).
     AddMine {
         hash: String,

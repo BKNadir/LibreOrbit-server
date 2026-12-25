@@ -51,6 +51,7 @@ pub struct View {
     pub alive: BTreeMap<u64, Foe>,
     /// The friendly ship of a mode, while it lives.
     pub ally: Option<Point>,
+    pub ally_hp: i64,
 }
 
 /// `scale_npc`: one alien stronger than its type.
@@ -101,6 +102,8 @@ pub struct Spawn {
 pub enum Act {
     Send(Vec<Msg>),
     Log(String),
+    /// A text of the client, by its key (`0|A|STM|`).
+    Line(String),
     Spawn(Spawn),
     /// It takes no damage, or does again.
     Guard(u64, bool),
@@ -117,12 +120,22 @@ pub enum Act {
     Ally(String, Point, i64, i64),
     AllyMove(Point, f64),
     AllyGone,
+    /// It stops where it is.
+    AllyStop(Point),
+    /// It explodes.
+    AllyBoom,
     /// The run's aliens leave.
     Clear,
     /// A box that opens with a key.
     KeyedBox(String, Point),
     /// This alien's missile hits the pilot.
     Missile(u64, i64),
+    /// A resource was gained or spent: its new count.
+    Resource(String, i64),
+    /// The counts of credits and uridium.
+    Money,
+    /// To this map's station, after a delay.
+    Home(i64, f64),
 }
 
 /// What comes after a finished wave.
@@ -176,6 +189,34 @@ pub trait Mode: Send + Sync {
     fn tick(&mut self, _s: &mut Stage) {}
     /// -> the lives left.
     fn on_death(&mut self, s: &mut Stage) -> i64;
+    /// The mode does not use the waves of `Run`: only `tick` runs, even while the pilot is destroyed.
+    fn own_loop(&self) -> bool {
+        false
+    }
+    /// Its own loop has ended.
+    fn over(&self) -> bool {
+        false
+    }
+    /// Whether radiation spares this point, for a mode with its own protected area; `ally`: where the friendly ship is.
+    fn safe(&self, _at: Point, _ally: Option<Point>) -> Option<bool> {
+        None
+    }
+    /// What the client needs again once it has cleared the map.
+    fn again(&self, _ally: Option<Point>) -> Vec<Msg> {
+        Vec::new()
+    }
+    /// The pilot destroyed an alien of this type.
+    fn kill(&mut self, _tip: &str, _p: &mut Profile, _rng: &mut Random, _now: f64) -> Vec<Act> {
+        Vec::new()
+    }
+    /// The pilot leaves the map or the game.
+    fn leave(&mut self, _p: &mut Profile, _now: f64) -> Vec<Act> {
+        Vec::new()
+    }
+    /// The death screen also repairs on the spot, for free.
+    fn repairs_here(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,7 +307,7 @@ impl Run {
     }
 
     pub fn on_death(&mut self, mode: &mut dyn Mode, s: &mut Stage) -> Option<i64> {
-        if self.phase == Phase::Done {
+        if self.phase == Phase::Done || mode.own_loop() {
             return None;
         }
         let left = mode.on_death(s);
@@ -327,6 +368,10 @@ impl Run {
 
     fn step(&mut self, mode: &mut dyn Mode, s: &mut Stage, new: &mut Vec<(u64, String)>) {
         let now = s.view.now;
+        if mode.own_loop() {
+            mode.tick(s);
+            return;
+        }
         let playing = matches!(
             self.phase,
             Phase::Fight | Phase::Next | Phase::Break | Phase::Hold

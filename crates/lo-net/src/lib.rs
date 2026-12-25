@@ -5,6 +5,7 @@
 
 mod abilities;
 mod clans;
+mod escort;
 mod event_gates;
 mod experiment;
 mod fire;
@@ -178,6 +179,8 @@ pub struct Game {
     pub astral: Arc<astral::Astral>,
     /// Voyagers' Ascent and Trinity Trials entrances (`arena.py`).
     pub arena: arena::Arena,
+    /// Mimesis Mutiny (`mimesis.py`).
+    pub mimesis: Arc<lo_game::mimesis::Mimesis>,
     /// Team Deathmatch and Sector Control (`team_deathmatch.py`, `sector_control.py`).
     pub match_modes: match_modes::MatchModes,
     /// Deep Space Echoes (`echoes.py`), the first refusals.
@@ -321,6 +324,7 @@ impl Game {
         let season = season::Season::load(&data)?;
         let skylab = skylab::Skylab::load(&data)?;
         let arena = arena::Arena::load(&data)?;
+        let mimesis = Arc::new(lo_game::mimesis::Mimesis::load(&data)?);
         let astral = Arc::new(astral::Astral::load(&data)?);
         let ebl = ebl::Ebl::load(&data)?;
         let vortex = vortex::Vortex::load(&data)?;
@@ -398,6 +402,7 @@ impl Game {
             season,
             skylab,
             arena,
+            mimesis,
             astral,
             ebl,
             vortex,
@@ -434,6 +439,7 @@ impl Game {
         map_id: i64,
         p: &Profile,
         station: Option<&Value>,
+        escort: bool,
         now: f64,
         rng: &mut Random,
     ) -> Vec<Value> {
@@ -458,7 +464,10 @@ impl Game {
         );
         let own = self.gates.home_portals(p, map_id, station);
         candidates.splice(0..0, own);
-        candidates.extend(self.labyrinth_portals(map_id, fac));
+        if !escort {
+            // otherwise the labyrinth's zone of this number is closed
+            candidates.extend(self.labyrinth_portals(map_id, fac));
+        }
         candidates.extend(self.arena.portals(&self.links, p, map_id, station));
         candidates.extend(self.astral.portals(&self.links, p, map_id));
         candidates.extend(self.expedition.portals(&self.links, p, map_id));
@@ -1182,12 +1191,14 @@ pub(crate) fn tough(kind: &mut lo_world::AlienKind, settings: &Settings, place: 
     }
 }
 
-/// `world.repair_options`: what the death screen offers. `gate`: on a gate map, the lives left and in Hades the seconds to come back.
+/// `world.repair_options`: what the death screen offers. `gate`: on a gate map, the lives left and in Hades the seconds to come back;
+/// `spot`: there, also a free repair on the spot.
 pub(crate) fn death_ctx(
     game: &Player,
     pos: lo_world::Pos,
     portals: Vec<lo_world::Pos>,
     gate: Option<(i64, Option<i64>)>,
+    spot: bool,
 ) -> DeathCtx {
     // `world.repair_offers`: the station is free; the portal and the spot cost uridium
     // unless a repair coupon or a free-repair map covers them.
@@ -1218,6 +1229,7 @@ pub(crate) fn death_ctx(
     let mut offers = vec![(1i64, 0i64)];
     match gate {
         Some((_, Some(_))) => offers.push((gates::REPAIR_RAID_GATE, 0)),
+        Some(_) if spot => offers.push((3, 0)),
         Some(_) => {}
         None => {
             if !portals.is_empty() {
@@ -1512,6 +1524,11 @@ struct Session {
     mode_visit: Option<modes::ModeVisit>,
     mode_todo: Vec<lo_game::mode_run::Act>,
     mode_entry: modes::Entry,
+    mutiny: escort::Mutiny,
+    /// The way home from a mode's map, and when.
+    mode_home: Option<(i64, f64)>,
+    /// The map belongs to an escort: its deaths are the mode's.
+    escorting: Arc<std::sync::atomic::AtomicBool>,
     /// When the first wave of a gate began.
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
@@ -1724,6 +1741,9 @@ impl Session {
             mode_visit: None,
             mode_todo: Vec::new(),
             mode_entry: modes::Entry::default(),
+            mutiny: escort::Mutiny::default(),
+            mode_home: None,
+            escorting: Arc::default(),
             gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
@@ -2360,6 +2380,7 @@ impl Session {
             }
             if part.own {
                 msgs.extend(self.event_gate_kill(&mut p, &data, now));
+                msgs.extend(self.mode_kill(&mut p, &data, now));
                 if let Some(at) = d.at {
                     self.experiment_kill(&data, at);
                 }
@@ -2460,6 +2481,7 @@ impl Session {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
                         self.experiment_tick(now).await;
+                        self.escort_tick(now).await;
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -3686,6 +3708,9 @@ impl Session {
     /// The connection ended: the world loop stops, the profile is saved (`close_session`).
     async fn close(&mut self) {
         self.alive.store(false, std::sync::atomic::Ordering::SeqCst);
+        let now = lo_core::pytime::now();
+        let left = self.mode_leave(now);
+        self.mode_acts(left, now).await;
         let player = self.map.as_ref().map(|l| l.player);
         if let Some(player) = player
             && let Some(pos) = self
@@ -3986,7 +4011,9 @@ impl Session {
                 let race = {
                     let game = &self.game;
                     let now = lo_core::pytime::now();
-                    game.invasion.window(&mut game.lock(), &game.cal, now)
+                    let mut race = game.invasion.window(&mut game.lock(), &game.cal, now);
+                    race.extend(self.mimesis_window(now));
+                    race
                 };
                 msgs.extend(Self::event_state_msgs(
                     &self.game.cal,
@@ -7800,6 +7827,10 @@ impl Session {
                     if item == "plutus" {
                         self.reply(self.plutus_window(now));
                     }
+                    if item == "payload_escort" {
+                        let info = self.mimesis_window(now);
+                        self.reply(info);
+                    }
                     if item == invasion::EVENT {
                         let game = self.game.clone();
                         let mut p = game.lock();
@@ -9240,7 +9271,8 @@ impl Session {
         };
         // Radiation outside the map boundary (`world.radiation_tick`).
         let (w, h) = self.map_size;
-        let outside = !(0.0 <= pos.x && pos.x <= w as f64 && 0.0 <= pos.y && pos.y <= h as f64);
+        let outside = !(0.0 <= pos.x && pos.x <= w as f64 && 0.0 <= pos.y && pos.y <= h as f64)
+            || self.mode_visit.as_ref().is_some_and(|v| !v.safe(pos));
         let mut radiation_warning = false;
         if dead {
             self.radiation_since = None;
@@ -9713,7 +9745,8 @@ impl Session {
             let (links, cal) = (&game.links, &game.cal);
             game.event_portals
                 .settle(links, &mut p, cal, map_id, now, &log);
-            game.extra_portals(map_id, &p, station.as_ref(), now, &mut self.rng)
+            let escort = self.escort_due(map_id, now);
+            game.extra_portals(map_id, &p, station.as_ref(), escort, now, &mut self.rng)
         };
         for g in &extras {
             world_gates.add(g.clone());
@@ -9810,6 +9843,7 @@ impl Session {
                 .collect();
             let kill2 = self.kill_screen.clone();
             let death2 = self.death.clone();
+            let escorting = self.escorting.clone();
             let pet2 = self.pet_active.clone();
             let inf2 = self.infiltration.clone();
             let combat2 = self.combat_at.clone();
@@ -10034,12 +10068,13 @@ impl Session {
                                 || game2.ebl.on_map(map_id)
                                 || game2.expedition.on_map(map_id)
                                 || game2.astral.on_map(map_id)
+                                || escorting.load(std::sync::atomic::Ordering::SeqCst)
                             {
                                 let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
                                 let _ = events2.send(fell);
                                 continue;
                             }
-                            let ctx = death_ctx(&game2, pos, gates.clone(), None);
+                            let ctx = death_ctx(&game2, pos, gates.clone(), None, false);
                             let cause = i64::from(cause);
                             let msgs = death_msgs(&game2, &kill2, &pet2, &killer_name, cause, &ctx);
                             *death2.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
@@ -10416,7 +10451,7 @@ impl Session {
     /// The event systems' idle state, sent with the ready bundle (`extra.login_msgs` in OpenOrbit): each system
     /// answers only while its event runs (`infiltration.py`, `spaceball.py`, `capture_beacon.py`), except the
     /// lottery's tab, which is always flushed.
-    /// `race`: the old Invasion's scores.
+    /// `race`: the old Invasion's scores, then Mimesis Mutiny's state.
     fn event_state_msgs(
         cal: &lo_game::event_calendar::EventCalendar,
         race: Vec<Msg>,

@@ -169,7 +169,7 @@ impl Session {
     }
 
     /// `line`: "... activated" or "... deactivated".
-    fn ability_line(&self, item: &str, stop: bool) -> Vec<Msg> {
+    pub(crate) fn ability_line(&self, item: &str, stop: bool) -> Vec<Msg> {
         let text = &sa::row_of(&self.game.items, item)["text"][usize::from(stop)];
         text.as_str().map(|k| self.stm(k)).into_iter().collect()
     }

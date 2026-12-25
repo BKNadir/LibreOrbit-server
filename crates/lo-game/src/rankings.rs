@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 /// `mimesis.edition`: the Mimesis Mutiny table of the edition of the month (design and titles swapped).
-fn mimesis_table(d: &Value, now: f64) -> Value {
+pub(crate) fn mimesis_table(d: &Value, now: f64) -> Value {
     use chrono::Datelike;
     let month = pytime::localtime(now.floor() as i64).map_or(0, |t| t.at.month());
     let ed = d["editions"]

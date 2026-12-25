@@ -39,7 +39,9 @@ impl Session {
         if game.labyrinth.expire_keys(&mut game.lock(), &game.cal, now) {
             game.log("   labyrinth: the event is over, the keys are gone");
         }
-        self.visit = game.labyrinth.has(map_id).then(|| {
+        // an escort's map has the number of one of its zones
+        let zone = game.labyrinth.has(map_id) && !self.escort_due(map_id, now);
+        self.visit = zone.then(|| {
             let mut kinds = game.all_alien_kinds();
             kinds.retain(|tip, _| tip.starts_with("lab_"));
             Visit {

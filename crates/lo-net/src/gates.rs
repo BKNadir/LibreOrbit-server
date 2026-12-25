@@ -334,8 +334,9 @@ impl Session {
         let game = self.game.clone();
         let Some(v) = &mut self.gate_visit else {
             // a mode's map: the visit is over; without one, a death like any other
+            let spot = self.mode_visit.as_ref().is_some_and(|v| v.repairs_here());
             let left = self.mode_death(now).await.map(|n| (n, None));
-            let ctx = death_ctx(&game, pos, Vec::new(), left);
+            let ctx = death_ctx(&game, pos, Vec::new(), left, spot);
             self.show_death(&killer, cause, ctx);
             return;
         };
@@ -349,6 +350,7 @@ impl Session {
             pos,
             Vec::new(),
             Some((lives, raid.then_some(RESPAWN_SEC as i64 - 1))),
+            false,
         );
         if raid {
             // the choice to come back is lifted when its time is over
@@ -379,7 +381,7 @@ impl Session {
             let shown = self.death.lock().unwrap_or_else(|e| e.into_inner());
             shown.as_ref().map_or(Pos::new(0.0, 0.0), |c| c.pos)
         };
-        let ctx = death_ctx(&game, pos, Vec::new(), Some((lives, left)));
+        let ctx = death_ctx(&game, pos, Vec::new(), Some((lives, left)), false);
         self.reply(vec![(
             "KillScreenUpdateCommand".to_string(),
             json!({"options": ctx.options}),

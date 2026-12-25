@@ -89,7 +89,7 @@ impl Session {
         self.game.items.e["technology"]["items"][item].clone()
     }
 
-    fn tech_look(&self, item: &str, on: bool) -> Vec<Msg> {
+    pub(crate) fn tech_look(&self, item: &str, on: bool) -> Vec<Msg> {
         let look = &self.game.items.e["technology"]["items"][item]["visual"];
         if !truthy(look) {
             return Vec::new();
@@ -330,7 +330,7 @@ impl Session {
     }
 
     /// `second`: what works second by second.
-    async fn tech_second(&mut self, item: &str, now: f64) {
+    pub(crate) async fn tech_second(&mut self, item: &str, now: f64) {
         let cfg = self.tech_cfg(item);
         if let Some(hp) = cfg["hp_sec"].as_f64() {
             let alive = num(&self.game.lock().d["ship"]["hitPoints"]) > 0.0;

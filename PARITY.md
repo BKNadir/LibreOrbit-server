@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **59 complets**, 38 partiels,
-  24 à faire.
+- Modules Python : **61 complets**, 37 partiels,
+  23 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -527,8 +527,8 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `mail.py` | 317 | lo-game::mail (`tools/game_diff` mail_*) |
 | [x] | `map_layout.py` | 253 | lo-game::map_layout (`tools/map_diff`) |
 | [x] | `map_links.py` | 460 | lo-game::map_links (`tools/map_diff`) |
-| [~] | `mimesis.py` | 583 | portail Escort X-1/X-8 ; créneaux et run à faire |
-| [ ] | `mimesis_chest.py` | 117 | à porter |
+| [x] | `mimesis.py` | 583 | lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py`, `tests/mimesis_run.rs`) |
+| [x] | `mimesis_chest.py` | 117 | lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py --effect=…`) |
 | [x] | `mode_passes.py` | 128 | lo-game::mode_passes (fenêtres Voyagers/Trinity, points et ratio VIP, statuts, réclamation simple et tout-réclamer, achat VIP, OS Trinity, report du mois précédent `pay_carry` ; `tools/game_diff` voyagers_* et `--passes-old`) |
 | [x] | `monthly_rankings.py` | 144 | lo-game::monthly_rankings (`crates/lo-game/tests/monthly_rankings.rs`, fixture de `tools/monthly_diff/gen_fixture.py` : enregistrement du mois, lignes et tableau, paiement d'un mois fini, titres de set) ; login et tick d'une minute branchés (sans bots, le joueur seul est classé) |
 | [~] | `multiplayer.py` | 677 | lo-net::multiplayer et lo-net::player (`tools/friends_diff` : infos, entrée, retour, attente de version, sortie, exclusion, joueurs locaux, mauvais mots de passe — réponses et journal identiques) ; page Amis du panneau à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **156 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 59 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 61 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

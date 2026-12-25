@@ -2302,7 +2302,9 @@ impl MapState {
                     moved.insert(*id);
                 }
                 escaped.extend(a.escaped.take());
+                // a hunter was after the pilot from the start: nothing in the log
                 if before.is_none()
+                    && !a.kind.hunt
                     && let Some(p) = a.engaged
                     && let Some(s) = prey.iter().find(|s| s.player == p)
                 {
@@ -3620,6 +3622,20 @@ impl MapState {
     }
 
     /// Removes an alien (the Infiltration team escaped) and tells every client that saw it.
+    /// An alien explodes: nobody destroyed it.
+    pub(crate) fn blow_up(&mut self, id: EntityId) {
+        let seen = self.alien_visible.iter().filter(|(_, a)| *a == id);
+        let observers: Vec<PlayerId> = seen.map(|(p, _)| *p).collect();
+        for player in observers {
+            let gone = OutPacket {
+                class: "ShipDestroyedCommand",
+                data: json!({"destroyedUserId": id.0, "explosionTypeId": 0}),
+            };
+            self.send_only(player, vec![gone]);
+        }
+        self.remove_alien(id);
+    }
+
     pub(crate) fn remove_alien(&mut self, id: EntityId) {
         self.aliens.remove(&id);
         let observers: Vec<PlayerId> = self

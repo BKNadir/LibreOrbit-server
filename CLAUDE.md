@@ -55,6 +55,10 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Fiesta Gate and the old Invasion: `tools/mode_diff/fiesta_compare.py`, same arguments (the entry window, the coupons, a gate and its
     points; an Invasion gate over a lap and the scores; about 130 s, with short gates in a copy of the data); `--over` for the reward by
     company rank when the Invasion is over (about 25 s);
+  * Mimesis Mutiny: `tools/mode_diff/mimesis_compare.py`, same arguments (the window, the portal without a key, an escort to the beacon, a box,
+    the radiation, both repairs; about 100 s, with a short route in a copy of the data; `--effect=<name>` for what the box does: Revenge,
+    Shield, Heal, "Heal Field", "Frost Field", Flux, Assimilate); whole escorts with one seed in `crates/lo-game/tests/mimesis_run.rs`
+    (fixture from `gen_mimesis_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

@@ -134,6 +134,7 @@ impl WorldData {
             crate::event_portals::EventPortals::load(data)?.register(types);
             crate::experiment::Experiment::load(data)?.register(types);
             crate::arena::Arena::load(data)?.register(types);
+            crate::mimesis::Mimesis::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

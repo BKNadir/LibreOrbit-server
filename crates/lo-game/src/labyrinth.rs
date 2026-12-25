@@ -127,6 +127,11 @@ impl Labyrinth {
         Ok(Labyrinth { d, maps })
     }
 
+    /// Its event runs, at any hour.
+    pub fn open(&self, cal: &EventCalendar, now: f64) -> bool {
+        cal.is_active(self.event(), now)
+    }
+
     fn event(&self) -> &str {
         self.d["event"].as_str().unwrap_or("labyrinth")
     }

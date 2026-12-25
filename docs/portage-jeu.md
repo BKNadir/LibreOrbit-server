@@ -1243,6 +1243,20 @@ charge les portails de Fiesta et de l'Invasion avec ceux de `event_gates.json`, 
 `tools/mode_diff/fiesta_compare.py` (22 étapes, 0 écart) et `--over` (8 étapes, 0 écart). Différence voulue : LibreOrbit compte
 un alien dès sa chute, OpenOrbit 0,3 s après ; le score envoyé avec la fin d'une vague peut donc avoir un point de plus.
 
+## Mimesis Mutiny (`mimesis.py`, `mimesis_chest.py`)
+
+`mimesis.rs` tient les départs (un par heure, ou à chaque entrée avec le réglage des sessions toujours ouvertes), les clés d'escorte, la
+mission quotidienne dans la radiation, le trajet du cargo, les scores, les récompenses par palier et le prix du classement. L'escorte
+est un `Mode` avec sa propre boucle (`own_loop`) : elle n'utilise pas les vagues de `mode_run::Run`, seulement ses actions.
+`lo-net::escort` branche le portail, la fenêtre, la zone protégée (radiation en dehors), les réparations gratuites sur place ou à la
+station et les effets des boîtes Mimesis. Les cartes d'escorte portent des numéros de zones du Labyrinthe gelé : celui-ci est
+fermé pendant une escorte.
+
+Vérifications : `tests/mimesis_run.rs` (24 escortes entières et 400 demandes avec la même graine, identiques) et
+`tools/mode_diff/mimesis_compare.py` (23 étapes, 0 écart, avec chacun des sept effets de boîte). Différence voulue,
+comme pour l'Invasion : un alien compte dès sa chute, OpenOrbit 0,3 s après. Corrigé au passage : les aliens des vagues n'écrivent plus
+« attacking » dans le journal, comme chez OpenOrbit.
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par

@@ -221,7 +221,10 @@ impl Session {
 
     /// The group members within reach of the ship's abilities (`mates`).
     pub(crate) fn mates_near(&self, near: &lo_world::Around) -> Vec<i64> {
-        const RANGE: f64 = 1000.0;
+        self.mates_within(near, 1000.0)
+    }
+
+    pub(crate) fn mates_within(&self, near: &lo_world::Around, range: f64) -> Vec<i64> {
         if self.game.group.load(SeqCst) == 0 {
             return Vec::new();
         }
@@ -229,7 +232,7 @@ impl Session {
         let ships = near
             .ships
             .iter()
-            .filter(|s| s.at.distance(near.ship) <= RANGE);
+            .filter(|s| s.at.distance(near.ship) <= range);
         ships
             .map(|s| s.id.0 as i64)
             .filter(|id| members.contains(id))
