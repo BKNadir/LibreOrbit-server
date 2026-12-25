@@ -34,6 +34,69 @@ fn int(v: Option<&Value>) -> i64 {
     v.map(|v| v.as_f64().unwrap_or(0.0) as i64).unwrap_or(0)
 }
 
+/// A number, or one between two.
+pub fn amount(v: &Value, rng: &mut Random) -> i64 {
+    match v.as_array() {
+        Some(a) if a.len() == 2 => {
+            rng.randint(a[0].as_i64().unwrap_or(0), a[1].as_i64().unwrap_or(0))
+        }
+        _ => v.as_f64().unwrap_or(0.0) as i64,
+    }
+}
+
+/// `event_maps.roll`: what an event's box holds: all of `guaranteed`, `additional` by chance, and of `contents` one by weight
+/// or (`mod` all) each by its own chance. The Proxium boosters raise the chance and the count in a `proxium` box.
+pub fn roll(spec: &Value, mods: &Value, rng: &mut Random) -> Vec<(String, i64)> {
+    const PROXIUM: &str = "resource_collectable_proxium";
+    let bonus = |k: &str| {
+        let on = lo_core::settings::truthy(&spec["proxium"]);
+        if on {
+            mods[k].as_f64().unwrap_or(0.0)
+        } else {
+            0.0
+        }
+    };
+    let rows = |k: &str| spec[k].as_array().cloned().unwrap_or_default();
+    let is_proxium = |r: &Value| r[0].as_str() == Some(PROXIUM);
+    let pct = |r: &Value, d: f64| {
+        r[2].as_f64().unwrap_or(d)
+            + if is_proxium(r) {
+                bonus("proxium_chance") * 100.0
+            } else {
+                0.0
+            }
+    };
+    let take = |r: &Value, rng: &mut Random| {
+        let k = if is_proxium(r) {
+            1.0 + bonus("proxium")
+        } else {
+            1.0
+        };
+        let n = (amount(&r[1], rng) as f64 * k) as i64;
+        (r[0].as_str().unwrap_or("").to_string(), n)
+    };
+    let mut out: Vec<_> = rows("guaranteed").iter().map(|r| take(r, rng)).collect();
+    for r in rows("additional") {
+        if rng.random() * 100.0 < pct(&r, 0.0) {
+            out.push(take(&r, rng));
+        }
+    }
+    let contents = rows("contents");
+    if spec["mod"] == "all" {
+        for r in &contents {
+            if rng.random() * 100.0 < pct(r, 100.0) {
+                out.push(take(r, rng));
+            }
+        }
+        return out;
+    }
+    let weights: Vec<f64> = contents.iter().map(|r| pct(r, 1.0)).collect();
+    if weights.iter().sum::<f64>() > 0.0 {
+        out.push(take(&rng.choices(&contents, &weights, 1)[0], rng));
+    }
+    out
+}
+
 impl Loot {
     pub fn load(data: &GameData) -> Result<Loot, String> {
         let k = data

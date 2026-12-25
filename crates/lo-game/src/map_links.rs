@@ -345,6 +345,17 @@ impl MapLinks {
             .unwrap_or_else(|| map_id.to_string())
     }
 
+    /// Is the map the same for everyone (`game.SHARED`): the company, battle and Blacklight maps? The others (gates, modes,
+    /// events, the labyrinth) are each pilot's own copy.
+    pub fn is_shared(&self, map_id: i64) -> bool {
+        let n = self.name(map_id);
+        let Some((zone, map)) = n.split_once('-') else {
+            return false;
+        };
+        let digit = |s: &str| s.len() == 1 && s.as_bytes()[0].is_ascii_digit();
+        digit(map) && (digit(zone) || zone == "BL")
+    }
+
     /// Does a quest giver on this map have a demilitarized zone?
     pub fn giver_dmz(&self, map_id: i64) -> bool {
         let n = self.name(map_id);

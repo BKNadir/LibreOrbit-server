@@ -217,7 +217,7 @@ pub struct MapState {
     /// The pilots' mines (`combat_items.mines`).
     pub(crate) laid: Vec<crate::mines::LaidMine>,
     pub(crate) next_lure: f64,
-    mine_seq: u64,
+    pub(crate) mine_seq: u64,
     /// The singularity's golden vortex visual is on (`alien.singularity_visual`), and for whom.
     sing_visual: bool,
     sing_player: Option<PlayerId>,

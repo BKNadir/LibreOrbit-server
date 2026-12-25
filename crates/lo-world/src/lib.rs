@@ -25,10 +25,10 @@ pub use msg::{
 };
 pub use state::{MapState, Portal, ShipEntity};
 
-use lo_core::{Clock, EntityId, MapId};
+use lo_core::{Clock, EntityId, MapId, PlayerId};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// The tick cadence of `world.py`: one step every 0.1 s (10 Hz).
@@ -78,7 +78,14 @@ impl MapHandle {
 #[derive(Default)]
 pub struct MapRegistry {
     maps: Mutex<HashMap<MapId, MapHandle>>,
+    /// The maps each pilot has to themselves (gates, modes, the labyrinth), and since when nobody is there.
+    own: Mutex<HashMap<(MapId, PlayerId), OwnMap>>,
 }
+
+type OwnMap = (MapHandle, Option<Instant>);
+
+/// An own map nobody is on is dropped after this time (its population was kept as long: `shared::KEEP_SEC`).
+const OWN_KEEP: Duration = Duration::from_secs(600);
 
 impl MapRegistry {
     pub fn new() -> MapRegistry {
@@ -100,6 +107,29 @@ impl MapRegistry {
         handle
     }
 
+    /// The pilot's own copy of a map (`game.SHARED`: the maps that are not the company, battle and Blacklight ones).
+    pub fn own_handle(&self, map_id: MapId, player: PlayerId, clock: Clock) -> MapHandle {
+        let now = Instant::now();
+        let mut own = self.own.lock().expect("own maps");
+        own.retain(|key, (h, idle)| {
+            // only this table holds it: no session is on the map
+            let empty = h.tx.strong_count() == 1;
+            let since = *idle.get_or_insert(now);
+            if !empty {
+                *idle = None;
+            }
+            *key == (map_id, player) || !empty || now.duration_since(since) < OWN_KEEP
+        });
+        if let Some((h, _)) = own.get(&(map_id, player)).filter(|(h, _)| !h.is_closed()) {
+            return h.clone();
+        }
+        let (tx, rx) = mpsc::channel(1024);
+        let handle = MapHandle { tx };
+        tokio::spawn(run_map(map_id, clock, rx));
+        own.insert((map_id, player), (handle.clone(), None));
+        handle
+    }
+
     /// The map's handle if its task is running.
     pub fn get(&self, map_id: MapId) -> Option<MapHandle> {
         let mut maps = self.maps.lock().expect("map registry");
@@ -111,6 +141,15 @@ impl MapRegistry {
             }
             None => None,
         }
+    }
+
+    /// The map as this player sees it: their own copy, or the shared one.
+    pub fn find(&self, map_id: MapId, player: PlayerId) -> Option<MapHandle> {
+        let own = self.own.lock().expect("own maps");
+        let mine = own.get(&(map_id, player)).filter(|(h, _)| !h.is_closed());
+        let mine = mine.map(|(h, _)| h.clone());
+        drop(own);
+        mine.or_else(|| self.get(map_id))
     }
 
     /// Moves a ship from one map to another: leave the old map, join the new one.
@@ -329,6 +368,12 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::CallAlien { player, kind, angle, limit, size, reply }) => {
                     let _ = reply.send(state.call_alien(player, *kind, angle, limit, size, clock.now()));
                 }
+                Some(MapCmd::Summon { kind, pos, reply }) => {
+                    let _ = reply.send(state.summon(*kind, pos));
+                }
+                Some(MapCmd::AlienMine { order, at, limit }) => {
+                    state.lay_alien_mine(*order, at, limit, clock.now());
+                }
                 Some(MapCmd::LetGo { player }) => state.let_go(player),
                 Some(MapCmd::Afflict { player, alien, kind, sec, value, source, extra }) => {
                     state.afflict(player, alien, &kind, sec, value, &source, extra, clock.now());
@@ -511,5 +556,20 @@ mod tests {
     #[test]
     fn distance_is_euclidean() {
         assert!((Pos::new(0.0, 0.0).distance(Pos::new(300.0, 400.0)) - 500.0).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn each_pilot_has_their_own_copy_of_a_private_map() {
+        let maps = MapRegistry::new();
+        let (a, b) = (PlayerId(1), PlayerId(2));
+        let mine = maps.own_handle(430, a, Clock::system());
+        let other = maps.own_handle(430, b, Clock::system());
+        assert!(!mine.tx.same_channel(&other.tx));
+        let again = maps.own_handle(430, a, Clock::system());
+        assert!(mine.tx.same_channel(&again.tx));
+        assert!(maps.find(430, a).unwrap().tx.same_channel(&mine.tx));
+        assert!(maps.find(430, PlayerId(3)).is_none());
+        let shared = maps.handle(1, Clock::system());
+        assert!(maps.find(1, a).unwrap().tx.same_channel(&shared.tx));
     }
 }

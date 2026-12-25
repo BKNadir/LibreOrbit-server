@@ -113,9 +113,15 @@ impl WorldData {
     }
 
     pub fn load(data: &GameData) -> Result<WorldData, String> {
-        let cfg = data
+        let mut cfg = data
             .load("npc.json")
             .map_err(|e| format!("npc.json: {e}"))?;
+        let gates = data
+            .raw("event_gates.json")
+            .map_err(|e| format!("event_gates.json: {e}"))?;
+        if let Some(types) = cfg["types"].as_object_mut() {
+            crate::labyrinth::register(&gates, types);
+        }
         let items = data
             .load("items.json")
             .map_err(|e| format!("items.json: {e}"))?;

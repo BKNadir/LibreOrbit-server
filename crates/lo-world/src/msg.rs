@@ -637,6 +637,18 @@ pub enum MapCmd {
         size: (f64, f64),
         reply: tokio::sync::oneshot::Sender<Result<(), &'static str>>,
     },
+    /// An alien of a mode or an event: it does not come back by itself and does not flee.
+    Summon {
+        kind: Box<crate::alien::AlienKind>,
+        pos: Pos,
+        reply: tokio::sync::oneshot::Sender<EntityId>,
+    },
+    /// A mine an alien drops: `order.player` holds the alien's id; no more than `limit` of its mines at once.
+    AlienMine {
+        order: Box<crate::mines::MineOrder>,
+        at: Pos,
+        limit: usize,
+    },
     /// An effect with fields of its own on an alien: `player` is who it comes from (poison kills for him).
     Afflict {
         player: PlayerId,

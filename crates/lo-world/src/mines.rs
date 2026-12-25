@@ -82,6 +82,28 @@ impl MapState {
         Ok(at)
     }
 
+    /// `alien_mine`: it goes off near any ship, and has no effect on aliens.
+    pub fn lay_alien_mine(&mut self, mut order: MineOrder, at: Pos, limit: usize, now: f64) {
+        let owner = order.player;
+        if self.laid.iter().filter(|m| m.order.player == owner).count() >= limit {
+            return;
+        }
+        self.mine_seq += 1;
+        order.hash = format!("U{}_{}", owner.0, self.mine_seq);
+        order.rule["npc_adaptation"] = json!(false);
+        let at = Pos::new(at.x.trunc(), at.y.trunc());
+        self.broadcast_packets(vec![OutPacket {
+            class: "AddMineCommand",
+            data: order.shown(at),
+        }]);
+        self.laid.push(LaidMine {
+            at,
+            armed_at: now + order.time("arm_sec"),
+            end_time: now + order.time("lifetime_sec"),
+            order,
+        });
+    }
+
     /// The standing mines, for a ship that enters.
     pub(crate) fn show_mines(&self, ship: EntityId) {
         if let Some(s) = self.ships.get(&ship).filter(|_| !self.laid.is_empty()) {
@@ -311,7 +333,9 @@ impl MapState {
             "   mine hit the player: {}",
             sh + hp
         )));
-        let owner = self.ship_id_of(m.order.player).map_or(0, |o| o.0);
+        let owner = self
+            .ship_id_of(m.order.player)
+            .map_or(m.order.player.0, |o| o.0);
         let s = &self.ships[&id];
         let (left, shield) = (s.hp, s.shield);
         let hit = OutPacket {

@@ -131,3 +131,35 @@ fn a_bait_calls_only_its_own_aliens() {
     assert!((near.y - 2500.0 + 500.0 / 1.05).abs() < 1.0, "{near:?}");
     assert_eq!(m.alien_pos(far, 11.0), Some(Pos::new(1000.0, 9000.0)));
 }
+
+#[test]
+fn an_aliens_mine_hits_the_pilot_and_no_more_than_its_limit_lie_at_once() {
+    let mut m = map();
+    let mut rx = join(&mut m, OTHER, 1000.0);
+    let hull = lo_world::Defense {
+        max_hp: 1000,
+        base_hp: 1000,
+        hp: 1000,
+        ..Default::default()
+    };
+    m.set_defense(OTHER, hull);
+    let ice = || {
+        let mut o = order(
+            "",
+            "ice",
+            json!({"damage_type": "direct", "hp": 0.95, "tip": 21, "arm_sec": 2}),
+        );
+        o.player = PlayerId(500);
+        Box::new(o)
+    };
+    let at = Pos::new(1050.0, 1000.0);
+    m.lay_alien_mine(*ice(), at, 1, 0.0);
+    m.lay_alien_mine(*ice(), at, 1, 0.0);
+    assert_eq!(said(&mut rx).matches("AddMineCommand").count(), 1);
+    m.step(1.0);
+    assert!(!said(&mut rx).contains("0|n|MIN|"));
+    m.step(2.1);
+    let seen = said(&mut rx);
+    assert!(seen.contains("0|n|MIN|U500_1"), "{seen}");
+    assert!(seen.contains("\"attackerId\": Number(500)"), "{seen}");
+}

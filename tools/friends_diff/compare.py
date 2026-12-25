@@ -10,6 +10,7 @@ import copy, difflib, gzip, http.client, json, os, re, shutil, socket, subproces
 OO, EXE, PROBE, LO_ROOT = (os.path.abspath(a) for a in sys.argv[1:5])
 VERBOSE = '--verbose' in sys.argv
 SERVER = os.path.join(OO, 'server')
+EVENT = 'none'        # the event that runs: another comparison replaces it
 KEY, LOCAL, GUEST_KEY = 'panel-key', 'local-session-token', 'guest-key-0123456789'
 
 
@@ -66,7 +67,7 @@ class Run:
         env = dict(os.environ, OO_SAVE_DIR=self.save, LO_ROOT=LO_ROOT, OO_MULTIPLAYER=json.dumps(opts), PYTHONDONTWRITEBYTECODE='1')
         env.pop('OO_WORLD', None)
         cmd = [sys.executable, '-I', os.path.join(SERVER, 'game.py')] if self.kind == 'python' else [EXE, 'game']
-        cmd += [self.logs, '--profile=%s' % self.slot('main'), '--multiplayer', '--event', 'none']
+        cmd += [self.logs, '--profile=%s' % self.slot('main'), '--multiplayer', '--event', EVENT]
         if settings:
             path = os.path.join(self.tmp, 'settings.json')
             json.dump(settings, open(path, 'w'))

@@ -8,9 +8,9 @@ use lo_world::{Found, MapCmd, Placed, Pos};
 /// A clicked box is collected if the ship arrives within this many seconds (`COLLECT_WAIT_SEC`).
 const WAIT_SEC: f64 = 8.0;
 
-type Events = Vec<(String, serde_json::Map<String, Value>)>;
+pub(crate) type Events = Vec<(String, serde_json::Map<String, Value>)>;
 
-fn event(kind: &str, kw: Value) -> (String, serde_json::Map<String, Value>) {
+pub(crate) fn event(kind: &str, kw: Value) -> (String, serde_json::Map<String, Value>) {
     (
         kind.to_string(),
         kw.as_object().cloned().unwrap_or_default(),
@@ -125,6 +125,47 @@ impl Session {
                 &|s| game.log(s),
             )
             .unwrap_or_default()
+    }
+
+    /// `grant_loot`: a box's or a mode's reward, with the panel's multipliers (`source`: its sub-setting).
+    pub(crate) fn grant_loot(
+        &mut self,
+        p: &mut Profile,
+        loot: &str,
+        n: i64,
+        source: &str,
+        now: f64,
+    ) -> Vec<Msg> {
+        let game = self.game.clone();
+        if loot == lo_game::labyrinth::KEY {
+            return lo_game::labyrinth::add_keys(p, n);
+        }
+        let none = kill::Amounts::default();
+        let money = |n: i64| match loot {
+            "currency_credits" => Some(("credits", kill::Amounts { credits: n, ..none })),
+            "currency_uridium" => Some(("uridium", kill::Amounts { uridium: n, ..none })),
+            "currency_experience" => Some(("ep", kill::Amounts { ep: n, ..none })),
+            "currency_honour" => Some(("honor", kill::Amounts { honor: n, ..none })),
+            _ => None,
+        };
+        let mut got = n;
+        if !game.loot.unique(loot) {
+            let kind = money(0).map_or("collecting", |m| m.0);
+            got = game.settings.amount(kind, n, Some(source), &mut self.rng);
+            // an opened box gives something unless the multiplier is 0
+            if source == "box"
+                && n > 0
+                && kind == "collecting"
+                && game.settings.multiplier(kind, Some(source)) > 0.0
+            {
+                got = got.max(1);
+            }
+        }
+        match money(got) {
+            Some((_, g)) => self.money(p, g, now),
+            None if got <= 0 => Vec::new(),
+            None => self.grant(p, loot, got, now),
+        }
     }
 
     /// `collect_material`: into the resource storage.
@@ -442,7 +483,13 @@ impl Session {
         let mut events = Events::new();
         let mut msgs = vec![self.beam(by_pet), Self::removed(hash)];
         let bonus = found.tip == "BONUS_BOX";
-        {
+        if found.load["event"].is_object() {
+            let (got, seen) = self.open_event_box(&found.load["event"], &found.tip, now);
+            msgs.extend(got);
+            events.extend(seen);
+            let ach = json!({"tip": found.tip, "pet": by_pet});
+            game.lock().ach("box", ach);
+        } else {
             let mut p = game.lock();
             if bonus {
                 msgs.extend(self.bonus(&mut p, by_pet, &mut events, now));

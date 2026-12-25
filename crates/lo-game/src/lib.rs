@@ -55,6 +55,7 @@ pub mod infiltration;
 pub mod inventory;
 pub mod items;
 pub mod kill;
+pub mod labyrinth;
 pub mod lasers;
 pub mod login_calendar;
 pub mod login_markers;

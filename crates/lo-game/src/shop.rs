@@ -3090,6 +3090,25 @@ impl Shop {
         (n, f)
     }
 
+    /// `galaxy_gates.screen("key:…")`: the client's own text, with its placeholders filled in.
+    pub fn screen_key(key: &str, big: bool, wild: &[(&str, &str)]) -> Msg {
+        let (n, mut f) = if big {
+            Self::screen_big(key)
+        } else {
+            Self::screen(key)
+        };
+        let m = &mut f["messageModule"]["message"];
+        m["baseKeyType"]["typeValue"] = json!(5);
+        m["wildCardReplacements"] = wild
+            .iter()
+            .map(|(k, v)| {
+                json!({"_": "MessageWildcardReplacementModule", "wildcard": format!("%{k}%"), "replacement": v,
+                       "replacementType": {"_": "ReplacementTypeModule", "typeValue": 0}})
+            })
+            .collect();
+        (n, f)
+    }
+
     /// `galaxy_gates.screen`: an on-screen message (`MessageCommand`).
     pub fn screen(text: &str) -> Msg {
         (

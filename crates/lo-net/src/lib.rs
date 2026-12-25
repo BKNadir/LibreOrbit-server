@@ -11,6 +11,7 @@ mod groups;
 mod hits;
 mod hull;
 mod jumps;
+mod labyrinth;
 mod mines;
 mod multiplayer;
 mod pickup;
@@ -162,6 +163,7 @@ pub struct Game {
     pub ctb: ctb::CtbData,
     /// Spaceball's data (`spaceball.py`).
     pub spaceball: spaceball::SpaceballData,
+    pub labyrinth: lo_game::labyrinth::Labyrinth,
     /// The Clan Battle Stations' asteroids (`cbs.json`).
     pub cbs_assets: cbs_assets::CbsAssets,
     /// Eternal Black Light (`ebl.py`), the booster choice without a run.
@@ -316,6 +318,7 @@ impl Game {
         let event_portals = event_portals::EventPortals::load(&data)?;
         let ctb = ctb::CtbData::load(&data)?;
         let spaceball = spaceball::SpaceballData::load(&data)?;
+        let labyrinth = lo_game::labyrinth::Labyrinth::load(&data)?;
         let cbs_assets = cbs_assets::CbsAssets::load(&data)?;
         let auction = auction::Auction::load(&data)?;
         let autopilot = autopilot::Autopilot::load(&data)?;
@@ -390,6 +393,7 @@ impl Game {
             event_portals,
             ctb,
             spaceball,
+            labyrinth,
             cbs_assets,
             auction,
             autopilot,
@@ -419,6 +423,7 @@ impl Game {
         p: &Profile,
         station: Option<&Value>,
         now: f64,
+        rng: &mut Random,
     ) -> Vec<Value> {
         let fac = p.d["pilot"].get("factionId").and_then(Value::as_i64);
         let (w, h) = self.links.map_size(map_id);
@@ -437,7 +442,9 @@ impl Game {
             map_id,
             fac,
             now,
+            self.labyrinth.entry(&self.links, &self.cal, now, rng),
         );
+        candidates.extend(self.labyrinth_portals(map_id, fac));
         candidates.extend(self.arena.portals(&self.links, p, map_id, station));
         candidates.extend(self.expedition.portals(&self.links, p, map_id));
         candidates.extend(self.event_portals.fiesta(
@@ -1290,6 +1297,7 @@ struct Session {
     station_assets: Option<lo_game::assets::StationAssets>,
     /// Spaceball: the ball, its goals and the prize boxes the session grants.
     spaceball: lo_game::spaceball::Spaceball,
+    visit: Option<labyrinth::Visit>,
     ball_id: Arc<Mutex<Option<u64>>>,
     ball_hits: Arc<Mutex<std::collections::VecDeque<(f64, i64, i64)>>>,
     ball_goals: std::collections::BTreeMap<i64, (f64, f64, i64)>,
@@ -1482,6 +1490,7 @@ impl Session {
             ctb: lo_game::ctb::Ctb::new(),
             station_assets: None,
             spaceball: lo_game::spaceball::Spaceball::new(),
+            visit: None,
             ball_id: Arc::new(Mutex::new(None)),
             ball_hits: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             ball_goals: std::collections::BTreeMap::new(),
@@ -2145,6 +2154,11 @@ impl Session {
         if !msgs.is_empty() {
             let _ = self.write(self.game.encode_msgs(msgs));
         }
+        if part.own
+            && let Some(at) = d.at
+        {
+            self.labyrinth_kill(&data, at, now);
+        }
         let msgs = self.progress(events, now);
         self.send_progress(msgs);
     }
@@ -2196,6 +2210,7 @@ impl Session {
                     self.ctb_tick(now).await;
                     self.spaceball_tick(now).await;
                     self.assets_tick().await;
+                    self.labyrinth_tick(now).await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -7270,13 +7285,15 @@ impl Session {
                     p.add_resource(key, -1);
                     p.mark_dirty();
                 }
-                if gate.get("windowed").is_some_and(lo_core::settings::truthy)
-                    || gate.get("paid").is_some_and(lo_core::settings::truthy)
+                if gate.get("windowed").is_some_and(lo_core::settings::truthy) {
+                    // the mode's window is not ported yet: no wrong jump
+                    self.game
+                        .log(&format!("   portal {gate_id}: windowed portal not ported"));
+                    return Ok(());
+                }
+                if gate.get("paid").is_some_and(lo_core::settings::truthy)
+                    && !self.labyrinth_fee(target, now)
                 {
-                    // the mode's window / the gate fee are not ported yet: no wrong jump
-                    self.game.log(&format!(
-                        "   portal {gate_id}: windowed/paid portal not ported"
-                    ));
                     return Ok(());
                 }
                 // `change_map`: an explicit arrival, the destination's station, a random spot, or else next to the
@@ -9412,7 +9429,7 @@ impl Session {
             lo_game::gate_check::WorldGates::from_template(&game.links, map_id, fac);
         let extras = {
             let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-            game.extra_portals(map_id, &p, station.as_ref(), now)
+            game.extra_portals(map_id, &p, station.as_ref(), now, &mut self.rng)
         };
         for g in &extras {
             world_gates.add(g.clone());
@@ -9451,6 +9468,7 @@ impl Session {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         game.lock().ach("map", json!({"map": map_id}));
+        self.labyrinth_enter(map_id, now);
         self.travel.last = None;
         self.ball_next = now + 1.0;
         self.ball_goals = if map_id == game.spaceball.map() {
@@ -9971,7 +9989,13 @@ impl Session {
                     }
                 }
             });
-            let handle = game.maps.handle(map_id as i32, lo_core::Clock::system());
+            // the company, battle and Blacklight maps are everyone's; the others are each pilot's own copy
+            let handle = if game.links.is_shared(map_id) {
+                game.maps.handle(map_id as i32, lo_core::Clock::system())
+            } else {
+                game.maps
+                    .own_handle(map_id as i32, player, lo_core::Clock::system())
+            };
             let ship = lo_world::ShipSnapshot {
                 player,
                 name: p_name,
@@ -10620,6 +10644,7 @@ impl Session {
         // game.py's tick: the extra events every second (Infiltration's evening rounds).
         let inf = self.infiltration.clone();
         let inf_game = game.clone();
+        let inf_player = lo_core::PlayerId(game.uid().max(0) as u64);
         let inf_tx = self.tx.clone();
         let inf_alive = self.alive.clone();
         tokio::spawn(async move {
@@ -10671,7 +10696,7 @@ impl Session {
                 if ended
                     && let Some((map, ids)) = running
                     && !ids.is_empty()
-                    && let Some(handle) = inf_game.maps.get(map as i32)
+                    && let Some(handle) = inf_game.maps.find(map as i32, inf_player)
                 {
                     for id in ids {
                         let _ = handle.try_send(lo_world::MapCmd::RemoveAlien {
@@ -10691,7 +10716,7 @@ impl Session {
                         .map(|r| (r.map, r.killed, r.kinds.clone(), mult))
                 };
                 if let Some((map_id, killed, kinds, mult)) = spawn
-                    && let Some(handle) = inf_game.maps.get(map_id as i32)
+                    && let Some(handle) = inf_game.maps.find(map_id as i32, inf_player)
                 {
                     let (mw, mh) = inf_game.links.map_size(map_id);
                     let mut inf = inf.lock().unwrap_or_else(|e| e.into_inner());

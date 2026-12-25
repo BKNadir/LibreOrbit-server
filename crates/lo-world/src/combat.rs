@@ -297,6 +297,16 @@ impl MapState {
         Ok(())
     }
 
+    /// An alien of a mode or an event, with an id of the map.
+    pub fn summon(&mut self, kind: crate::alien::AlienKind, pos: crate::Pos) -> EntityId {
+        let id = self.spawn_alien(kind, crate::Pos::new(pos.x.trunc(), pos.y.trunc()));
+        if let Some(a) = self.aliens.get_mut(&id) {
+            a.kind.create["userId"] = serde_json::json!(id.0);
+            a.summoned = true;
+        }
+        id
+    }
+
     pub fn around(&self, player: PlayerId, now: f64) -> Around {
         let Some(ship) = self.pos_of(player, now) else {
             return Around::default();
@@ -527,7 +537,9 @@ impl MapState {
             && self.aliens[&target]
                 .children
                 .iter()
-                .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0));
+                .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0))
+            // Iceterion cannot be hurt at all
+            || self.aliens[&target].kind.data["invulnerable"] == true;
         let damage = if guarded {
             0
         } else if let Some((shield, hull)) = blow.split {

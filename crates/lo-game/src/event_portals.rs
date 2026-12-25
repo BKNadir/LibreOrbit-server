@@ -243,6 +243,7 @@ impl EventPortals {
         map_id: i64,
         faction: Option<i64>,
         now: f64,
+        labyrinth: Option<Value>,
     ) -> Vec<Value> {
         let mut out = Vec::new();
         let keys: BTreeSet<String> = self
@@ -269,6 +270,8 @@ impl EventPortals {
                 "arrival": center(links, dest),
             }));
         }
+        // the Frozen Labyrinth's (`labyrinth::entry`)
+        out.extend(labyrinth.filter(|_| map_id == self.home(p)));
         // open portals side by side on an arc above the middle of the map (the recording: 2-1's in the middle column)
         let cx = crate::extra_portals::MAP_W / 2;
         let cy = crate::extra_portals::MAP_H / 2;
