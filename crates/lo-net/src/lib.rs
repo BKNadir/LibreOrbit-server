@@ -6,6 +6,7 @@
 mod abilities;
 mod boss;
 mod clans;
+mod emperor;
 mod escort;
 mod event_gates;
 mod experiment;
@@ -199,8 +200,8 @@ pub struct Game {
     pub daily_rewards: daily_rewards::DailyRewards,
     /// Fever, the Ship Boost Event (`fever.py`).
     pub fever: fever::Fever,
-    /// Kristallon Apotheosis (`apotheosis.py`), the week and collection windows.
-    pub apotheosis: lo_game::apotheosis::Apotheosis,
+    /// Kristallon Apotheosis (`apotheosis.py`).
+    pub apotheosis: Arc<lo_game::apotheosis::Apotheosis>,
     /// Clan Battle Stations (`cbs.py`), without a station.
     pub cbs: cbs::Cbs,
     /// The Fiesta Gate (Birthday) outside its event.
@@ -320,7 +321,7 @@ impl Game {
         let invasion = invasion::Invasion::load(&data)?;
         let cbs = cbs::Cbs::new();
         let fever = fever::Fever::load(&data)?;
-        let apotheosis = lo_game::apotheosis::Apotheosis::load(&data);
+        let apotheosis = Arc::new(lo_game::apotheosis::Apotheosis::load(&data)?);
         let daily_rewards = daily_rewards::DailyRewards::load(&data)?;
         let mode_passes = mode_passes::ModePasses::load(&data)?;
         let expedition = Arc::new(expedition::Expedition::load(&data)?);
@@ -489,6 +490,10 @@ impl Game {
         candidates.extend(
             self.vortex
                 .portals(&self.links, &self.cal, p, map_id, station, now),
+        );
+        candidates.extend(
+            self.apotheosis
+                .portals(&self.links, p, &self.cal, map_id, station, now),
         );
         candidates.extend(self.event_portals.world_boss(
             &self.links,
@@ -1557,6 +1562,8 @@ struct Session {
     boss_fight: Arc<std::sync::atomic::AtomicBool>,
     /// The battle the pilot left, to go on with.
     boss_saved: Option<Value>,
+    /// Kristallon Apotheosis: its aliens here, the fight left.
+    harvest: emperor::Harvest,
     /// When the first wave of a gate began.
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
@@ -1774,6 +1781,7 @@ impl Session {
             escorting: Arc::default(),
             boss_fight: Arc::default(),
             boss_saved: None,
+            harvest: Default::default(),
             gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
@@ -2412,6 +2420,7 @@ impl Session {
                 msgs.extend(self.event_gate_kill(&mut p, &data, now));
                 if let Some(at) = d.at {
                     msgs.extend(self.mode_kill(&mut p, &data, (at.x, at.y), now));
+                    msgs.extend(self.harvest_kill(&mut p, &data, now));
                     self.experiment_kill(&data, at);
                 }
             }
@@ -2514,6 +2523,7 @@ impl Session {
                         self.escort_tick(now).await;
                         self.raid_tick(now);
                         self.boss_tick(now);
+                        self.emperor_tick(now).await;
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -4047,9 +4057,11 @@ impl Session {
                     race.extend(self.mimesis_window(now));
                     race
                 };
+                let keys = self.game.lock().resource(lo_game::apotheosis::KEY) as i64;
                 msgs.extend(Self::event_state_msgs(
                     &self.game.cal,
                     race,
+                    keys,
                     lo_core::pytime::now(),
                 ));
                 {
@@ -4098,22 +4110,6 @@ impl Session {
                     .collect();
                 // `world.start`: the map's own state, then the extra portals, then `check_gates`, then the event
                 // systems' state.
-                // `apotheosis.ensure` on login: the week/window state and its log line; the notices themselves go
-                // with the next one-second event tick (`extra.tick`), as in OpenOrbit.
-                if self
-                    .game
-                    .apotheosis
-                    .active(&self.game.cal, lo_core::pytime::now())
-                {
-                    let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let log = |s: &str| self.game.log(s);
-                    let _ = self.game.apotheosis.ensure(
-                        &mut p,
-                        self.game.settings.switch("session_always_open"),
-                        lo_core::pytime::now(),
-                        &log,
-                    );
-                }
                 let had_map = self.map.is_some();
                 if !had_map {
                     self.start_world();
@@ -5868,6 +5864,11 @@ impl Session {
             "PublicWorldBossRequest" => {
                 let msgs = self.boss_request(lo_core::pytime::now());
                 self.send_bundle(msgs, "event: PublicWorldBossRequest")
+                    .await
+            }
+            "ApotheosisProgressRequest" => {
+                let msgs = self.emperor_request(lo_core::pytime::now());
+                self.send_bundle(msgs, "event: ApotheosisProgressRequest")
                     .await
             }
             "RankingsEventsInfoRequest" => {
@@ -9143,6 +9144,7 @@ impl Session {
             .store(false, std::sync::atomic::Ordering::SeqCst);
         *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.harvest_clear();
         if let Some(player) = self.map.as_ref().map(|l| l.player) {
             let leave = |left| lo_world::MapCmd::Leave {
                 player,
@@ -10495,10 +10497,11 @@ impl Session {
     /// The event systems' idle state, sent with the ready bundle (`extra.login_msgs` in OpenOrbit): each system
     /// answers only while its event runs (`infiltration.py`, `spaceball.py`, `capture_beacon.py`), except the
     /// lottery's tab, which is always flushed.
-    /// `race`: the old Invasion's scores, then Mimesis Mutiny's state.
+    /// `race`: the old Invasion's scores, then Mimesis Mutiny's state. `keys`: the keys of the Apotheosis boxes.
     fn event_state_msgs(
         cal: &lo_game::event_calendar::EventCalendar,
         race: Vec<Msg>,
+        keys: i64,
         now: f64,
     ) -> Vec<Msg> {
         let factions: Vec<Value> = [1, 2, 3]
@@ -10522,7 +10525,7 @@ impl Session {
         out.extend(race);
         out.push((
             "LegacyModule".to_string(),
-            json!({"message": "0|A|BKAPO|0"}),
+            json!({"message": format!("0|A|BKAPO|{keys}")}),
         ));
         if cal.is_active(lo_game::spaceball::EVENT, now) {
             out.push((
@@ -10773,18 +10776,6 @@ impl Session {
                         now,
                         &log,
                     ));
-                    if end_game.apotheosis.active(&end_game.cal, now) {
-                        let keys = end_game.apotheosis.ensure(
-                            &mut p,
-                            end_game.settings.switch("session_always_open"),
-                            now,
-                            &log,
-                        );
-                        for key in keys {
-                            let (n, m) = end_game.items.legacy(&format!("0|A|STM|{key}"));
-                            msgs.push((n.to_string(), m));
-                        }
-                    }
                     msgs.extend(hidden);
                     msgs.extend(end_game.event_end.tick(
                         &mut p,
@@ -11229,6 +11220,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.harvest_clear();
         if let Some(link) = &self.map {
             *self.game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {

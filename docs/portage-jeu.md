@@ -1282,6 +1282,21 @@ Vérifications : `tests/boss_run.rs` (15 combats entiers et 300 demandes avec la
 apparaître une Forteresse pour mesurer la force du pilote et la laisse affichée au centre chez le client, LibreOrbit mesure sans l'afficher ;
 un alien compte dès sa chute, OpenOrbit 0,3 s après.
 
+## Kristallon Apotheosis (`apotheosis.py`)
+
+`apotheosis.rs` tient la semaine et son classement, les fenêtres de collecte, les aliens à détruire sur les cartes X-2 à X-8, le portail, la
+fenêtre (`ApotheosisProgressRequest`) et les récompenses avec leurs limites hebdomadaires. `apotheosis_run.rs` (`Fight`) est un `Mode` avec
+sa propre boucle, comme celui du World Boss dont il reprend les outils : attente, trois phases, faille, glace, radiation, reprise après une
+mort ou une déconnexion, vingt boîtes à clé. `lo-net::emperor` fait vivre la collecte sur la carte du pilote et ouvre le combat.
+
+Deux corrections générales trouvées par la comparaison : une clé reçue en récompense met à jour son compteur à l'écran, quel que soit le
+type de clé ; seuls les aliens de la population de la carte s'enfuient quand leur coque est basse, plus ceux des modes et des événements
+(`AlienEntity::visitor`).
+
+Vérifications : `tests/apotheosis_run.rs` (15 combats entiers et 500 demandes avec la même graine, identiques) et
+`tools/mode_diff/apotheosis_compare.py` (26 étapes, 0 écart). Le scénario se joue sur une carte plus grande que la 510 : OpenOrbit y fait
+arriver le pilote sous le bord de la carte (10500, 9050 alors qu'elle s'arrête à 6550), dans la radiation. LibreOrbit fait pareil.
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par
@@ -1517,8 +1532,7 @@ d'événement, `sosyal:` pour le warp, `yeni sistem:` pour le N.O.V.A., l'Hyperf
 qfc:0,lock_reroll:0,lock_reroll:98780933,rzone_signup,rzone_cancel_signup,rzone_confirm,rzone_cancel,rzone_leave` —
 messages et journaux identiques octet pour octet.
 
-BLOQUÉ : `ApotheosisProgressRequest` (fenêtre du Kristallon Apotheosis, run de porte d'événement et monde non portés),
-`PublicWorldBossRequest` (raid de la Forteresse, run du monde et envoi différé de 0,5 s non portés) et
+BLOQUÉ à ce moment-là (`ApotheosisProgressRequest` et `PublicWorldBossRequest` sont portés depuis) :
 `ExpeditionBackRequest` (changement de carte de `world.py`).
 
 ## Lasers et boîtes à butin (`lasers.py`, `loot.py`)

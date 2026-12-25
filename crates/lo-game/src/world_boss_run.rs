@@ -28,7 +28,7 @@ const LASER_SHOT: i64 = 136;
 const RESUME_SAVE_SEC: f64 = 5.0;
 const FIRST_UNIT: u64 = 1 << 32;
 
-fn far(a: Point, b: Point) -> f64 {
+pub(crate) fn far(a: Point, b: Point) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
@@ -70,23 +70,35 @@ impl Phase {
 
 /// One of the big ones, as the map last showed it.
 #[derive(Clone, Debug)]
-struct Body {
+pub(crate) struct Body {
     unit: u64,
-    full: (i64, i64),
-    hp: i64,
-    shield: i64,
-    at: Point,
+    pub full: (i64, i64),
+    pub hp: i64,
+    pub shield: i64,
+    pub at: Point,
     taken: i64,
-    alive: bool,
+    pub alive: bool,
 }
 
 impl Body {
-    fn whole(&self) -> i64 {
+    pub fn new(unit: u64, full: (i64, i64), at: Point) -> Body {
+        Body {
+            unit,
+            full,
+            hp: full.0,
+            shield: full.1,
+            at,
+            taken: 0,
+            alive: true,
+        }
+    }
+
+    pub fn whole(&self) -> i64 {
         self.full.0 + self.full.1
     }
 
     /// -> the damage since the last look.
-    fn look(&mut self, view: &View) -> i64 {
+    pub fn look(&mut self, view: &View) -> i64 {
         let Some(foe) = view.alive.get(&self.unit) else {
             self.alive = false;
             return 0;
@@ -141,28 +153,28 @@ struct Next {
 }
 
 /// What a rule works with.
-struct Hand<'a> {
-    p: &'a mut Profile,
-    rng: &'a mut Random,
-    set: &'a Settings,
-    acts: Vec<Act>,
-    now: f64,
+pub(crate) struct Hand<'a> {
+    pub p: &'a mut Profile,
+    pub rng: &'a mut Random,
+    pub set: &'a Settings,
+    pub acts: Vec<Act>,
+    pub now: f64,
 }
 
 impl Hand<'_> {
-    fn send(&mut self, msgs: Vec<Msg>) {
+    pub fn send(&mut self, msgs: Vec<Msg>) {
         self.acts.push(Act::Send(msgs));
     }
 
-    fn log(&mut self, line: &str) {
+    pub fn log(&mut self, line: &str) {
         self.acts.push(Act::Log(line.into()));
     }
 
-    fn hull(&self) -> f64 {
+    pub fn hull(&self) -> f64 {
         self.p.d["ship"]["hitMax"].as_f64().unwrap_or(1.0)
     }
 
-    fn look(&mut self, unit: u64, modifier: i64, attribute: i64, extra: String, on: bool) {
+    pub fn look(&mut self, unit: u64, modifier: i64, attribute: i64, extra: String, on: bool) {
         self.acts.push(Act::Look(Look {
             unit,
             modifier,
@@ -335,11 +347,7 @@ impl Battle {
             _ => "dreadfyre_harbinger",
         };
         let d = &self.me.d["npcs"][key];
-        let k = h.set.multiplier("npc_hp", Some("map"));
-        let times = |v: &Value, k: f64| (f(v) * k) as i64;
-        let hp = (times(&d["hp"], k).max(1) as f64 * self.s) as i64;
-        let shield = times(&d["shield"], k).min(i64::from(i32::MAX));
-        let full = (hp.max(1), (shield as f64 * self.s) as i64);
+        let full = full_hull(d, h.set, self.s);
         h.acts.push(Act::Wild(Spawn {
             unit,
             tip: tip.into(),
@@ -352,15 +360,7 @@ impl Battle {
             }),
             lair: None,
         }));
-        Body {
-            unit,
-            full,
-            hp: full.0,
-            shield: full.1,
-            at,
-            taken: 0,
-            alive: true,
-        }
+        Body::new(unit, full, at)
     }
 
     fn harbingers(&mut self, count: i64, near: Option<Point>, h: &mut Hand) {
@@ -806,7 +806,7 @@ impl Battle {
                 h.look(unit, LASER_SHOT, 0, line, true);
                 let l = &a["laser"];
                 let width = l["width"].as_f64().unwrap_or(250.0);
-                if !view.dead && beam(ship, from, mark) <= width {
+                if !view.dead && near_line(ship, from, mark, true) <= width {
                     let hurt = (hull * f(&l["damage_max_hp_ratio"])) as i64;
                     h.acts.push(Act::Strike(unit, hurt));
                 }
@@ -864,9 +864,10 @@ impl Battle {
         let (key, value, text) = match kind.as_str() {
             "speed" => {
                 let speed = h.p.d["ship"]["speed"].as_f64().unwrap_or(300.0);
-                h.acts.push(Act::Boost {
-                    sec: ((self.close_at - h.now) as i64).max(60),
-                    speed: (speed * 1.1) as i64,
+                h.acts.push(Act::Affect {
+                    kind: "speed_up",
+                    sec: ((self.close_at - h.now) as i64).max(60) as f64,
+                    value: ((speed * 1.1) as i64).into(),
                     source: "dreadfyre",
                 });
                 ("", 0, "Speed boost!")
@@ -1037,14 +1038,24 @@ impl Battle {
     }
 }
 
-/// How far a point is from the ray that starts at `a` and goes through `b`.
-fn beam(p: Point, a: Point, b: Point) -> f64 {
+/// An alien's hull and shield on the map, for a pilot of this strength.
+pub(crate) fn full_hull(d: &Value, set: &Settings, strength: f64) -> (i64, i64) {
+    let k = set.multiplier("npc_hp", Some("map"));
+    let times = |v: &Value| (f(v) * k) as i64;
+    let hp = (times(&d["hp"]).max(1) as f64 * strength) as i64;
+    let shield = times(&d["shield"]).min(i64::from(i32::MAX));
+    (hp.max(1), (shield as f64 * strength) as i64)
+}
+
+/// `seg_dist`: how far a point is from the segment; `ray`: from the line that goes on beyond `b`.
+pub(crate) fn near_line(p: Point, a: Point, b: Point, ray: bool) -> f64 {
     let (vx, vy) = (b.0 - a.0, b.1 - a.1);
     let l2 = vx * vx + vy * vy;
     if l2 == 0.0 {
         return far(p, a);
     }
     let t = (((p.0 - a.0) * vx + (p.1 - a.1) * vy) / l2).max(0.0);
+    let t = if ray { t } else { t.min(1.0) };
     far(p, (a.0 + t * vx, a.1 + t * vy))
 }
 

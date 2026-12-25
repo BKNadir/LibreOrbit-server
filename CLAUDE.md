@@ -65,6 +65,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * World Boss: `tools/mode_diff/boss_compare.py`, same arguments (the window, a Dreadfyre Box, the four Guardians, every attack, the last phase,
     the Fortress destroyed, a death and the battle taken up again, the escape; about 200 s, with short delays and weak aliens in a copy of the data);
     whole battles with one seed in `crates/lo-game/tests/boss_run.rs` (fixture from `gen_boss_fixture.py`);
+  * Kristallon Apotheosis: `tools/mode_diff/apotheosis_compare.py`, same arguments (last week's ranking, the collection, the portal, the fight won,
+    a death and the fight taken up again, the escape; about 9 minutes, on a larger map and with short delays in a copy of the data; run it in the
+    background); whole fights with one seed in `crates/lo-game/tests/apotheosis_run.rs` (fixture from `gen_apotheosis_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

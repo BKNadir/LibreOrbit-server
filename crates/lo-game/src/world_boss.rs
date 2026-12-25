@@ -37,7 +37,7 @@ pub(crate) fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
-fn rewards(rows: &Value) -> Value {
+pub(crate) fn rewards(rows: &Value) -> Value {
     let row = |r: &Value| json!({"_": "RewardModule", "lootId": r[0], "amount": i(&r[1])});
     list(rows).iter().map(row).collect()
 }

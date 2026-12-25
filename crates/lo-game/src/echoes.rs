@@ -186,7 +186,8 @@ impl Visit {
             let (x, y) = s.view.ship;
             let mut near = |v: f64| (v + s.rng.uniform(-150.0, 150.0)).trunc();
             let at = (near(x), near(y));
-            s.acts.push(Act::KeyedBox(text(chest).to_string(), at));
+            s.acts
+                .push(Act::KeyedBox(text(chest).to_string(), at, None));
         }
         s.acts.extend(rewards);
         let time = format!("{}:{:02}", secs / 60, secs % 60);

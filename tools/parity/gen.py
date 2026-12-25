@@ -50,6 +50,7 @@ DONE = {
     'DispatchGetGateListRequest': "`tools/game_diff` dispatch_gates (les dix portes, états et durées identiques octet pour octet)",
     'DispatchGetRewardPackageRequest': "`tools/game_diff` dispatch_package (paquet de récompenses des collecteurs 1 et 2 identique octet pour octet : fixes, chances, événements)",
     'title_hunt.py|RankingsEventsInfoRequest': "`tools/game_diff` rankings_events:3 (`TitleFrenzyRankingInfoCommand` identique octet pour octet : rang, score arrondi, rivaux, actif)",
+    'ApotheosisProgressRequest': "`tools/mode_diff/apotheosis_compare.py` (fenêtre en attente, en collecte, pendant et après le combat)",
     'PublicWorldBossRequest': "`tools/mode_diff/boss_compare.py` (fenêtre, puis raids et rangs 0,5 s après)",
     'world_boss.py|RankingsEventsInfoRequest': "`tools/game_diff` rankings_events:0/1/2 (`WorldBossRankingInfoCommand` identique : rang virtuel, dégâts, temps ; type 4 sans réponse comme le fork)",
     'XenoResonatorConfigRequest': "`tools/game_diff` xeno_config (`XenoResonatorConfigResult` identique octet pour octet : types, niveaux et effets)",
@@ -332,7 +333,6 @@ DONE = {
 
 # Requests that cannot be finished before another module exists: "module.py|Request" -> reason (marked BLOQUÉ).
 BLOCKED = {
-    'apotheosis.py|ApotheosisProgressRequest': "la fenêtre dépend du déroulement de l'événement Kristallon Apotheosis (aliens de collecte, boss, run de porte d'événement, monde), pas encore porté",
     'world.py|i': "renvoi d'une entité inconnue (`info_request`) : la visibilité des aliens et l'envoi des vaisseaux demandent le monde (map/world non portés)",
     'world.py|XCP': "palladium -> énergie de portail au trader pirate de 5-2 : le monde (trader, minerais, énergie de porte) n'est pas porté",
 }
@@ -354,6 +354,7 @@ DONE_MODULES = {
     'fiesta.py': "lo-game::fiesta, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`)",
     'mimesis.py': "lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py`, `tests/mimesis_run.rs`)",
     'vortex.py': "lo-game::vortex, lo-game::vortex_run, lo-net::raid (`tools/mode_diff/vortex_compare.py`, `tests/vortex_run.rs`)",
+    'apotheosis.py': "lo-game::apotheosis, lo-game::apotheosis_run, lo-net::emperor (`tools/mode_diff/apotheosis_compare.py`, `tests/apotheosis_run.rs`)",
     'world_boss.py': "lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`)",
     'mimesis_chest.py': "lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py --effect=…`)",
     'invasion.py': "lo-game::invasion, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`, fin d'événement avec `--over`)",

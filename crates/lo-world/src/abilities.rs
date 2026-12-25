@@ -753,7 +753,7 @@ impl MapState {
         }
     }
 
-    /// `alien.flees`: the map's own strays do; helpers, wave aliens, immobile ones, special bosses, the Barracuda and the Hooligan do not,
+    /// `alien.flees`: the map's own strays do; helpers, a mode's or an event's aliens, immobile ones, special bosses, the Barracuda and the Hooligan do not,
     /// and nobody on the pirate and walled maps (`never`).
     fn flees(&self, id: EntityId) -> bool {
         let Some(a) = self.aliens.get(&id) else {
@@ -771,6 +771,7 @@ impl MapState {
         let special = self.low_hp["special"].as_array().into_iter().flatten();
         !(self.low_hp["never"].as_bool().unwrap_or(false)
             || a.summoned
+            || a.visitor
             || a.kind.hunt
             || a.kind.passive
             || a.kind.managed

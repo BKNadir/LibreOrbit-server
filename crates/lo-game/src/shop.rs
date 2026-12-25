@@ -52,8 +52,8 @@ pub struct Shop {
     appearance_looks: HashSet<String>,
     /// The panel setting that keeps them in the shop (`event_appearances.D['setting']`).
     appearance_setting: Option<String>,
-    /// The keyed boxes' keys (`loot.KEYS`), sold in the shop.
-    loot_keys: HashSet<String>,
+    /// The keyed boxes' keys (`loot.KEYS`), sold in the shop, and their counter on the screen.
+    loot_keys: HashMap<String, Option<String>>,
     /// The formations' sale rules (`FORM_RULES`: minimum drones, weekly sale calendar).
     formation_rules: Map<String, Value>,
     /// The recorded shop's weekly offers (`SALE_RULES`: level-up and subscription sales).
@@ -175,14 +175,16 @@ impl Shop {
             .map(|(k, _)| k.clone())
             .collect();
         let appearance_setting = appearances["setting"].as_str().map(str::to_string);
-        let loot_keys = data
-            .raw("boxes.json")
-            .ok()
-            .and_then(|b| b["boxes"].as_object().cloned())
-            .into_iter()
-            .flatten()
-            .filter_map(|(_, b)| b["key"].as_str().map(str::to_string))
-            .collect();
+        let mut loot_keys = HashMap::new();
+        let boxes = data.raw("boxes.json").ok();
+        let boxes = boxes.as_ref().and_then(|v| v["boxes"].as_object());
+        for b in boxes.into_iter().flat_map(Map::values) {
+            // the first box type that uses it has the counter
+            if let Some(key) = b["key"].as_str() {
+                let code = b["code"].as_str().map(str::to_string);
+                loot_keys.entry(key.to_string()).or_insert(code);
+            }
+        }
         // `stores.py`: the Stellar packages' level window
         let stores = data.raw("stores.json").unwrap_or(Value::Null);
         let sp_pkg = stores["stellar"]["packages"]
@@ -1370,7 +1372,7 @@ impl Shop {
             || loot.starts_with("resource_collectable_energy-")
             || (self.assembly_ingredients.contains(loot) && loot.starts_with("resource_"))
             || rs_sources(items).contains(loot)
-            || self.loot_keys.contains(loot)
+            || self.loot_keys.contains_key(loot)
             || loot.starts_with("ammunition_")
             || slot_of(loot).is_some()
             || items.e["drone_designs"].get(loot).is_some()
@@ -4494,6 +4496,10 @@ impl Shop {
             }
             let (name, line) = items.legacy(&format!("0|LM|ST|LOT|{loot}|{n}"));
             msgs.push((name.to_string(), line));
+            if let Some(Some(code)) = self.loot_keys.get(loot) {
+                let (name, line) = items.legacy(&format!("0|A|{code}|{total}"));
+                msgs.push((name.to_string(), line));
+            }
             if !loot.starts_with("resource_")
                 && !loot.starts_with("module_")
                 && design_base(loot).is_none()

@@ -153,7 +153,7 @@ fn play(
                 let ids: Vec<u64> = std::mem::take(&mut view.alive).into_keys().collect();
                 json!(["clear", ids])
             }
-            Act::KeyedBox(tip, at) => json!(["box", tip, at.0 as i64, at.1 as i64]),
+            Act::KeyedBox(tip, at, _) => json!(["box", tip, at.0 as i64, at.1 as i64]),
             _ => panic!("not in this mode"),
         });
     }

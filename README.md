@@ -64,8 +64,7 @@ d'OpenOrbit, qui sert de référence de comportement.
   Combo Repair, HP Link, Heat Release, Kamikaze, Mega Mine, réparation d'un P.E.T. détruit et
   rafraîchissement après un changement de hangar.
 * **Événements** : calendrier (`event_calendar`, `event_schedule`, `event_appearances`), Capture the
-  Beacon, Spaceball, Fervor, Chromin, points et fin d'événement, semaine de l'Apotheosis et fenêtres
-  de collecte.
+  Beacon, Spaceball, Fervor, Chromin, points et fin d'événement, Kristallon Apotheosis.
 
 ### Progression et systèmes du jeu
 
@@ -101,7 +100,6 @@ d'OpenOrbit, qui sert de référence de comportement.
 ### Ce qui reste à porter
 
 * Stations de clan (CBS).
-* Mode encore absent : Apothéose.
 * Serveur dédié, comme la branche `server-only` d'OpenOrbit-patch : panneau protégé par mot de passe, Docker ; menus en jeu
   du client distant.
 * Bots et pilote (`lo-bots`), relais

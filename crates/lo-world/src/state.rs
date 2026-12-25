@@ -4691,6 +4691,45 @@ mod tests {
     }
 
     #[test]
+    fn only_the_maps_own_aliens_flee_when_their_hull_is_low() {
+        let mut s = MapState::new(1);
+        s.set_kinds(
+            std::collections::HashMap::new(),
+            json!({"ratio": 0.2, "return_ratio": 0.8, "regeneration": {"hp_ratio_per_sec": 0.01, "cooldown_sec": 5}}),
+            (20000.0, 20000.0),
+            Vec::new(),
+        );
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        s.join(
+            ShipSnapshot {
+                player: PlayerId(7),
+                name: "p".into(),
+                map: 1,
+                pos: Pos::new(0.0, 0.0),
+                speed: 100.0,
+                hp: 10_000,
+                shield: 0,
+                faction: 0,
+            },
+            tx,
+        );
+        let kind = AlienKind {
+            hp: 1000,
+            speed: 100.0,
+            ..AlienKind::default()
+        };
+        let stray = EntityId(1);
+        s.add_alien(stray, kind.clone(), Pos::new(500.0, 0.0));
+        let boss = s.wave_alien(kind, Pos::new(500.0, 500.0), 0.0, None);
+        for id in [stray, boss] {
+            s.aliens.get_mut(&id).unwrap().hp = 100;
+        }
+        s.step(0.0);
+        assert!(s.aliens[&stray].flee.is_some());
+        assert!(s.aliens[&boss].flee.is_none());
+    }
+
+    #[test]
     fn emp_on_shield_down_fires_once_per_shield_loss() {
         let mut s = MapState::new(1);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

@@ -407,6 +407,7 @@ impl MapState {
         let id = self.summon(kind, pos);
         if let Some(a) = self.aliens.get_mut(&id) {
             a.summoned = false;
+            a.visitor = true;
             a.next_think = hold;
             a.ambush = ambush;
         }

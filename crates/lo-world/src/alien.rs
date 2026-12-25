@@ -173,6 +173,8 @@ pub struct AlienEntity {
     pub last_hit: f64,
     /// A summoned helper (it does not respawn; it counts for its parent's limits).
     pub summoned: bool,
+    /// Not one of the map's own population (a mode's, an event's): it does not flee when its hull is low.
+    pub visitor: bool,
     pub mover: Mover,
     /// When the alien chooses its next destination (`next_think`, in seconds).
     pub next_think: f64,
@@ -253,6 +255,7 @@ impl AlienEntity {
             flee: None,
             last_hit: 0.0,
             summoned: false,
+            visitor: false,
             effects: lo_core::status_effects::Effects::new(),
             rocket_effect: None,
             images: Vec::new(),

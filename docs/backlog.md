@@ -53,7 +53,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 | Module / tranche | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
 | `Progression` — quêtes réelles | `quest.py` 589 | **noyau fait** (accept/event/complete/cancel, restrictions, minuteur 5 s, récompenses, bus) ; restent `asset` et `quest_state_events` | `cargo test -p lo-game --test quest_engine` + `game_diff quest_*` | `GameEvent`, `Counters`/`Achievements` |
-| `Progression` — démarrage de l'Apotheosis au journal | `apotheosis.py` 632 | **semaine et fenêtres de collecte** faites (`ensure` : état `apotheosis`, notice `kristallon_apotheosis_start_event`/`_not_completed`, journal `Kristallon Apotheosis: collection started`) ; restent collecte, boss et récompenses | `game_diff login` (journal) | `event_calendar`, monde |
+| `Progression` — démarrage de l'Apotheosis au journal | `apotheosis.py` 632 | **fait** (collecte, combat, récompenses) | `game_diff login` (journal) | `event_calendar`, monde |
 | `Progression` — succès et titres | `achievement.py` 434 | partiel | test `achievement` + étape `game_diff achievements` | événements du monde |
 | `Progression` — passes | `battle_pass.py` 309, `season.py` 721, `mode_passes.py` | **appelés par la session** (Season Pass, Battle Pass, quêtes Unity avant les quêtes, succès après) ; restent leurs appels internes (`p.ach('quest')` des passes) | étapes `game_diff battle_pass_*`, `season_*`, `voyagers_*` | `GameEvent`, boutique |
 | `Progression` — quotidiennes et astuces | `daily_rewards.py` 266, `tips.py` | partiel | étapes `daily_*`, test `tips` | `quest_tracker`, niveau |

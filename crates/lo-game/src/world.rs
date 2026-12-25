@@ -137,6 +137,7 @@ impl WorldData {
             crate::mimesis::Mimesis::load(data)?.register(types);
             crate::vortex::Vortex::load(data)?.register(types);
             crate::world_boss::WorldBoss::load(data)?.register(types);
+            crate::apotheosis::Apotheosis::load(data)?.register(types);
         }
         let items = data
             .load("items.json")

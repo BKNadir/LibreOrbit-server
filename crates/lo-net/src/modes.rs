@@ -40,6 +40,8 @@ pub(crate) struct ModeVisit {
     pub(crate) raid: bool,
     /// The World Boss' battle.
     pub(crate) boss: bool,
+    /// The fight against Emperor Kristallon.
+    pub(crate) emperor: bool,
     pub(crate) coins: BTreeMap<String, Coins>,
     pub(crate) zones: Vec<EntityId>,
 }
@@ -51,12 +53,21 @@ impl ModeVisit {
 
     /// Mimesis Mutiny's escort, still under way or not.
     pub(crate) fn escort(&self) -> bool {
-        self.mode.own_loop() && !self.raid && !self.boss && !self.mode.over()
+        self.mode.own_loop() && !(self.raid || self.boss || self.emperor || self.over())
     }
 
     /// The World Boss' battle, still under way or not.
     pub(crate) fn battle(&self) -> bool {
-        self.boss && !self.mode.over()
+        self.boss && !self.over()
+    }
+
+    pub(crate) fn over(&self) -> bool {
+        self.mode.over()
+    }
+
+    /// What the fight needs to go on.
+    pub(crate) fn state(&self) -> Option<Value> {
+        self.mode.snapshot()
     }
 
     pub(crate) fn free_repair(&self, now: f64) -> Option<Free> {
@@ -123,7 +134,7 @@ fn hull(p: &Profile) -> (f64, f64) {
 }
 
 /// `scale_npc`.
-fn strengthen(kind: &mut AlienKind, s: &Scale) {
+pub(crate) fn strengthen(kind: &mut AlienKind, s: &Scale) {
     let d = &mut kind.data;
     s.apply(d);
     let of = |k: &str| d[k].as_i64().unwrap_or(0);
@@ -156,6 +167,10 @@ impl Session {
             }
             Some("world_boss") => {
                 self.boss_portal(now).await;
+                return true;
+            }
+            Some("apotheosis") => {
+                self.emperor_portal(now).await;
                 return true;
             }
             Some("fiesta") => {
@@ -437,7 +452,17 @@ impl Session {
         self.boss_fight
             .store(false, std::sync::atomic::Ordering::SeqCst);
         first.extend(acts);
-        if let Some(run) = escort {
+        let (week, fight) = self.emperor_enter(map_id, now);
+        let fighting = fight.is_some();
+        if let Some(run) = fight {
+            if let Some(link) = &self.map {
+                let _ = link.handle.try_send(MapCmd::OpenGate { wide: false });
+            }
+            self.mode_start(Box::new(run), (0.0, 0.0), ARENA_WAIT, now);
+            self.mode_visit.iter_mut().for_each(|v| v.emperor = true);
+            self.escorting
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        } else if let Some(run) = escort {
             if let Some(link) = &self.map {
                 let _ = link.handle.try_send(MapCmd::OpenGate { wide: false });
             }
@@ -471,13 +496,30 @@ impl Session {
             self.mode_open(map_id, now);
         }
         self.mode_todo.splice(0..0, first);
+        // the calendar's events come after the modes, and after a gate's own first messages
+        if fighting || self.gate_visit.is_none() {
+            self.mode_todo.extend(week);
+        } else {
+            let gifts = |a: &Act| matches!(a, Act::Prize(..));
+            let (gifts, texts): (Vec<Act>, Vec<Act>) = week.into_iter().partition(gifts);
+            self.mode_todo.extend(gifts);
+            let texts = self.emperor_say(texts);
+            self.gate_todo.push(lo_game::gate_run::Act::Send(texts));
+        }
     }
 
     /// The visit is over: what it leaves behind.
     pub(crate) fn mode_leave(&mut self, now: f64) -> Vec<Act> {
         let visit = self.mode_visit.take();
-        if let Some(state) = visit.as_ref().and_then(|v| v.mode.snapshot()) {
-            self.boss_saved = Some(state);
+        if let Some(v) = &visit
+            && let Some(state) = v.state()
+        {
+            let saved = if v.emperor {
+                &mut self.harvest.saved
+            } else {
+                &mut self.boss_saved
+            };
+            *saved = Some(state);
         }
         let over = visit.map(|mut v| v.mode.leave(&mut self.game.lock(), now));
         over.unwrap_or_default()
@@ -562,6 +604,7 @@ impl Session {
             fell: false,
             raid: false,
             boss: false,
+            emperor: false,
             coins: BTreeMap::new(),
             zones: Vec::new(),
         });
@@ -740,13 +783,13 @@ impl Session {
                         }
                     }
                 }
-                Act::KeyedBox(tip, at) => {
+                Act::KeyedBox(tip, at, life) => {
                     if let Some(link) = &self.map {
                         let _ = link.handle.try_send(MapCmd::AddBox {
                             hash: format!("ECHO-{:08x}", self.rng.randint(0, 0xffff_ffff)),
                             tip,
                             pos: Pos::new(at.0, at.1),
-                            end_time: None,
+                            end_time: life.map(|sec| now + sec),
                         });
                     }
                 }

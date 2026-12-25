@@ -144,9 +144,12 @@ impl Field {
                 }
                 Act::Strike(unit, n) => json!(["got", "strike", unit - FIRST, n]),
                 Act::Mine(unit, loot, at) => json!(["mine", unit - FIRST, loot, at.0, at.1]),
-                Act::Boost { sec, speed, source } => {
-                    json!(["boost", "speed_up", sec, speed, source])
-                }
+                Act::Affect {
+                    kind,
+                    sec,
+                    value,
+                    source,
+                } => json!(["boost", kind, sec, value, source]),
                 Act::Prize(loot, n) => json!(["send", ["prize", {"loot": loot, "n": n}]]),
                 Act::Home(map, wait) => {
                     self.home = Some((self.now + wait, map));

@@ -206,7 +206,7 @@ impl MapState {
                         let (a, b) = self.events_here.respawn;
                         let wait = self.rng.uniform(a, b);
                         if let Some(a) = self.aliens.get_mut(&id) {
-                            a.summoned = false;
+                            (a.summoned, a.visitor) = (false, true);
                             a.kind.respawn = wait;
                         }
                     }

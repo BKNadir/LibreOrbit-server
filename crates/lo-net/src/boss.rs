@@ -35,7 +35,12 @@ impl Session {
     pub(crate) fn boss_due(&mut self, now: f64) {
         let visit = self.mode_visit.as_mut();
         if visit.is_some_and(|v| v.rules().power_due(now)) {
-            let power = self.boss_power(now);
+            let emperor = self.mode_visit.as_ref().is_some_and(|v| v.emperor);
+            let power = if emperor {
+                self.emperor_power(now)
+            } else {
+                self.boss_power(now)
+            };
             if let Some(v) = &mut self.mode_visit {
                 v.rules().set_power(power);
             }
@@ -163,14 +168,19 @@ impl Session {
                 }
                 return;
             }
-            Act::Boost { sec, speed, source } => {
+            Act::Affect {
+                kind,
+                sec,
+                value,
+                source,
+            } => {
                 if let Some(link) = &self.map {
                     let _ = link.handle.try_send(MapCmd::Effect {
                         player: Some(link.player),
                         alien: None,
-                        kind: "speed_up".into(),
-                        sec: *sec as f64,
-                        value: json!(speed),
+                        kind: (*kind).into(),
+                        sec: *sec,
+                        value: value.clone(),
                         source: Some((*source).into()),
                     });
                 }

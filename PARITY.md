@@ -11,10 +11,10 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 ## Avancement
 
-- Requêtes du protocole : **307 / 308** cases cochées, 1 BLOQUÉES, soit **294 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
+- Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **63 complets**, 35 partiels,
-  23 à faire.
+- Modules Python : **64 complets**, 35 partiels,
+  22 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -22,7 +22,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.1 `apotheosis.py` (1)
 
-- [!] `ApotheosisProgressRequest` — BLOQUÉ : la fenêtre dépend du déroulement de l'événement Kristallon Apotheosis (aliens de collecte, boss, run de porte d'événement, monde), pas encore porté
+- [x] `ApotheosisProgressRequest` — `tools/mode_diff/apotheosis_compare.py` (fenêtre en attente, en collecte, pendant et après le combat)
 
 ### 1.2 `armory.py` (4)
 
@@ -470,7 +470,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `achievement.py` | 434 | état, synchronisation (niveau, P.E.T., vue 3D, équipement), niveaux, titres et liste ; les autres événements de jeu (combat, boîtes, portes, quêtes) viendront avec le monde |
 | [~] | `admin_mode.py` | 125 | rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire |
 | [~] | `alien.py` | 956 | lo-game::abilities : invocations (`summon_on_hit` avec premier délai/calme, groupe et intervalle, `summon_at_hp_threshold`, `periodic_summon`, `spawn_on_death`), kamikaze à seuil (attente, approche, explosion sur les PV restants), fuite à bas PV avec régénération et retour ; tests `crates/lo-world/tests/abilities.rs` ; restent capsules, effets visuels (lueur rouge), rocket/singularité, disparition, mines, EMP, rayon de mort, vitesse, soins, `explode_on_contact`, `flee_repair` |
-| [ ] | `apotheosis.py` | 632 | à porter |
+| [x] | `apotheosis.py` | 632 | lo-game::apotheosis, lo-game::apotheosis_run, lo-net::emperor (`tools/mode_diff/apotheosis_compare.py`, `tests/apotheosis_run.rs`) |
 | [~] | `arena.py` | 442 | portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`) |
 | [x] | `armory.py` | 200 | lo-game::armory (`tools/game_diff` armory_*) |
 | [x] | `assembly.py` | 456 | lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris) |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (307 requêtes cochées, 1 BLOQUÉES, 63 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **154 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 64 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

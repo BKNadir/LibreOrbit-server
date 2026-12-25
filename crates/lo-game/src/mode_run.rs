@@ -160,7 +160,7 @@ pub enum Act {
     /// The run's aliens leave.
     Clear,
     /// A box that opens with a key.
-    KeyedBox(String, Point),
+    KeyedBox(String, Point, Option<f64>),
     /// This alien's missile hits the pilot.
     Missile(u64, i64),
     /// A resource was gained or spent: its new count.
@@ -198,10 +198,11 @@ pub enum Act {
     Rocket(u64),
     /// It lays a mine of this type.
     Mine(u64, String, Point),
-    /// A burst of speed.
-    Boost {
-        sec: i64,
-        speed: i64,
+    /// An effect on the pilot's ship.
+    Affect {
+        kind: &'static str,
+        sec: f64,
+        value: Value,
         source: &'static str,
     },
 }
