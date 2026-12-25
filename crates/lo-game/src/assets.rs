@@ -41,6 +41,8 @@ pub struct StationAssets {
     near: Option<BTreeSet<i64>>,
     /// The quest giver near the ship.
     near_giver: Option<i64>,
+    /// The types of the objects just reached, for the quests.
+    pub arrived: Vec<i64>,
 }
 
 impl StationAssets {
@@ -74,7 +76,7 @@ impl StationAssets {
         out
     }
 
-    fn asset_msg(&self, a: i64, tip: &str, near: bool, vouchers: i64) -> Msg {
+    pub fn asset_msg(&self, a: i64, tip: &str, near: bool, vouchers: i64) -> Msg {
         if tip != "ttip_instant_repair" {
             let (n, m) = map_links::asset_available(&json!(a), tip, near, &[]);
             return (n.to_string(), m);
@@ -104,6 +106,14 @@ impl StationAssets {
             )
         };
         (n.to_string(), m)
+    }
+
+    /// An object with this hint within reach.
+    pub fn near_tip(&self, x: f64, y: f64, tip: &str) -> Option<i64> {
+        let near = |a: &&(i64, f64, f64, &str)| {
+            a.3 == tip && (a.1 - x).hypot(a.2 - y) <= map_links::ASSET_RANGE
+        };
+        self.assets.iter().find(near).map(|a| a.0)
     }
 
     /// The quest giver near the ship (`world.near_giver`), if any.
@@ -154,6 +164,9 @@ impl StationAssets {
                 .copied()
                 .collect()
         };
+        let old = self.near.take().unwrap_or_default();
+        self.arrived
+            .extend(near.difference(&old).map(|a| self.types[a]));
         self.near = Some(near.clone());
         for (a, _, _, tip) in &self.assets {
             if changed.contains(a) {
@@ -184,6 +197,22 @@ mod tests {
             a(151000114, 920, 2000, 50),
             a(151000115, 1999, 3080, 34),
         ]
+    }
+
+    #[test]
+    fn an_object_counts_once_when_the_ship_arrives() {
+        let mut assets = StationAssets::build(&entry(), Some(1), Some(1));
+        assets.check(2000.0, 2000.0, 0);
+        assert_eq!(std::mem::take(&mut assets.arrived), [46]);
+        assets.check(2010.0, 2000.0, 0);
+        assert!(assets.arrived.is_empty());
+        assets.check(3080.0, 2000.0, 0);
+        assert_eq!(assets.arrived, [48]);
+        assert_eq!(
+            assets.near_tip(3080.0, 2000.0, "ttip_hangar"),
+            Some(151000112)
+        );
+        assert_eq!(assets.near_tip(3080.0, 2000.0, "ttip_ore_trade"), None);
     }
 
     #[test]

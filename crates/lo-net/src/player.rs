@@ -88,6 +88,7 @@ impl Player {
             game.shop.qfc.heal(&mut profile, &mut rng, &log);
         }
         // nova.resume: the equipped captain does not spend during the server's downtime
+        profile.shared = game.cfg.multiplayer;
         let now = lo_core::pytime::now();
         game.shop.nova.resume(&mut profile, now);
         let event_points = Mutex::new(game.event_points.clone());

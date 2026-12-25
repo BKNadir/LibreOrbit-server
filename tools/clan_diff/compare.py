@@ -74,7 +74,7 @@ class Play:
         for c in self.clients.values():
             c.got.clear()
         self.clients[who].send(name, **f)
-        self.settle(1.5 if name == 'ChangeClanFirmaRequest' else 0.3)
+        self.settle(1.5 if name in SLOW else 0.3)
         out = {w: copy.deepcopy(c.got) for w, c in self.clients.items()}
         for w, got in out.items():      # Python sends the same window twice when a clan it had a treaty with is deleted
             out[w] = [m for i, m in enumerate(got) if not i or m != got[i - 1]]
@@ -256,6 +256,8 @@ def script(p, uids):
 
 
 SCRIPT = script
+SLOW = ('ChangeClanFirmaRequest',)
+SETUP = None          # (main, extra save, guest): another comparison's own state
 WHERE = [(12000, 6000), (12200, 6000), (12400, 6000)]         # main, extra save, guest
 
 
@@ -270,6 +272,8 @@ def side(kind, base, guest):
     # a one-pilot clan as older versions saved it, with a treasury
     saves['second']['clan'] = {'id': 555555, 'tag': 'OLD', 'name': 'Oldies', 'description': '', 'founded': '2026-01-02 03:04:05', 'treasury': 9000000,
                                'my_rank': 0, 'company': 1}
+    if SETUP:
+        SETUP(saves['main'], saves['second'], guest)
     for n, d in saves.items():
         json.dump(d, open(r.slot(n), 'w', encoding='utf8'))
     r.start(npc_aggression=2)      # no chance fight

@@ -126,6 +126,19 @@ impl Rules {
         reason: Option<&str>,
         detail: &str,
     ) -> Totals {
+        self.gain_counted(p, bank, g, reason, detail, 0)
+    }
+
+    /// `gain` with the number of things sold, for the account history.
+    pub fn gain_counted(
+        &self,
+        p: &mut Profile,
+        bank: &Bank,
+        g: Amounts,
+        reason: Option<&str>,
+        detail: &str,
+        count: i64,
+    ) -> Totals {
         let mut g = g;
         if let Some(r) = reason {
             let mut clans = self.clans.lock().unwrap_or_else(|e| e.into_inner());
@@ -142,8 +155,8 @@ impl Rules {
         }
         p.mark_dirty();
         if let Some(r) = reason {
-            ranks::money(p, "credits", g.credits, r, detail, 0, None);
-            ranks::money(p, "uridium", g.uridium, r, detail, 0, None);
+            ranks::money(p, "credits", g.credits, r, detail, count, None);
+            ranks::money(p, "uridium", g.uridium, r, detail, count, None);
         }
         if g.uridium > 0 {
             bank.accrue(p, g.uridium, reason);

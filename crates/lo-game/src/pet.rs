@@ -742,8 +742,11 @@ pub fn grant(items: &ItemData, p: &mut Profile, name: &str) -> bool {
     true
 }
 
-/// `pid`: the P.E.T.'s entity id in space (7001; the per-player id is for friend servers only).
+/// `pid`: the P.E.T.'s entity id in space (7001; on a friend server each pilot's own).
 pub fn uid(p: &Profile) -> i64 {
+    if p.shared {
+        return 160_000_000 + p.user_id().unwrap_or(0) % 10_000_000;
+    }
     record(p)["uid"].as_i64().unwrap_or(7001)
 }
 
@@ -887,7 +890,7 @@ fn leveled(items: &ItemData, p: &mut Profile, slot: &str) -> Vec<(String, i64)> 
             p.d.get("item_level")
                 .and_then(|m| m.get(iid.to_string()))
                 .and_then(num)
-                .unwrap_or(0.0) as i64;
+                .unwrap_or(1.0) as i64;
         out.push((loot.to_string(), lv));
     }
     let _ = items;

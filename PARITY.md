@@ -190,7 +190,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `HangarShipMoveItemsRequest` — `tools/game_diff` hangar_move (retirer, remettre, sur un drone)
 - [x] `HarvestRequest` — `crates/lo-testkit/tests/network_scenario.rs` (objet du scénario ramassé, minerai couvert par `map_sim`) ; `tools/game_diff` harvest (hash inconnu : silence identique)
 - [x] `HintWindowClosedRequest` — `tools/game_diff` hint (aucune réponse ; `hints_closed` identique dans les deux profils)
-- [x] `InstantRepairRequest` — `tools/game_diff` instant_repair (refus : station de réparation absente, journal identique) ; réparation réelle à faire avec les assets de carte
+- [x] `InstantRepairRequest` — `tools/trade_diff` (réparation, coque pleine, station inconnue ; 0 écart)
 - [x] `InternalPilotBioRequest` — `tools/game_diff` bio_card (carte enregistrée + champs du profil + rang, identique octet pour octet ; `play_sec` mis à jour)
 - [x] `InternalPilotBioUpdateRequest` — `tools/game_diff` bio_update (`pilot_bio` identique, le texte de statut conservé)
 - [x] `InternalPilotBioUpdateStatusRequest` — `tools/game_diff` bio_status (réponse identique, texte limité à 200)
@@ -223,8 +223,8 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `SkillTreeListRequest` — `tools/game_diff` skill_list (`SkillTreeListCommand` identique octet pour octet)
 - [x] `SlotBarConfigSetRequest` — `tools/game_diff` slotbar (échange et retrait, `MenuInitializationCommand` identique octet pour octet) ; événements de quête `slot_bar` non portés
 - [x] `TrackVariableRequest` — aucune réponse ni journal, comme le fork (requête silencieuse)
-- [x] `TradeRequest` — `tools/game_diff` trade (`OreTradeInfoCommand` identique octet pour octet en vol, type 0) ; type station et traders P.E.T./drone non vérifiés
-- [x] `TradeSellOreRequest` — `tools/game_diff` sell_ore (refus : rien en soute, minerai inconnu, quantité nulle, journal identique) ; vente réelle (station + minerai) non portée
+- [x] `TradeRequest` — `tools/trade_diff` (raffinerie, marchand 5-2, HM-7, P.E.T. ; 0 écart) ; station de combat à porter
+- [x] `TradeSellOreRequest` — `tools/trade_diff` (ventes, refus, Palladium, HM-7, P.E.T. ; 0 écart) ; station de combat à porter
 - [x] `UIButtonTriggerRequest` — `tools/game_diff` button (aucune réponse ; sortie : décompte de 5 s, `0|l`, déconnexion) — fenêtres ship_warp/Plutus non portées
 - [x] `UIWindowUpdateRequest` — `tools/game_diff` window_update (position/taille dans `ui` identiques, journal identique) ; fenêtres d'événement et bouton de paiement non portés
 - [x] `UpLevelSkillTreeRequest` — `tools/game_diff` skill_up (aucune compétence, prérequis : refus identiques octet pour octet) ; succès (points, Seprom du Skylab) sans réponse

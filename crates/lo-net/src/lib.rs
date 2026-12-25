@@ -17,6 +17,7 @@ mod pickup;
 mod player;
 mod pvp;
 mod tech;
+mod trade;
 
 use lo_core::pyrandom::Random;
 use lo_core::settings::{Settings, truthy};
@@ -1189,6 +1190,7 @@ struct Session {
     /// The clan room joined in the chat.
     clan_rooms: Vec<(String, String, String)>,
     group_room: Option<(String, String, String)>,
+    trade: trade::Trade,
     /// The Amor/Psyche bonus in force.
     pair: Vec<(&'static str, f64)>,
     ready_n: u32,
@@ -1424,6 +1426,7 @@ impl Session {
             welcomed: false,
             clan_rooms: Vec::new(),
             group_room: None,
+            trade: Default::default(),
             pair: Vec::new(),
             ready_n: 0,
             last_config: 0.0,
@@ -2297,6 +2300,7 @@ impl Session {
     /// `pet.tick`'s fuel: the P.E.T. uses its level's rate per minute while in space; the gauge goes out at most
     /// every 10 s, a warning comes at 10 % and an empty tank stops it.
     async fn pet_tick(&mut self, now: f64) {
+        self.trade_tick(now);
         let active = self.pet_active.load(std::sync::atomic::Ordering::SeqCst);
         let dt = if !active || self.pet_tick_at == 0.0 {
             0.0
@@ -2951,6 +2955,9 @@ impl Session {
         if !active && usable.contains(&t) && !self.pet_launch().await? {
             return Ok(());
         }
+        if usable.contains(&t) && self.trade_gear(t) {
+            return Ok(());
+        }
         if self.pet_active.load(std::sync::atomic::Ordering::SeqCst) {
             let msgs = {
                 let mut p = self.game.profile.lock().unwrap_or_else(|e| e.into_inner());
@@ -3027,6 +3034,9 @@ impl Session {
             if matches!(t, 2 | 12) {
                 self.pet_next_shot = 0.0;
             }
+            if t == 8 && usable.contains(&t) {
+                self.trade_open().await;
+            }
             if matches!(t, 6 | 7) && opt > 0 {
                 self.pet_locate.insert(t, opt);
             }
@@ -3064,7 +3074,7 @@ impl Session {
                 lo_game::pet::destroyed(&p),
             )
         };
-        if !owned || dead {
+        if !owned || dead || self.trade_locked(now) {
             return Ok(false);
         }
         if destroyed {
@@ -3869,6 +3879,7 @@ impl Session {
                 if !had_map {
                     self.group_login().await?;
                 }
+                self.trade_ready();
                 // The station's map assets and the recalculated ship values come from `world.step` (0.1 s after the
                 // world starts), not from the ready handler: a request the client sends right after the bundle is
                 // answered first, then the step's messages, in the step's order (`check_assets`, `stats_msgs`).
@@ -4247,6 +4258,10 @@ impl Session {
                     };
                 }
                 if self.select_ammo(&mid, action_type).await? || self.use_item(&mid).await {
+                    return Ok(());
+                }
+                if mid == combat_items::HM7 {
+                    self.drone_trade().await;
                     return Ok(());
                 }
                 // SELECT (a single click in the item bar) has no answer; clicking again does not stop the repair
@@ -7322,66 +7337,20 @@ impl Session {
                 Ok(())
             }
             "InstantRepairRequest" => {
-                // the repair station's asset is not on the map yet (map assets are not ported): the fork's refusal
-                self.game
-                    .log("   no instant repair: repair station not nearby");
+                let f = d.msg.to_json(true);
+                self.instant_repair(&f).await;
                 Ok(())
             }
             "TradeSellOreRequest" => {
-                // selling ore at the refinery: the refusal (not at a station, unknown ore, nothing held) is the path this
-                // world can reach; the sale itself needs the station's zone and the ore removal
-                let (t, n) = {
-                    let f = d.msg.to_json(true);
-                    let m = f.get("toSell").cloned().unwrap_or(json!({}));
-                    (
-                        m["oreType"].get("typeValue").and_then(Value::as_i64),
-                        lo_save::hangar::num(&m["count"]).unwrap_or(0.0) as i64,
-                    )
-                };
-                let msgs = {
-                    let game = self.game.clone();
-                    let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let price = t
-                        .and_then(|t| game.items.e["ores"]["prices"].get(t.to_string()))
-                        .is_some_and(|v| v.is_array());
-                    let have = t.map_or(0, |t| p.ore_count(t) as i64);
-                    let at_trade = self.map.is_some() && self.at_station(&p);
-                    if !at_trade || !price || n <= 0 || n > have {
-                        let shown = t.map_or_else(|| "None".to_string(), |t| t.to_string());
-                        let at = if at_trade { "True" } else { "False" };
-                        game.log(&format!(
-                            "   no sale: type {shown} x{n} (held {have}, at the station {at})"
-                        ));
-                        Vec::new()
-                    } else {
-                        game.log(
-                            "   LibreOrbit: ore sale not ported yet (needs the station zone and ore removal)",
-                        );
-                        Vec::new()
-                    }
-                };
-                self.send_quiet(msgs)
+                let f = d.msg.to_json(true);
+                self.sell_ore(&f).await;
+                Ok(())
             }
             "TradeRequest" => {
-                // the refinery window's prices
-                let msgs = {
-                    if self.map.is_none() {
-                        return Ok(());
-                    }
-                    let game = self.game.clone();
-                    let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let at_trade = self.at_station(&p);
-                    let honor = p.d["pilot"]
-                        .get("honourPoints")
-                        .and_then(lo_save::hangar::num)
-                        .unwrap_or(0.0) as i64;
-                    vec![lo_game::world::trade_info(
-                        &game.items,
-                        &game.settings,
-                        at_trade,
-                        honor,
-                    )]
-                };
+                if self.map.is_none() {
+                    return Ok(());
+                }
+                let msgs = vec![self.trade_info().await];
                 self.send_bundle(msgs, "rafineri: fiyatlar").await
             }
             "ShipSelectRequest" => {
@@ -7523,6 +7492,7 @@ impl Session {
                         from: Some(lo_world::Pos::new(g("positionX"), g("positionY"))),
                     });
                 }
+                self.trade_moved();
                 Ok(())
             }
             "UIButtonTriggerRequest" => {
@@ -7775,6 +7745,10 @@ impl Session {
                     game.note_hangar(&p);
                 }
                 self.game.log("   profile written: UIWindowUpdateRequest");
+                let trade = f["itemId"].as_str().is_some_and(|i| i.contains("trade"));
+                if trade && !truthy(&f["maximized"]) {
+                    self.trade_close();
+                }
                 Ok(())
             }
             "UserMessageInitRequest"
@@ -8718,7 +8692,12 @@ impl Session {
                     if !msgs.is_empty() {
                         self.send_bundle(msgs, "config switch").await?;
                     }
-                } else if !matches!(key.as_str(), "AEQ" | "LF" | "JCPU" | "i" | "XCP") {
+                } else if key == "XCP" {
+                    // the palladium window of 5-2
+                    if let Some(n) = parts.get(1).and_then(|n| n.parse::<i64>().ok()) {
+                        self.trade_palladium(n).await;
+                    }
+                } else if !matches!(key.as_str(), "AEQ" | "LF" | "JCPU" | "i") {
                     self.game.log(&format!("   unanswered: LegacyModule {key}"));
                 }
                 Ok(())
@@ -9370,16 +9349,33 @@ impl Session {
             return Vec::new();
         };
         let game = self.game.clone();
-        let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-        let vouchers =
-            p.d.get("gates")
-                .and_then(|g| g.get("voucher"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
         let Some(assets) = self.station_assets.as_mut() else {
             return Vec::new();
         };
-        assets.check(pos.x, pos.y, vouchers)
+        let now = lo_core::pytime::now();
+        let mut msgs = {
+            let mut p = game.lock();
+            let vouchers = p.d["gates"]["voucher"].as_i64().unwrap_or(0);
+            let giver = assets.near_giver();
+            let mut msgs = assets.check(pos.x, pos.y, vouchers);
+            // the missions on offer come with their giver
+            if assets.near_giver().is_some() && assets.near_giver() != giver {
+                let ctx = quest::QuestCtx {
+                    data: &game.quests,
+                    links: &game.links,
+                    cal: &game.cal,
+                    settings: &game.settings,
+                    now,
+                };
+                msgs.insert(1, self.quest.list_cmd(&ctx, &mut p));
+            }
+            msgs
+        };
+        for kind in std::mem::take(&mut assets.arrived) {
+            let kw = serde_json::Map::from_iter([("type".to_string(), json!(kind))]);
+            msgs.extend(self.progress(vec![("asset".to_string(), kw)], now));
+        }
+        msgs
     }
 
     async fn assets_tick(&mut self) {

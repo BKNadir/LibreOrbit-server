@@ -128,6 +128,8 @@ pub struct Profile {
     pub event_mods: std::collections::HashMap<String, f64>,
     /// The bonuses of the ship's status effects (`profile.world_mods`; never written to the save).
     pub world_mods: Map<String, Value>,
+    /// On a friend server: the P.E.T.'s id in space is the pilot's own (never written to the save).
+    pub shared: bool,
     /// The player's id on this server and the save's own one, when another player already has it (`LocalProfile`, a guest): the file
     /// keeps the real one.
     pub temporary_id: Option<(i64, i64)>,
@@ -157,6 +159,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 world_mods: Map::new(),
+                shared: false,
                 uridium_spent: false,
                 pending: Vec::new(),
                 temporary_id: None,
@@ -171,6 +174,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             world_mods: Map::new(),
+            shared: false,
             uridium_spent: false,
             pending: Vec::new(),
             temporary_id: None,
@@ -199,6 +203,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 world_mods: Map::new(),
+                shared: false,
                 uridium_spent: false,
                 pending: Vec::new(),
                 temporary_id: None,
@@ -224,6 +229,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             world_mods: Map::new(),
+            shared: false,
             uridium_spent: false,
             pending: Vec::new(),
             temporary_id: None,

@@ -32,7 +32,7 @@ impl Session {
         (max - p.cargo_used()).max(0)
     }
 
-    fn ore_name(&self, t: i64) -> String {
+    pub(crate) fn ore_name(&self, t: i64) -> String {
         let kinds = &self.game.items.e["ores"]["kinds"];
         kinds[t.to_string()].as_str().unwrap_or("").to_string()
     }
