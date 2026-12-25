@@ -116,6 +116,7 @@ impl Space {
                         at: s.at,
                         last_hit: 0.0,
                         engaged: true,
+                        ..Foe::default()
                     };
                     self.view.alive.insert(s.unit, foe);
                     let at = (s.at.0 as i64, s.at.1 as i64);

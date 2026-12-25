@@ -79,6 +79,7 @@ fn play(
                     at: s.at,
                     last_hit: 0.0,
                     engaged: true,
+                    ..Foe::default()
                 };
                 view.alive.insert(s.unit, foe);
                 json!(["spawn", s.unit - FIRST, s.tip, s.at.0, s.at.1])

@@ -28,7 +28,7 @@ const ECHOES_WAIT: (f64, f64) = (5.0, 4.0);
 pub(crate) struct ModeVisit {
     run: Run,
     mode: Box<dyn Mode>,
-    ids: BTreeMap<u64, EntityId>,
+    pub(crate) ids: BTreeMap<u64, EntityId>,
     pub(crate) kinds: std::collections::HashMap<String, AlienKind>,
     /// The friendly ship.
     ally: Option<EntityId>,
@@ -38,6 +38,8 @@ pub(crate) struct ModeVisit {
     fell: bool,
     /// Vortex of Greed: a session, its boxes by their hash, its evacuation zones.
     pub(crate) raid: bool,
+    /// The World Boss' battle.
+    pub(crate) boss: bool,
     pub(crate) coins: BTreeMap<String, Coins>,
     pub(crate) zones: Vec<EntityId>,
 }
@@ -49,7 +51,12 @@ impl ModeVisit {
 
     /// Mimesis Mutiny's escort, still under way or not.
     pub(crate) fn escort(&self) -> bool {
-        self.mode.own_loop() && !self.raid && !self.mode.over()
+        self.mode.own_loop() && !self.raid && !self.boss && !self.mode.over()
+    }
+
+    /// The World Boss' battle, still under way or not.
+    pub(crate) fn battle(&self) -> bool {
+        self.boss && !self.mode.over()
     }
 
     pub(crate) fn free_repair(&self, now: f64) -> Option<Free> {
@@ -145,6 +152,10 @@ impl Session {
             }
             Some("vortex") => {
                 self.raid_portal(now).await;
+                return true;
+            }
+            Some("world_boss") => {
+                self.boss_portal(now).await;
                 return true;
             }
             Some("fiesta") => {
@@ -423,6 +434,8 @@ impl Session {
         let escorting = escort.is_some();
         self.escorting
             .store(escorting, std::sync::atomic::Ordering::SeqCst);
+        self.boss_fight
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         first.extend(acts);
         if let Some(run) = escort {
             if let Some(link) = &self.map {
@@ -441,6 +454,19 @@ impl Session {
                 self.escorting
                     .store(true, std::sync::atomic::Ordering::SeqCst);
             }
+        } else if map_id == self.game.world_boss.map() {
+            let (acts, run) = self.boss_enter(map_id, now);
+            first.extend(acts);
+            if let Some(run) = run {
+                if let Some(link) = &self.map {
+                    let _ = link.handle.try_send(MapCmd::OpenGate { wide: false });
+                }
+                self.mode_start(Box::new(run), (0.0, 0.0), ARENA_WAIT, now);
+                self.mode_visit.iter_mut().for_each(|v| v.boss = true);
+                for flag in [&self.escorting, &self.boss_fight] {
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
         } else {
             self.mode_open(map_id, now);
         }
@@ -450,6 +476,9 @@ impl Session {
     /// The visit is over: what it leaves behind.
     pub(crate) fn mode_leave(&mut self, now: f64) -> Vec<Act> {
         let visit = self.mode_visit.take();
+        if let Some(state) = visit.as_ref().and_then(|v| v.mode.snapshot()) {
+            self.boss_saved = Some(state);
+        }
         let over = visit.map(|mut v| v.mode.leave(&mut self.game.lock(), now));
         over.unwrap_or_default()
     }
@@ -532,6 +561,7 @@ impl Session {
             ally_at: None,
             fell: false,
             raid: false,
+            boss: false,
             coins: BTreeMap::new(),
             zones: Vec::new(),
         });
@@ -551,6 +581,7 @@ impl Session {
         if self.mode_visit.is_none() {
             return;
         }
+        self.boss_due(now);
         let Some(living) = self.map_ask(|reply| MapCmd::Living { reply }).await else {
             return;
         };
@@ -582,6 +613,8 @@ impl Session {
             if let Some(a) = found {
                 let foe = Foe {
                     hp: a.hp,
+                    shield: a.shield,
+                    taken: a.taken,
                     at: (a.at.x, a.at.y),
                     last_hit: a.last_hit,
                     engaged: a.engaged,
@@ -729,9 +762,11 @@ impl Session {
                             alien,
                             amount,
                             attack: 2,
+                            asset: false,
                         });
                     }
                 }
+                act => self.boss_act(act),
             }
         }
         if over {

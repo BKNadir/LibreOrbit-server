@@ -112,6 +112,7 @@ fn play(acts: Vec<Act>, alive: &mut BTreeMap<u64, Foe>) -> Vec<Value> {
                     at,
                     last_hit: 0.0,
                     engaged: true,
+                    ..Foe::default()
                 };
                 alive.insert(s.unit, foe);
                 json!(["spawn", s.unit, s.tip, at.0, at.1])

@@ -439,7 +439,7 @@ pub(crate) fn center(links: &MapLinks, map_id: i64) -> Value {
 }
 
 /// `world_boss.window`'s open flag: the always-open setting or one of the daily windows.
-fn boss_window(d: &Value, settings: &Settings, now: f64) -> (bool, f64, f64, f64) {
+pub(crate) fn boss_window(d: &Value, settings: &Settings, now: f64) -> (bool, f64, f64, f64) {
     if settings.switch("session_always_open") {
         // `world_boss.WINDOW`: the always-open mode turns the window every 30 minutes.
         let w = 30.0 * 60.0;

@@ -1437,7 +1437,11 @@ impl MapState {
             return;
         };
         let (hp, shield, absorb) = (alien.hp, alien.shield, alien.kind.shield_absorb);
-        let damage = if self.guarded(target) { 0 } else { damage };
+        let damage = if self.guarded(target) {
+            0
+        } else {
+            self.reduced(target, damage)
+        };
         let shielded = if alien.unbreakable() { 0 } else { shield };
         let to_shield = (((damage as f64) * absorb.clamp(0.0, 1.0)).round() as i64).min(shielded);
         let shield_left = shield - to_shield;
@@ -1584,9 +1588,10 @@ impl MapState {
                     let (sx, sy) = h.pos(now);
                     let mut best: Option<(f64, EntityId, Pos)> = None;
                     for b in self.boxes.values() {
-                        // Vortex of Greed's boxes are not for it
+                        // Vortex of Greed's and the World Boss' boxes are not for it
                         if b.pet_wait > now
                             || b.tip.starts_with("SAE_")
+                            || b.tip == "DREADFYRE_HARBINGER_BOX"
                             || b.tag.is_some_and(|t| {
                                 let me = self.ships.get(&pet.owner).map(|s| s.player);
                                 me.is_some_and(|me| {

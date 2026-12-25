@@ -200,6 +200,7 @@ impl Session {
                             alien,
                             amount,
                             attack: 0,
+                            asset: true,
                         });
                     }
                 }

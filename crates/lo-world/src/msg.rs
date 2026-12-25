@@ -334,6 +334,12 @@ pub enum Tune {
     Guard(bool),
     Shield(bool),
     Floor(i64),
+    /// This share of the damage is off (`damage_reduction`).
+    Reduce(f64),
+    /// Its hull and shield now.
+    Hull(i64, i64),
+    /// No move of its own for so many seconds.
+    Hold(f64),
 }
 
 /// A command from a session to a map.
@@ -608,6 +614,8 @@ pub enum MapCmd {
         alien: EntityId,
         amount: i64,
         attack: i64,
+        /// The map's own (`source_asset`): the panel's multipliers and the protections do not count.
+        asset: bool,
     },
     /// The P.E.T.'s selected gear and its collector range (`pet.select`): `GUARD`/`COMBO_GUARD` fire,
     /// `AUTO_LOOT` (4) collects boxes.

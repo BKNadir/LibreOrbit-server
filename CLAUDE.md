@@ -62,6 +62,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Vortex of Greed: `tools/mode_diff/vortex_compare.py`, same arguments (the window, the shop, the entry and its level, a box, an alien, the
     Battleray, the evacuation, a death and the free repair; about 130 s, with short delays in a copy of the data; the aliens' aggression is on,
     unlike the other scenarios); whole sessions with one seed in `crates/lo-game/tests/vortex_run.rs` (fixture from `gen_vortex_fixture.py`);
+  * World Boss: `tools/mode_diff/boss_compare.py`, same arguments (the window, a Dreadfyre Box, the four Guardians, every attack, the last phase,
+    the Fortress destroyed, a death and the battle taken up again, the escape; about 200 s, with short delays and weak aliens in a copy of the data);
+    whole battles with one seed in `crates/lo-game/tests/boss_run.rs` (fixture from `gen_boss_fixture.py`);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

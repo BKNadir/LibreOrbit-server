@@ -63,13 +63,12 @@ impl Session {
         }
     }
 
-    /// `world_boss.scale`: the pilot's strength.
-    fn power(&mut self, now: f64) -> f64 {
+    /// `world_boss.scale`: the pilot's strength against this alien.
+    pub(crate) fn power(&mut self, name: &str, data: &Value, now: f64) -> f64 {
         let hits: Vec<i64> = self.with_ctx(now, |s, c, p| {
-            let none = json!({});
             let to = shot::Target {
-                name: "",
-                data: Some(&none),
+                name,
+                data: Some(data),
                 friend: false,
             };
             (0..6)
@@ -85,7 +84,7 @@ impl Session {
         let game = self.game.clone();
         let m = &game.mimesis;
         if self.escort_due(map_id, now) {
-            let power = self.power(now);
+            let power = self.power("", &json!({}), now);
             let kinds = game.world_data.cfg["types"].as_object();
             let empty = serde_json::Map::new();
             let run = m.arrive(

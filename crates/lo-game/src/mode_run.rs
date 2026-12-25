@@ -33,9 +33,12 @@ pub trait Hangar: Sync {
 }
 
 /// One of the run's living aliens.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Foe {
     pub hp: i64,
+    pub shield: i64,
+    /// The damage it took so far.
+    pub taken: i64,
     pub at: Point,
     pub last_hit: f64,
     pub engaged: bool,
@@ -107,6 +110,18 @@ pub struct Coins {
     pub life: i64,
 }
 
+/// An effect the client draws on one of the run's aliens (`VisualModifierCommand`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub unit: u64,
+    pub modifier: i64,
+    pub attribute: i64,
+    pub extra: String,
+    pub on: bool,
+    /// Again whenever the alien comes into view.
+    pub keep: bool,
+}
+
 /// The death screen's free repair on a mode's map, besides the one at the base.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Free {
@@ -164,6 +179,31 @@ pub enum Act {
     ZonesOff,
     /// The death screen's options changed.
     Repairs,
+    Look(Look),
+    /// This alien is after the pilot; `true`: it stays where the run puts it.
+    Engage(u64, bool),
+    /// The hull it keeps whatever hits it.
+    Floor(u64, i64),
+    /// This share of the damage is off.
+    Reduce(u64, f64),
+    /// Its hull and shield now.
+    Hull(u64, i64, i64),
+    /// To this place, at this speed.
+    Fly(u64, Point, f64),
+    /// These aliens leave.
+    Withdraw(Vec<u64>),
+    /// Its attack hurts the pilot.
+    Strike(u64, i64),
+    /// Its rocket flies to the pilot.
+    Rocket(u64),
+    /// It lays a mine of this type.
+    Mine(u64, String, Point),
+    /// A burst of speed.
+    Boost {
+        sec: i64,
+        speed: i64,
+        source: &'static str,
+    },
 }
 
 /// What comes after a finished wave.
@@ -255,6 +295,19 @@ pub trait Mode: Send + Sync {
     }
     /// The death screen's own free repair.
     fn free_repair(&self, _now: f64) -> Option<Free> {
+        None
+    }
+    /// The mode wants to know the pilot's strength before its next step (`world_boss.scale`).
+    fn power_due(&self, _now: f64) -> bool {
+        false
+    }
+    fn set_power(&mut self, _power: f64) {}
+    /// What to go on from when the pilot comes back to the map.
+    fn snapshot(&self) -> Option<Value> {
+        None
+    }
+    /// The damage dealt to the boss, and its whole hull once it is there.
+    fn progress(&self) -> Option<(i64, Option<i64>)> {
         None
     }
     /// Where that repair brings the pilot back, `None` when it must wait.

@@ -106,6 +106,7 @@ fn play(
                     at: (at.0 as f64, at.1 as f64),
                     last_hit: 0.0,
                     engaged: s.lair.is_none(),
+                    ..Foe::default()
                 };
                 view.alive.insert(s.unit, foe);
                 let lair = s.lair.map(|(r, group)| (r, group - 1));

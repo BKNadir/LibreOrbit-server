@@ -11,9 +11,9 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 ## Avancement
 
-- Requêtes du protocole : **306 / 308** cases cochées, 2 BLOQUÉES, soit **293 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
+- Requêtes du protocole : **307 / 308** cases cochées, 1 BLOQUÉES, soit **294 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **62 complets**, 36 partiels,
+- Modules Python : **63 complets**, 35 partiels,
   23 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -451,7 +451,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.42 `world_boss.py` (2)
 
-- [!] `PublicWorldBossRequest` — BLOQUÉ : la fenêtre dépend du raid de la Forteresse (PV, dégâts, run du monde) et renvoie `raid`/`rank` 0,5 s après par un minuteur ; `world.py` n'est pas porté
+- [x] `PublicWorldBossRequest` — `tools/mode_diff/boss_compare.py` (fenêtre, puis raids et rangs 0,5 s après)
 - [x] `RankingsEventsInfoRequest` — `tools/game_diff` rankings_events:0/1/2 (`WorldBossRankingInfoCommand` identique : rang virtuel, dégâts, temps ; type 4 sans réponse comme le fork)
 
 ### 1.43 Protocole texte (`LegacyModule`, `legacy_protocol.py`)
@@ -586,7 +586,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `web.py` | 557 | lo-web (`tools/web_diff`) |
 | [x] | `websocket.py` | 187 | lo-gateway::stream (tokio-tungstenite ; `tools/gateway_diff`) |
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
-| [~] | `world_boss.py` | 871 | classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire |
+| [x] | `world_boss.py` | 871 | lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`) |
 | [ ] | `bot/__init__.py` | 11 | à porter |
 | [ ] | `bot/abilities.py` | 1223 | à porter |
 | [ ] | `bot/abstract_sim.py` | 329 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (306 requêtes cochées, 2 BLOQUÉES, 62 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **155 restent à faire** (307 requêtes cochées, 1 BLOQUÉES, 63 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

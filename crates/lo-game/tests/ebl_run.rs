@@ -77,6 +77,7 @@ fn play(acts: Vec<Act>, alive: &mut BTreeMap<u64, Foe>, kinds: &Map<String, Valu
                     at,
                     last_hit: 0.0,
                     engaged: true,
+                    ..Foe::default()
                 };
                 alive.insert(s.unit, foe);
                 let cargo = d.get("cargo").cloned().unwrap_or(json!({}));

@@ -201,6 +201,8 @@ pub struct AlienEntity {
     pub guard: bool,
     /// Its hull does not go below this (`hp_floor`).
     pub floor: i64,
+    /// The share of the damage it does not take.
+    pub reduce: f64,
     /// The destination of its last move and its duration (`MoveCommand.timeToTarget`), 0 when it stands still.
     pub goal: Option<(f64, f64, i64)>,
     /// Its timed effects (`status_effects.py`: slow, frozen, poison, damage bonus …).
@@ -236,6 +238,7 @@ impl AlienEntity {
             route: None,
             guard: false,
             floor: 0,
+            reduce: 0.0,
             goal: None,
             ab: std::collections::HashMap::new(),
             children: std::collections::HashSet::new(),

@@ -314,6 +314,14 @@ impl MapState {
                     .any(|c| self.aliens.get(c).is_some_and(|x| x.hp > 0))
     }
 
+    /// What its Guardians leave of the damage (`damage_reduction`).
+    pub(crate) fn reduced(&self, id: EntityId, damage: i64) -> i64 {
+        match self.aliens.get(&id).map_or(0.0, |a| a.reduce) {
+            0.0 => damage,
+            off => (damage as f64 * (1.0 - off).max(0.0)) as i64,
+        }
+    }
+
     /// The hull after a hit, not below the alien's floor (`hp_floor`); Plutus' tower loses nothing.
     pub(crate) fn floored(&self, id: EntityId, hp: i64) -> i64 {
         let kept = self.aliens.get(&id);
@@ -355,7 +363,7 @@ impl MapState {
         player: PlayerId,
         alien: EntityId,
         amount: i64,
-        attack: i64,
+        (attack, asset): (i64, bool),
         now: f64,
     ) {
         let Some(id) = self.by_player.get(&player).copied() else {
@@ -367,7 +375,7 @@ impl MapState {
         };
         let d = &mut ship.defense;
         let kept = (d.npc_damage, d.wave_damage, d.hp_floor);
-        if attack == 0 {
+        if asset {
             (d.npc_damage, d.wave_damage, d.hp_floor) = (1.0, 1.0, 0);
         }
         let killer = name.map(|n| (alien, n));
@@ -474,13 +482,16 @@ impl MapState {
     }
 
     /// The run's hold on a wave alien: its protection, the shield's look, its hull's floor.
-    pub fn tune_alien(&mut self, id: EntityId, tune: crate::msg::Tune) {
+    pub fn tune_alien(&mut self, id: EntityId, tune: crate::msg::Tune, now: f64) {
         let Some(a) = self.aliens.get_mut(&id) else {
             return;
         };
         match tune {
             crate::msg::Tune::Guard(on) => a.guard = on,
             crate::msg::Tune::Floor(hp) => a.floor = hp,
+            crate::msg::Tune::Reduce(off) => a.reduce = off,
+            crate::msg::Tune::Hull(hp, shield) => (a.hp, a.shield) = (hp, shield),
+            crate::msg::Tune::Hold(sec) => a.next_think = now + sec,
             crate::msg::Tune::Shield(on) => {
                 let look = serde_json::json!({"userId": id.0, "modifier": INVINCIBILITY, "attribute": 0,
                                               "additionalAttribute": "", "count": i32::from(on), "activated": on});
@@ -743,7 +754,8 @@ impl MapState {
         } else if let Some((shield, hull)) = blow.split {
             shield + hull
         } else {
-            ((weapon.damage.max(0) as f64) * (1.0 - weak).max(0.0)) as i64
+            let damage = ((weapon.damage.max(0) as f64) * (1.0 - weak).max(0.0)) as i64;
+            self.reduced(target, damage)
         };
         let (target_hp, target_shield, absorb) = {
             let a = &self.aliens[&target];

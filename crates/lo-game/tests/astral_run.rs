@@ -111,6 +111,7 @@ impl Table {
                         at: (at.0 as f64, at.1 as f64),
                         last_hit: 0.0,
                         engaged: true,
+                        ..Foe::default()
                     };
                     alive.insert(s.unit, foe);
                     json!([

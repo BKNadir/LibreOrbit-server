@@ -81,16 +81,40 @@ fn protection_and_the_hull_floor() {
     let (mut m, _rx) = map();
     let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
     let hull = |m: &MapState| m.living(0.0).first().map(|a| a.hp);
-    m.tune_alien(id, Tune::Guard(true));
+    m.tune_alien(id, Tune::Guard(true), 1.0);
     hit(&mut m, id, 400, 0.1);
     assert_eq!(hull(&m), Some(1000));
-    m.tune_alien(id, Tune::Guard(false));
-    m.tune_alien(id, Tune::Floor(700));
+    m.tune_alien(id, Tune::Guard(false), 1.0);
+    m.tune_alien(id, Tune::Floor(700), 1.0);
     hit(&mut m, id, 900, 0.2);
     assert_eq!(hull(&m), Some(700));
-    m.tune_alien(id, Tune::Floor(0));
+    m.tune_alien(id, Tune::Floor(0), 1.0);
     hit(&mut m, id, 900, 0.3);
     assert_eq!(hull(&m), None);
+}
+
+#[test]
+fn guardians_take_their_share_of_the_damage() {
+    let (mut m, _rx) = map();
+    let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
+    let foe = |m: &MapState| m.living(0.0).first().map(|a| (a.hp, a.shield, a.taken));
+    // a mine's damage, already shared between shield and hull, is not lowered
+    let shot = |m: &mut MapState, now| {
+        let blow = Blow {
+            damage: 400,
+            ..Default::default()
+        };
+        m.strike(ME, id, &blow, now);
+    };
+    m.tune_alien(id, Tune::Reduce(0.75), 0.0);
+    shot(&mut m, 0.1);
+    assert_eq!(foe(&m), Some((900, 0, 100)));
+    m.tune_alien(id, Tune::Reduce(1.0), 0.0);
+    shot(&mut m, 0.2);
+    assert_eq!(foe(&m), Some((900, 0, 100)));
+    m.tune_alien(id, Tune::Reduce(0.0), 0.0);
+    m.tune_alien(id, Tune::Hull(1000, 50), 0.0);
+    assert_eq!(foe(&m), Some((1000, 50, 100)));
 }
 
 #[test]
@@ -98,8 +122,8 @@ fn the_shield_is_shown() {
     let (mut m, mut rx) = map();
     let id = m.wave_alien(wave(), Pos::new(5300.0, 5000.0), 100.0, None);
     m.step(0.1);
-    m.tune_alien(id, Tune::Shield(true));
-    m.tune_alien(id, Tune::Shield(false));
+    m.tune_alien(id, Tune::Shield(true), 1.0);
+    m.tune_alien(id, Tune::Shield(false), 1.0);
     let mut shown: Vec<Value> = Vec::new();
     while let Ok(msg) = rx.try_recv() {
         if let SessionMsg::Packets(all) = msg {

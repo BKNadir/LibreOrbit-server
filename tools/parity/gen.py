@@ -50,6 +50,7 @@ DONE = {
     'DispatchGetGateListRequest': "`tools/game_diff` dispatch_gates (les dix portes, états et durées identiques octet pour octet)",
     'DispatchGetRewardPackageRequest': "`tools/game_diff` dispatch_package (paquet de récompenses des collecteurs 1 et 2 identique octet pour octet : fixes, chances, événements)",
     'title_hunt.py|RankingsEventsInfoRequest': "`tools/game_diff` rankings_events:3 (`TitleFrenzyRankingInfoCommand` identique octet pour octet : rang, score arrondi, rivaux, actif)",
+    'PublicWorldBossRequest': "`tools/mode_diff/boss_compare.py` (fenêtre, puis raids et rangs 0,5 s après)",
     'world_boss.py|RankingsEventsInfoRequest': "`tools/game_diff` rankings_events:0/1/2 (`WorldBossRankingInfoCommand` identique : rang virtuel, dégâts, temps ; type 4 sans réponse comme le fork)",
     'XenoResonatorConfigRequest': "`tools/game_diff` xeno_config (`XenoResonatorConfigResult` identique octet pour octet : types, niveaux et effets)",
     'XenoResonatorInventoryRequest': "`tools/game_diff` xeno_inventory (`XenoResonatorInventoryResult` identique : un lot vide sur une sauvegarde neuve)",
@@ -334,7 +335,6 @@ BLOCKED = {
     'apotheosis.py|ApotheosisProgressRequest': "la fenêtre dépend du déroulement de l'événement Kristallon Apotheosis (aliens de collecte, boss, run de porte d'événement, monde), pas encore porté",
     'world.py|i': "renvoi d'une entité inconnue (`info_request`) : la visibilité des aliens et l'envoi des vaisseaux demandent le monde (map/world non portés)",
     'world.py|XCP': "palladium -> énergie de portail au trader pirate de 5-2 : le monde (trader, minerais, énergie de porte) n'est pas porté",
-    'world_boss.py|PublicWorldBossRequest': "la fenêtre dépend du raid de la Forteresse (PV, dégâts, run du monde) et renvoie `raid`/`rank` 0,5 s après par un minuteur ; `world.py` n'est pas porté",
 }
 
 # Modules whose behaviour is ported in full (comparison tool in parentheses).
@@ -354,6 +354,7 @@ DONE_MODULES = {
     'fiesta.py': "lo-game::fiesta, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`)",
     'mimesis.py': "lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py`, `tests/mimesis_run.rs`)",
     'vortex.py': "lo-game::vortex, lo-game::vortex_run, lo-net::raid (`tools/mode_diff/vortex_compare.py`, `tests/vortex_run.rs`)",
+    'world_boss.py': "lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`)",
     'mimesis_chest.py': "lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py --effect=…`)",
     'invasion.py': "lo-game::invasion, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`, fin d'événement avec `--over`)",
     'astral.py': "lo-game::astral, lo-net::modes (`tools/mode_diff/astral_compare.py`, `tests/astral_run.rs`)",
@@ -416,7 +417,6 @@ PARTIAL_MODULES = {
     'social.py': 'connexion (tchat local, bienvenue) ; requêtes à faire',
     'world.py': "aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire",
     'arena.py': "portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`)",
-    'world_boss.py': "classements et portail temporaire X-1/X-8 ; raid de la Forteresse à faire",
     'booster.py': 'partie profil',
     'remote_gateway.py': "lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; restent le mode auto du client (bots) et les menus en jeu, qui attendent `panel_channel.py`",
     'ship_ability.py': "lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus",

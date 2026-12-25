@@ -108,6 +108,8 @@ pub mod upgrades;
 pub mod vortex;
 pub mod vortex_run;
 pub mod world;
+pub mod world_boss;
+pub mod world_boss_run;
 
 /// Characters a pilot name rejects (`names.ILLEGAL`), and how messages show them.
 pub const NAME_ILLEGAL: &str = "<>@+'\"&%;/\\?|";

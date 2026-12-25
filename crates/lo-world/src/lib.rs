@@ -219,8 +219,8 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 }
                 Some(MapCmd::ShipLoot { player, loot }) => state.set_ship_loot(player, &loot),
                 Some(MapCmd::HealShip { player, amount }) => state.heal_ship(player, amount),
-                Some(MapCmd::AlienHit { player, alien, amount, attack }) => {
-                    state.alien_hit(player, alien, amount, attack, clock.now());
+                Some(MapCmd::AlienHit { player, alien, amount, attack, asset }) => {
+                    state.alien_hit(player, alien, amount, (attack, asset), clock.now());
                 }
                 Some(MapCmd::PetSelection { player, id, reply }) => {
                     let _ = reply.send(state.pet_selection(player, id));
@@ -380,7 +380,7 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::WaveAlien { kind, pos, hold, ambush, reply }) => {
                     let _ = reply.send(state.wave_alien(*kind, pos, hold, ambush));
                 }
-                Some(MapCmd::Tune { alien, tune }) => state.tune_alien(alien, tune),
+                Some(MapCmd::Tune { alien, tune }) => state.tune_alien(alien, tune, clock.now()),
                 Some(MapCmd::Living { reply }) => {
                     let _ = reply.send(state.living(clock.now()));
                 }

@@ -1268,6 +1268,20 @@ Vérifications : `tests/vortex_run.rs` (16 séances entières et 400 demandes av
 `tools/mode_diff/vortex_compare.py` (28 étapes, 0 écart ; les aliens y sont agressifs, avec des délais courts et des récompenses égales).
 Différences voulues : un alien compte dès sa chute, OpenOrbit 0,3 s après ; une ligne de journal en plus par boîte ramassée.
 
+## World Boss (`world_boss.py`)
+
+`world_boss.rs` tient les créneaux, l'état de la sauvegarde, les paliers de l'événement et leurs récompenses, les trois listes de la
+fenêtre (`PublicWorldBossRequest` : l'information tout de suite, les raids et les rangs 0,5 s après) et la fin de l'événement (les fragments
+restants deviennent de l'honneur). `world_boss_run.rs` (`Battle`) est un `Mode` avec sa propre boucle : préparation, Forteresse et quatre
+Gardiens, quatre phases, toutes les attaques, balise de soin, boîtes Dreadfyre, rang et titres, reprise du combat après une mort ou une
+déconnexion. `lo-net::boss` traduit ses actes pour la carte. La carte compte les dégâts, le combat les lit à chaque pas (`Foe::taken`) ;
+`Tune` a gagné `Reduce` (part de dégâts retirée par les Gardiens), `Hull` et `Hold`.
+
+Vérifications : `tests/boss_run.rs` (15 combats entiers et 300 demandes avec la même graine, identiques) et
+`tools/mode_diff/boss_compare.py` (32 étapes, 0 écart : Forteresse détruite d'un côté, enfuie de l'autre). Différences voulues : OpenOrbit fait
+apparaître une Forteresse pour mesurer la force du pilote et la laisse affichée au centre chez le client, LibreOrbit mesure sans l'afficher ;
+un alien compte dès sa chute, OpenOrbit 0,3 s après.
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par

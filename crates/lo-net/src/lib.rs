@@ -4,6 +4,7 @@
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
 mod abilities;
+mod boss;
 mod clans;
 mod escort;
 mod event_gates;
@@ -165,6 +166,7 @@ pub struct Game {
     pub event_requests: event_requests::EventRequests,
     /// The Vortex of Greed's window and shop.
     pub vortex: Arc<vortex::Vortex>,
+    pub world_boss: Arc<lo_game::world_boss::WorldBoss>,
     /// The event systems' extra portals (`event_gate.entry_portals`, Fiesta, Mimesis, World Boss).
     pub event_portals: event_portals::EventPortals,
     pub experiment: lo_game::experiment::Experiment,
@@ -330,6 +332,7 @@ impl Game {
         let astral = Arc::new(astral::Astral::load(&data)?);
         let ebl = ebl::Ebl::load(&data)?;
         let vortex = Arc::new(vortex::Vortex::load(&data)?);
+        let world_boss = Arc::new(lo_game::world_boss::WorldBoss::load(&data)?);
         let event_portals = event_portals::EventPortals::load(&data)?;
         let experiment = lo_game::experiment::Experiment::load(&data)?;
         let ctb = ctb::CtbData::load(&data)?;
@@ -408,6 +411,7 @@ impl Game {
             astral,
             ebl,
             vortex,
+            world_boss,
             event_portals,
             experiment,
             ctb,
@@ -1549,6 +1553,10 @@ struct Session {
     mode_home: Option<(i64, f64)>,
     /// The map belongs to an escort: its deaths are the mode's.
     escorting: Arc<std::sync::atomic::AtomicBool>,
+    /// The World Boss' battle is on this map: its achievement counts the damage.
+    boss_fight: Arc<std::sync::atomic::AtomicBool>,
+    /// The battle the pilot left, to go on with.
+    boss_saved: Option<Value>,
     /// When the first wave of a gate began.
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
@@ -1764,6 +1772,8 @@ impl Session {
             mutiny: escort::Mutiny::default(),
             mode_home: None,
             escorting: Arc::default(),
+            boss_fight: Arc::default(),
+            boss_saved: None,
             gate_start: std::collections::HashMap::new(),
             events_here: Default::default(),
             ball_id: Arc::new(Mutex::new(None)),
@@ -2503,6 +2513,7 @@ impl Session {
                         self.experiment_tick(now).await;
                         self.escort_tick(now).await;
                         self.raid_tick(now);
+                        self.boss_tick(now);
                         if let Some(link) = &self.map {
                             let _ = link.handle.try_send(self.game.look(link.player, now));
                         }
@@ -5853,6 +5864,11 @@ impl Session {
                         Ok(())
                     }
                 }
+            }
+            "PublicWorldBossRequest" => {
+                let msgs = self.boss_request(lo_core::pytime::now());
+                self.send_bundle(msgs, "event: PublicWorldBossRequest")
+                    .await
             }
             "RankingsEventsInfoRequest" => {
                 let msgs = {
@@ -9867,6 +9883,7 @@ impl Session {
             let kill2 = self.kill_screen.clone();
             let death2 = self.death.clone();
             let escorting = self.escorting.clone();
+            let boss_fight = self.boss_fight.clone();
             let pet2 = self.pet_active.clone();
             let inf2 = self.infiltration.clone();
             let combat2 = self.combat_at.clone();
@@ -9897,7 +9914,11 @@ impl Session {
                                         lo_core::pytime::now();
                                     let n = p.data.get("damage").and_then(Value::as_i64);
                                     if let Some(n) = n.filter(|n| *n > 0) {
-                                        game2.lock().ach("damage_taken", json!({"count": n}));
+                                        let mut p = game2.lock();
+                                        p.ach("damage_taken", json!({"count": n}));
+                                        if boss_fight.load(std::sync::atomic::Ordering::SeqCst) {
+                                            p.ach("wb_damage", json!({"count": n}));
+                                        }
                                     }
                                 }
                                 if p.class == "AttackHitCommand" {
