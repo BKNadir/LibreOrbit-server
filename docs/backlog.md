@@ -107,7 +107,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 
 | Module | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
-| `panel_channel.py` | 593 | à porter | `panel_diff` (14 `/api/game/*` avec jeu lancé) | `lo-server`, jeu |
+| `panel_channel.py` | 610 | fait (sauf bots) | `panel_diff/channel_compare.py` | `lo-server`, jeu |
 | `save_migration.py` | 457 | à porter | test d'export/import zip + `panel_diff` | `lo-save`, panneau |
 | `stores.py` | 505 | à porter | étape `game_diff store_*` | `inventory`, `payment`, calendrier |
 | `upgrades.py` | 438 | à porter | étape `game_diff upgrade_*` | `inventory`, `event_calendar` |

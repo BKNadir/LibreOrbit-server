@@ -21,6 +21,7 @@ mod editor_ops;
 mod editor_view;
 mod events_api;
 mod friend_api;
+mod game_api;
 mod item_info;
 mod live_api;
 mod manage_api;
@@ -452,13 +453,7 @@ impl Panel {
                     "/api/saves/undo" => saves_api::undelete(&layout, &b),
                     "/api/saves/empty_trash" => saves_api::empty_trash(&layout, &b),
                     p if p.starts_with("/api/game/") => {
-                        return reply(
-                            StatusCode::BAD_REQUEST,
-                            "application/json; charset=utf-8",
-                            serde_json::json!({"error": "The game is not running."})
-                                .to_string()
-                                .into_bytes(),
-                        );
+                        game_api::post(&self.logs, &p["/api/game/".len()..], &b).await
                     }
                     _ => {
                         return reply(
@@ -851,14 +846,20 @@ impl Panel {
                     ),
                 };
             }
-            if path.starts_with("/api/game/") {
-                return reply(
-                    StatusCode::BAD_REQUEST,
-                    "application/json; charset=utf-8",
-                    serde_json::json!({"error": "The game is not running."})
-                        .to_string()
-                        .into_bytes(),
-                );
+            if let Some(sub) = path.strip_prefix("/api/game/") {
+                let q = req.uri().query().unwrap_or("");
+                return match game_api::get(&self.logs, sub, q).await {
+                    Ok(v) => reply(
+                        StatusCode::OK,
+                        "application/json; charset=utf-8",
+                        serde_json::to_vec(&v).unwrap_or_default(),
+                    ),
+                    Err(e) => reply(
+                        StatusCode::BAD_REQUEST,
+                        "application/json; charset=utf-8",
+                        serde_json::json!({"error": e}).to_string().into_bytes(),
+                    ),
+                };
             }
             // the endpoint is not ported yet: the interface sees a 404 instead of an empty answer
             return reply(

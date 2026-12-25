@@ -420,7 +420,8 @@ PARTIAL_MODULES = {
     'world.py': "aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire",
     'arena.py': "portails de Voyagers et Trinity en X-1/X-8 (`world.extra_gates`), fenêtres, entrées, vagues, étoiles, paliers, missiles de Voidmare : lo-game::arena, lo-game::mode_run, lo-net::modes (`tools/mode_diff/arena_compare.py`, `tests/arena_run.rs`)",
     'booster.py': 'partie profil',
-    'remote_gateway.py': "lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; restent le mode auto du client (bots) et les menus en jeu, qui attendent `panel_channel.py`",
+    'remote_gateway.py': "lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; reste le mode auto du client (bots)",
+    'panel_channel.py': "lo-net::panel_channel et lo-game::panel_view : Boutique, Hangar, Skylab, Enchères et saisons du panneau pendant le jeu (`tools/panel_diff/channel_compare.py`, 252 étapes, 0 écart) ; restent les routes des bots",
     'ship_ability.py': "lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus",
     'combat_items.py': "partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; lo-net::mines + lo-world::mines : mines, appât, infection et Serum CPU, feux d'artifice, sprays ; lo-net::jumps : CPU de saut JP-01/02 et AJP-01, CPU d'aliens ; reste l'IEM sur le P.E.T. des autres joueurs",
     'game_data.py': 'chargement des JSON et des patches du monde par `lo_core::GameData`',
@@ -759,9 +760,10 @@ def main():
         '/api/saves/empty_trash': "suppression définitive (un fichier ou toute la corbeille) ; `tools/panel_diff`",
     }
     blocked_panel = {
-        e: "panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter"
-        for e in panel_endpoints() if e.startswith('/api/game/')
     }
+    for e in panel_endpoints():
+        if e.startswith('/api/game/'):
+            done_panel[e] = "relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui"
     for e in ('/api/friend/host', '/api/friend/join', '/api/friend/test', '/api/friend/kick', '/api/friend/leave'):
         blocked_panel[e] = ("serveur ami (`friends.py`) non porté : sans hôte, `kick`/`leave` renvoient les mêmes erreurs que le fork ; "
                             "hôte, invitation et test d'adresse demandent le serveur de jeu en mode ami et le client")
@@ -805,8 +807,8 @@ def main():
         else:
             a(f'- {TODO} `{e}`')
     a('')
-    a(f'{len(blocked_panel)} points d’accès du jeu sont BLOQUÉS faute de relais du panneau vers le jeu (`panel_channel.py`) ;')
-    a('le panneau seul répond comme le fork quand le jeu ne tourne pas.')
+    a(f'{len(blocked_panel)} points d’accès sont BLOQUÉS (client, bots, gestionnaire de processus) ; les menus en jeu passent par')
+    a('`panel_channel.py`, porté.')
     a('')
     a('## 5. Tchat (`chat.py`)')
     a('')

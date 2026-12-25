@@ -973,6 +973,103 @@ impl Auction {
         ]
     }
 
+    /// `panel_channel.auction`: the panel's Auction page.
+    pub fn panel(
+        &self,
+        shop: &Shop,
+        items: &ItemData,
+        settings: &lo_core::settings::Settings,
+        p: &mut Profile,
+        now: f64,
+    ) -> Value {
+        Self::ensure(p);
+        let p = &*p;
+        let mut lots = Vec::new();
+        for lot in self.lots() {
+            let (loot, group, kind, count, instant, price) = &lot;
+            if self.owned(shop, items, settings, p, loot)
+                && self.bid_time(p, kind, loot, now).is_none()
+            {
+                continue;
+            }
+            let d = self.data(shop, items, settings, p, &lot, now);
+            let key = format!("{kind}|{loot}");
+            lots.push(json!({
+                "type": kind, "loot": loot, "group": group, "count": count, "instant": *instant && *price != 0,
+                "price": self.unit_price(shop, items, p, loot, *price), "highest": d["highestBid"],
+                "highest_name": d["highestBidderName"], "mine": d["myBid"], "leading": self.top(settings, p, &lot, now).1,
+                "next": self.next_bid(settings, p, &lot, now), "auto": p.d["auction"]["auto"].get(&key),
+                "alarm": p.d["auction"]["alarms"].get(&key),
+            }));
+        }
+        let left = |kind: &str| self.period_end(kind, now) - now as i64;
+        let events = p.d["auction"]["events"].as_array();
+        json!({
+            "lots": lots, "remaining": {"hour": left("hour"), "day": left("day"), "week": left("week")},
+            "increase": self.d["increase"], "min_value": self.d["min_bid"],
+            "history": self.history(settings, p, now).into_iter().take(30).collect::<Vec<_>>(),
+            "events": events.map(|e| &e[..e.len().min(30)]).unwrap_or_default(),
+            "rival": Self::rival_level(settings), "uid": p.user_id(),
+        })
+    }
+
+    /// A lot's lowest valid bid, or `None` when it is unknown or the player leads (`panel_channel.all_`).
+    pub fn to_join(
+        &self,
+        settings: &lo_core::settings::Settings,
+        p: &Profile,
+        kind: &str,
+        loot: &str,
+        now: f64,
+    ) -> Option<i64> {
+        let lot = self
+            .lots()
+            .into_iter()
+            .find(|l| l.2 == kind && l.0 == loot)?;
+        let leads = self.top(settings, p, &lot, now).1;
+        (!leads).then(|| self.next_bid(settings, p, &lot, now))
+    }
+
+    /// `panel_channel.rule`: an auto-bid (`auto`) or alarm (`alarms`) rule of a lot; `false` for an unknown lot.
+    pub fn set_rule(&self, p: &mut Profile, area: &str, b: &Value) -> bool {
+        let text = |k: &str| b[k].as_str().unwrap_or("");
+        let (kind, loot) = (text("type"), text("loot"));
+        if !self.lots().iter().any(|l| l.2 == kind && l.0 == loot) {
+            return false;
+        }
+        let number = |k: &str| num(&b[k]).unwrap_or(0.0) as i64;
+        let rule = if area == "auto" {
+            let maximum = number("maximum").max(0);
+            (maximum >= self.d["min_bid"].as_i64().unwrap_or(0))
+                .then(|| json!({"maximum": maximum}))
+        } else {
+            let outbid = lo_core::settings::truthy(&b["when_outbid"]);
+            let min = number("min").clamp(0, 10080);
+            (outbid || min > 0).then(|| json!({"when_outbid": outbid, "min": min}))
+        };
+        Self::ensure(p);
+        let key = format!("{kind}|{loot}");
+        if let Some(rules) = p.d["auction"][area].as_object_mut() {
+            match rule {
+                Some(r) => {
+                    rules.insert(key, r);
+                }
+                None => {
+                    rules.shift_remove(&key);
+                }
+            }
+        }
+        p.mark_dirty();
+        true
+    }
+
+    /// `GET /auction/events`: the events after this number.
+    pub fn events_after(p: &Profile, last: i64) -> Vec<Value> {
+        let all = p.d["auction"].get("events").and_then(Value::as_array);
+        let new = |e: &&Value| e["no"].as_i64().unwrap_or(0) > last;
+        all.into_iter().flatten().filter(new).cloned().collect()
+    }
+
     /// `bid_rec`/`bid_of`: the player's bid in this period (0 when none).
     pub fn bid_of(&self, p: &Profile, kind: &str, loot: &str, now: f64) -> i64 {
         let key = format!("{kind}|{loot}");

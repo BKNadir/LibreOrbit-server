@@ -64,6 +64,8 @@ pub struct Player {
     pub(crate) group: std::sync::atomic::AtomicI64,
     /// The target and the last hit, of the session that plays.
     pub(crate) fight: Mutex<crate::groups::Fight>,
+    /// The messages sent to the client while the panel's request is handled (`panel_channel.handle`).
+    pub(crate) captured: Mutex<Option<Vec<crate::Msg>>>,
     /// The way to the session that plays, for what other players do to this one.
     pub(crate) inbox: Mutex<Option<tokio::sync::mpsc::UnboundedSender<crate::FromMap>>>,
     /// Event points and their end-of-event rewards (`event_points.py`), with this player's clock.
@@ -108,6 +110,7 @@ impl Player {
             map: Mutex::default(),
             group: Default::default(),
             fight: Mutex::default(),
+            captured: Mutex::default(),
             inbox: Mutex::default(),
             event_points,
             monthly: Mutex::default(),

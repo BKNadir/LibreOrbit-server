@@ -26,11 +26,11 @@ pub struct Shop {
     /// The Assembly recipes' materials (`ASM.INGREDIENTS`).
     pub assembly_ingredients: HashSet<String>,
     /// The shop's categories (`lists`): category -> ShopItemListCommand.
-    lists: Map<String, Value>,
+    pub(crate) lists: Map<String, Value>,
     /// lootId -> the extra shop row (`extra_entry`).
     extra_entry: Map<String, Value>,
     /// lootId -> the shop item (`catalog`).
-    catalog: Map<String, Value>,
+    pub(crate) catalog: Map<String, Value>,
     /// lootId -> uridium price of a "Payment" item (`payment`).
     payment: Map<String, Value>,
     /// lootId -> credit price of a market-balance item (`credit`).
@@ -3460,6 +3460,19 @@ impl Shop {
             .map(|(k, _)| k.clone())
     }
 
+    /// The panel's name of a `BaseStackCommand` (`panel_channel.error_name`): its raw text or its key.
+    pub fn stack_name(&self, e: &Value) -> Option<String> {
+        if !truthy(e) {
+            return None;
+        }
+        if e["type"] == 1 {
+            return e["stringBasekey"].as_str().map(str::to_string);
+        }
+        let id = e.get("enumBaseKey")?;
+        let mut keys = self.basekeys.iter();
+        keys.rfind(|(_, v)| *v == id).map(|(k, _)| k.clone())
+    }
+
     /// `switch_config`: the client's `S|CFG|n` (save: t~591 and 598). The shield belongs to each config, the interface and the
     /// values (HP, shield, speed) are resent in the save's order. `last` is the session's last switch time.
     #[allow(clippy::too_many_arguments)]
@@ -4322,7 +4335,7 @@ impl Shop {
         };
         if let Some((field, kind)) = currency {
             let have = p.d["pilot"].get(field).and_then(num).unwrap_or(0.0);
-            p.d["pilot"][field] = json!(have + n as f64);
+            p.d["pilot"][field] = json!((have + n as f64) as i64);
             if field == "uridium" {
                 // `bank.accrue`: earned uridium is mirrored into the bank (up to its maximum)
                 let cur = p.d.get("bank").and_then(num).unwrap_or(0.0) as i64;
@@ -5114,7 +5127,7 @@ impl Shop {
             a.remove(pos);
         }
         let have = p.d["pilot"].get(&cur).and_then(num).unwrap_or(0.0);
-        p.d["pilot"][&cur] = json!(have + amount as f64);
+        p.d["pilot"][&cur] = json!((have + amount as f64) as i64);
         p.sync_equipment();
         p.mark_dirty();
         ranks::money(p, &cur, amount, "sell_drone", &loot, 1, Some(now));
@@ -5271,7 +5284,7 @@ impl Shop {
         }
         for (cur, amount) in got {
             let have = p.d["pilot"].get(&cur).and_then(num).unwrap_or(0.0);
-            p.d["pilot"][&cur] = json!(have + amount as f64);
+            p.d["pilot"][&cur] = json!((have + amount as f64) as i64);
         }
         p.mark_dirty();
         msgs.extend(self.money_msgs(items, p));
@@ -5280,6 +5293,133 @@ impl Shop {
             json!({"errorMessage": Value::Null, "resultId": 1}),
         ));
         msgs
+    }
+
+    /// `toggle_subscription`: a booster bought now and again before it runs out, or the end of that.
+    #[allow(clippy::too_many_arguments)]
+    pub fn toggle_subscription(
+        &self,
+        items: &ItemData,
+        modules: &ShipModules,
+        skills: &crate::skill_tree::SkillTree,
+        settings: &Settings,
+        cal: Option<&EventCalendar>,
+        p: &mut Profile,
+        menu: &Map<String, Value>,
+        rng: &mut Random,
+        f: &Value,
+        docked: bool,
+        now: f64,
+        log: &dyn Fn(&str),
+    ) -> Option<Vec<Msg>> {
+        let text = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or("");
+        let (loot, category, buy_category) =
+            (text("lootId"), text("category"), text("buyCategory"));
+        let answer = |p: &mut Profile, result: i64, error: Option<Value>, success: Option<&str>| {
+            let free = 0;
+            let (name, mut m) = self.buy_cmd(
+                items,
+                p,
+                loot,
+                category,
+                buy_category,
+                result,
+                0,
+                error,
+                &[],
+                free,
+                now,
+            );
+            m["sucessMessage"] = success.map_or(Value::Null, |k| self.reason(k));
+            (name, m)
+        };
+        if !booster::is_booster(items, loot) {
+            let error = self.stack_msg("shop_item_not_found");
+            return Some(vec![answer(p, 0, Some(error), None)]);
+        }
+        let subs =
+            p.d.get_mut("booster_subscription")
+                .and_then(Value::as_object_mut);
+        if subs.is_some_and(|s| s.shift_remove(loot).is_some()) {
+            p.mark_dirty();
+            log(&format!("   booster subscription ended: {loot}"));
+            return Some(vec![answer(p, 1, None, Some("subscription_ended"))]);
+        }
+        let one =
+            json!({"lootId": loot, "category": category, "buyCategory": buy_category, "amount": 1});
+        let mut msgs = self.buy(
+            items, modules, skills, settings, cal, p, menu, rng, &one, false, docked, now, log,
+        )?;
+        let bought = |m: &Msg| m.0 == "ShopItemBuyCommand" && m.1["resultId"] == 1;
+        if !msgs.iter().any(bought) {
+            return Some(msgs); // not enough money: the subscription does not start
+        }
+        if !p.d["booster_subscription"].is_object() {
+            p.d["booster_subscription"] = json!({});
+        }
+        p.d["booster_subscription"][loot] = json!({"state": "active"});
+        p.mark_dirty();
+        log(&format!("   booster subscription: {loot}"));
+        msgs.push(answer(p, 1, None, Some("subscribed")));
+        Some(msgs)
+    }
+
+    /// `subscription_tick`: a subscribed booster with less than a minute left is bought again, or its subscription pauses without money.
+    #[allow(clippy::too_many_arguments)]
+    pub fn subscription_tick(
+        &self,
+        items: &ItemData,
+        modules: &ShipModules,
+        skills: &crate::skill_tree::SkillTree,
+        settings: &Settings,
+        cal: Option<&EventCalendar>,
+        p: &mut Profile,
+        menu: &Map<String, Value>,
+        rng: &mut Random,
+        docked: bool,
+        now: f64,
+        log: &dyn Fn(&str),
+    ) -> Vec<Msg> {
+        let subs = p.d.get("booster_subscription").and_then(Value::as_object);
+        let loots: Vec<String> = subs
+            .map(|s| s.keys().cloned().collect())
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for loot in loots {
+            if booster::left(p, &loot, now) > 60.0 {
+                continue;
+            }
+            let price = self.buy_price(items, settings, p, &loot, 1, now);
+            let ok = price.is_some_and(|(cur, v)| {
+                let field = if cur == "uridium" {
+                    "uridium"
+                } else {
+                    "credits"
+                };
+                let have = p.d["pilot"].get(field).and_then(num).unwrap_or(0.0);
+                have >= v.as_f64().unwrap_or(0.0)
+            });
+            if ok {
+                let f = json!({"lootId": loot, "amount": 1});
+                let bought = self.buy(
+                    items, modules, skills, settings, cal, p, menu, rng, &f, false, docked, now,
+                    log,
+                );
+                let rest = bought.into_iter().flatten();
+                out.extend(rest.filter(|(n, _)| n != "ShopItemBuyCommand"));
+            }
+            let state = if ok { "active" } else { "paused" };
+            if p.d["booster_subscription"][&loot]["state"] != state {
+                p.d["booster_subscription"][&loot]["state"] = json!(state);
+                p.mark_dirty();
+                if !ok {
+                    log(&format!(
+                        "   booster subscription paused (no money): {loot}"
+                    ));
+                }
+            }
+        }
+        out
     }
 
     /// `buy`: one purchase (`ShopItemBuyRequest`). `log` receives OpenOrbit's gs.log lines. `None`: the product's
@@ -5326,7 +5466,7 @@ impl Shop {
                     loot,
                     category,
                     buy_category,
-                    "pet_gear_shop_limit",
+                    "pet_gear_shop_level_limit",
                     quick,
                     now,
                 ));
@@ -5348,7 +5488,7 @@ impl Shop {
                     loot,
                     category,
                     buy_category,
-                    "pet_gear_shop_limit",
+                    "pet_gear_shop_level_limit",
                     quick,
                     now,
                 ));
@@ -5630,7 +5770,7 @@ impl Shop {
                 now,
             ));
         }
-        p.d["pilot"][&cur] = json!(have - cost);
+        p.d["pilot"][&cur] = json!((have - cost) as i64);
         p.mark_dirty();
         ranks::money(
             p,
@@ -5954,7 +6094,6 @@ impl Shop {
                 o.insert("modifiers".into(), json!(modifiers));
             }
         }
-        // the attached-ammo branch is not ported yet
         if self.resonator.is_item(loot) && owned {
             for (k, v) in self.resonator.hangar_fields(p, iid, loot, rng) {
                 if let Some(o) = it.as_object_mut() {
@@ -5990,8 +6129,11 @@ impl Shop {
                 }
             }
         }
+        if let Some(ammo) = crate::extras::attached(p, loot).filter(truthy) {
+            it["attachedAmmo"] = ammo; // the auto-buy CPU's choice
+        }
         if has_levels(items, loot) {
-            let lv = level.unwrap_or_else(|| profile_item_level(p, iid));
+            let lv = level.unwrap_or_else(|| profile_item_level(p, iid).max(1));
             if let Some(o) = it.as_object_mut() {
                 o.insert("level".into(), json!(lv));
             }
@@ -6361,7 +6503,7 @@ const EVENT_ITEMS: [&str; 5] = [
     "resource_lottery-capsule",
 ];
 /// The ship slot prefixes (`SLOTS`), in OpenOrbit's order.
-const SLOT_PREFIXES: [(&str, &str); 10] = [
+pub(crate) const SLOT_PREFIXES: [(&str, &str); 10] = [
     ("equipment_weapon_laser_", "laser"),
     ("equipment_weapon_rocketlauncher_", "rocket"),
     ("equipment_generator_", "generators"),

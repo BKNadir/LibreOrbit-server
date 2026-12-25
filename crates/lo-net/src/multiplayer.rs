@@ -57,7 +57,7 @@ fn secret() -> String {
 }
 
 /// Comparison of secrets in constant time.
-fn equal(a: &str, b: &str) -> bool {
+pub(crate) fn equal(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |n, (x, y)| n | (x ^ y)) == 0
 }
 
@@ -754,9 +754,18 @@ struct Request {
     body: Vec<u8>,
 }
 
-async fn read_request(sock: &mut TcpStream) -> Option<Request> {
+/// A request's first line and headers, with the bytes of the body already read.
+pub(crate) struct Head {
+    pub post: bool,
+    pub path: String,
+    pub query: HashMap<String, String>,
+    pub headers: HashMap<String, String>,
+    start: Vec<u8>,
+}
+
+pub(crate) async fn read_head(sock: &mut TcpStream) -> Option<Head> {
     let mut buf = Vec::new();
-    let head = loop {
+    let end = loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break i;
         }
@@ -764,28 +773,54 @@ async fn read_request(sock: &mut TcpStream) -> Option<Request> {
             return None;
         }
     };
-    let text = String::from_utf8_lossy(&buf[..head]).into_owned();
+    let text = String::from_utf8_lossy(&buf[..end]).into_owned();
     let mut lines = text.split("\r\n");
     let mut first = lines.next()?.split(' ');
     let (method, target) = (first.next()?, first.next()?);
-    let headers: HashMap<String, String> = lines
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
-        .collect();
-    let n = headers
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    Some(Head {
+        post: method == "POST",
+        path: path.to_string(),
+        query: form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect(),
+        headers: lines
+            .filter_map(|l| l.split_once(':'))
+            .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
+            .collect(),
+        start: buf.split_off(end + 4),
+    })
+}
+
+pub(crate) async fn read_body(sock: &mut TcpStream, head: Head) -> Option<Vec<u8>> {
+    let n = head
+        .headers
         .get("content-length")
         .map_or(Ok(0), |n| n.parse::<usize>())
         .ok()?;
     if n > BODY_LIMIT {
         return None;
     }
-    let mut body = buf.split_off(head + 4);
+    let mut body = head.start;
     while body.len() < n {
         if sock.read_buf(&mut body).await.ok()? == 0 {
             return None;
         }
     }
-    if headers.get("content-encoding").is_some_and(|e| e == "gzip") && !body.is_empty() {
+    Some(body)
+}
+
+async fn read_request(sock: &mut TcpStream) -> Option<Request> {
+    let mut head = read_head(sock).await?;
+    let (post, path) = (head.post, std::mem::take(&mut head.path));
+    let query = std::mem::take(&mut head.query);
+    let has = |k: &str| head.headers.get(k).cloned().unwrap_or_default();
+    let (packed, gzip) = (
+        has("content-encoding") == "gzip",
+        has("accept-encoding").contains("gzip"),
+    );
+    let mut body = read_body(sock, head).await?;
+    if packed && !body.is_empty() {
         // read with a limit: a small body can hold a huge one
         let mut out = Vec::new();
         flate2::read::GzDecoder::new(body.as_slice())
@@ -797,21 +832,16 @@ async fn read_request(sock: &mut TcpStream) -> Option<Request> {
         }
         body = out;
     }
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
     Some(Request {
-        post: method == "POST",
-        path: path.to_string(),
-        query: form_urlencoded::parse(query.as_bytes())
-            .into_owned()
-            .collect(),
-        gzip: headers
-            .get("accept-encoding")
-            .is_some_and(|e| e.contains("gzip")),
+        post,
+        path,
+        query,
+        gzip,
         body,
     })
 }
 
-fn response(code: u16, out: &Value, gz: bool) -> Vec<u8> {
+pub(crate) fn response(code: u16, out: &Value, gz: bool) -> Vec<u8> {
     let mut data = out.to_string().into_bytes();
     let mut extra = "";
     if gz && data.len() > 2048 {
@@ -828,6 +858,7 @@ fn response(code: u16, out: &Value, gz: bool) -> Vec<u8> {
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        500 => "Internal Server Error",
         429 => "Too Many Requests",
         503 => "Service Unavailable",
         _ => "OK",

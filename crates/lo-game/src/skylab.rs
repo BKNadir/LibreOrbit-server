@@ -627,7 +627,7 @@ impl Skylab {
                 .unwrap_or_default();
             p.d["skylab"]["transport"] = Value::Null;
             p.mark_dirty();
-            out.extend(self.deliver(p, &cargo, settings));
+            out.extend(self.deliver(p, &cargo, settings, log));
         }
         out
     }
@@ -669,6 +669,7 @@ impl Skylab {
         p: &mut Profile,
         cargo: &Map<String, Value>,
         settings: &Settings,
+        log: &dyn Fn(&str),
     ) -> Vec<Event> {
         let mut got: Vec<(i64, i64)> = Vec::new();
         for (ore, n) in cargo {
@@ -688,6 +689,11 @@ impl Skylab {
                 None => got.push((t, n)),
             }
         }
+        let list: Vec<String> = got.iter().map(|(t, n)| format!("{t}: {n}")).collect();
+        log(&format!(
+            "   Skylab: transport arrived {{{}}}",
+            list.join(", ")
+        ));
         if got.is_empty() {
             return vec![Event::Receipt {
                 key: "TRANSPORT_MODULE".to_string(),
@@ -1268,7 +1274,7 @@ impl Skylab {
             let _ = crate::inventory::spend(items, p, &need, "buy_SPECIAL", "skylab_transport");
             p.d["skylab"]["transport"] = Value::Null;
             p.mark_dirty();
-            let events = self.deliver(p, &cargo, settings);
+            let events = self.deliver(p, &cargo, settings, log);
             let extra = self.render(shop, items, modules, settings, p, rng, events, now);
             return (Vec::new(), vec![json!(53)], extra);
         }
@@ -1332,7 +1338,7 @@ impl Skylab {
             }
         }
         let (extra, success) = if mode == "fast" {
-            let events = self.deliver(p, &load, settings);
+            let events = self.deliver(p, &load, settings, log);
             (
                 self.render(shop, items, modules, settings, p, rng, events, now),
                 vec![json!(52), json!(53)],
@@ -1390,6 +1396,7 @@ impl Skylab {
         extra: Vec<Msg>,
         now: f64,
     ) -> Vec<Msg> {
+        p.skylab_done = (errors.clone(), success.clone());
         let mut msgs = Vec::new();
         if !spent.is_empty() {
             msgs.extend(shop.money_msgs(items, p));
@@ -1598,6 +1605,92 @@ impl Skylab {
             shop, items, settings, p, key, sub, errors, success, &spent, extra, now,
         ));
         msgs
+    }
+
+    /// `panel_channel.skylab`: the panel's Skylab page.
+    pub fn panel(&self, settings: &Settings, p: &mut Profile, now: f64) -> Value {
+        self.ensure(p, now);
+        for k in ORDER {
+            self.touch(p, k);
+        }
+        let p = &*p;
+        let count = |set: &str, key: &str| {
+            let list = p.d["skylab"][set].get(key).and_then(Value::as_array);
+            list.map_or(0, Vec::len)
+        };
+        let modules: Vec<Value> = ORDER
+            .iter()
+            .map(|k| {
+                let end = p.d["skylab"]["modules"][*k].get("upgrade").and_then(Value::as_f64);
+                let end = end.filter(|e| *e != 0.0);
+                let cost = self.cost(settings, p, k).map(|(credits, uridium, source, sec)| {
+                    json!({"credits": credits, "uridium": uridium, "source": source, "duration_sec": sec})
+                });
+                let collector = self.d["collectors"].get(*k).is_some();
+                let robot = collector.then(|| {
+                    json!({"enabled": count("robots", k), "in_storage": count("backup", k), "maximum": self.d["robots"]["maximum"],
+                           "price": {"1": self.robot_price(settings, "1"), "2": self.robot_price(settings, "2")}})
+                });
+                json!({
+                    "id": k, "level": self.level(p, k), "maximum": self.d["modules"][*k]["maximum"], "state": self.state(p, k),
+                    "energy": self.energy(p, k), "production": self.production(p, settings, k), "cost": cost,
+                    "remaining": end.map(|e| ((e - now) as i64).max(0)), "finish": self.finish_price(settings, p, k, now),
+                    "toggleable": !ALWAYS_ON.contains(k), "efficiency": collector.then(|| self.efficiency(p, k)), "robot": robot,
+                })
+            })
+            .collect();
+        let storage: Vec<Value> = ORE_ORDER
+            .iter()
+            .map(|o| {
+                json!({"id": o, "name": self.d["ores"][*o][0], "amount": self.amount(p, o), "capacity": self.capacity(settings, p, o)})
+            })
+            .collect();
+        let t = &p.d["skylab"]["transport"];
+        let transport = t.is_object().then(|| {
+            let left = t["end_time"].as_f64().unwrap_or(0.0) - now;
+            json!({"remaining": (left as i64).max(0), "cargo": t["cargo"]})
+        });
+        let fast = self.d["transport"]["fast_uridium"].as_i64().unwrap_or(0);
+        json!({
+            "modules": modules,
+            "energy": {"used": self.consumption(p, &self.module_keys(p)), "solar": self.solar(p)},
+            "storage": storage, "transport": transport,
+            "instant_price": settings.price("service_price", fast, Some("skylab")),
+        })
+    }
+
+    /// An ore's name (`ORES[id][0]`), `None` for an unknown one.
+    pub fn ore_name(&self, ore: &str) -> Option<&str> {
+        self.d["ores"].get(ore)?[0].as_str()
+    }
+
+    pub fn is_collector(&self, key: &str) -> bool {
+        self.d["collectors"].get(key).is_some()
+    }
+
+    /// The modules of a quick upgrade: `key`, or for `ALL` every one, those the others need first; `None` for an unknown one.
+    pub fn quick_order(&self, key: &str) -> Option<Vec<String>> {
+        if key != "ALL" {
+            return self.d["modules"].get(key).map(|_| vec![key.to_string()]);
+        }
+        let first = [
+            "BASE_MODULE",
+            "SOLAR_MODULE",
+            "XENO_MODULE",
+            "STORAGE_MODULE",
+        ];
+        let rest = ORDER.iter().filter(|k| !first.contains(k));
+        Some(first.iter().chain(rest).map(|k| k.to_string()).collect())
+    }
+
+    /// A module's (upgrade under way, at its top level, can be upgraded at all).
+    pub fn progress(&self, p: &Profile, key: &str) -> (bool, bool, bool) {
+        let m = &self.d["modules"][key];
+        let running = p.d["skylab"]["modules"][key]
+            .get("upgrade")
+            .is_some_and(lo_core::settings::truthy);
+        let top = self.level(p, key) >= m["maximum"].as_i64().unwrap_or(0);
+        (running, top, lo_core::settings::truthy(&m["group"]))
     }
 
     /// `tick`: every second, the upgrades, robots and transports that ended (harmless if the window is closed).

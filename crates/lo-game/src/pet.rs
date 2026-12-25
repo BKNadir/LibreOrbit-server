@@ -72,7 +72,10 @@ pub fn rename(
         crate::ranks::money(p, "uridium", -price, "buy_SPECIAL", "", 0, Some(now));
         log(&format!("   P.E.T. name: {name} ({price} U)"));
     } else if let Some(e) = err {
-        log(&format!("   P.E.T. rename failed: {name:?} ({e})"));
+        log(&format!(
+            "   P.E.T. rename failed: {} ({e})",
+            crate::py_repr(&name)
+        ));
     }
     vec![(
         "HangarShipRenamePetCommand".to_string(),
@@ -85,7 +88,7 @@ pub fn rename(
 }
 
 /// `unlock`: one more slot with uridium (`HangarShipUnlockSlotRequest`). Without a P.E.T. the prices are 0 and the
-/// request is refused; the purchase itself needs the P.E.T.'s slot counts, which are not ported yet (`None` then).
+/// request is refused.
 pub fn unlock(
     items: &ItemData,
     settings: &Settings,
@@ -94,34 +97,20 @@ pub fn unlock(
     log: &dyn Fn(&str),
 ) -> Option<Vec<Msg>> {
     let slot = f["slotset"].as_str().unwrap_or("").to_lowercase();
-    let reply = |items: &ItemData, p: &Profile, res: i64, err: Option<Value>| {
-        let owned = owned(p);
-        let price = |s: &str| {
-            if !owned {
-                return 0;
+    let reply = |p: &mut Profile, res: i64| {
+        let mut price = |s: &str| {
+            if owned(p) {
+                slot_price(items, settings, p, s)
+            } else {
+                0
             }
-            // only the profile's purchased slots are known here; the level's slots come with the P.E.T. port
-            let prices = pet(items)["slot_prices"][s]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let n =
-                p.d.get("pet")
-                    .and_then(|pet| pet.get("slot"))
-                    .and_then(|slots| slots.get(s))
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-            prices
-                .get(n.max(0) as usize)
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
         };
         (
             "HangarShipUnlockSlotCommand".to_string(),
             json!({
                 "nextGearsSlotUridium": price("gears"),
                 "nextLasersSlotUridium": price("lasers"),
-                "errorMessage": err,
+                "errorMessage": null,
                 "nextGeneratorSlotUridium": price("generators"),
                 "nextProtocolsSlotUridium": price("protocols"),
                 "nextHeatSlotUridium": price("heat"),
@@ -132,73 +121,18 @@ pub fn unlock(
     let known = pet(items)["slot_prices"].get(&slot).is_some();
     if !owned(p) || !known {
         log(&format!("   P.E.T. slot not unlocked: '{slot}'"));
-        return Some(vec![reply(items, p, 0, None)]);
+        return Some(vec![reply(p, 0)]);
     }
-    let open = |items: &ItemData, p: &Profile, slot: &str| -> i64 {
-        if slot == "visual" {
-            return 1;
-        }
-        let owned_slots =
-            p.d.get("pet")
-                .and_then(|pet| pet.get("slot"))
-                .and_then(|s| s.get(slot))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-        if slot == "generators" {
-            let worn = p.d["ships"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .flat_map(|(_, s)| {
-                    s.get("pet_config")
-                        .and_then(Value::as_object)
-                        .into_iter()
-                        .flatten()
-                })
-                .flat_map(|(_, c)| {
-                    c.get("generators")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                })
-                .map(|_| 1)
-                .sum::<i64>();
-            return owned_slots.max(worn);
-        }
-        let level =
-            p.d.get("pet")
-                .and_then(|pet| pet.get("level"))
-                .and_then(Value::as_i64)
-                .unwrap_or(1)
-                .max(0) as usize;
-        let by_level = pet(items)["levels"]
-            .get(level)
-            .and_then(|r| r.get("slot"))
-            .and_then(|s| s.get(slot))
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        owned_slots.max(by_level)
-    };
-    let n = open(items, p, &slot);
-    let prices = pet(items)["slot_prices"][&slot]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let max_slots = pet(items)["max_slots"][&slot].as_i64().unwrap_or(0);
-    let price = if n < max_slots.min(prices.len() as i64) {
-        settings_price(settings, &prices, n)
-    } else {
-        0
-    };
+    let price = slot_price(items, settings, p, &slot);
     let have = p.d["pilot"].get("uridium").and_then(num).unwrap_or(0.0) as i64;
     if price <= 0 || have < price {
         log(&format!(
             "   P.E.T. slot not unlocked: {slot} (price {price}, uridium {have})"
         ));
-        return Some(vec![reply(items, p, 0, None)]);
+        return Some(vec![reply(p, 0)]);
     }
     p.d["pilot"]["uridium"] = json!(have - price);
-    let opened = open(items, p, &slot) + 1;
+    let opened = open_slots(items, p, &slot) + 1;
     if p.d
         .get("pet")
         .and_then(|pet| pet.get("slot"))
@@ -213,13 +147,7 @@ pub fn unlock(
     log(&format!(
         "   P.E.T. slot unlocked: {slot} {opened} ({price} U)"
     ));
-    Some(vec![reply(items, p, 1, None)])
-}
-
-fn settings_price(settings: &Settings, prices: &[Value], n: i64) -> i64 {
-    // `SET.price('service_price', prices[n], 'pet')`: the panel's service fees, at least 1
-    let base = prices.get(n.max(0) as usize).and_then(num).unwrap_or(0.0) as i64;
-    settings.price("service_price", base, Some("pet")).max(1)
+    Some(vec![reply(p, 1)])
 }
 
 /// `heat_level(points)`: the HEAT level, the largest threshold reached.
@@ -573,7 +501,12 @@ pub fn open_slots(items: &ItemData, p: &mut Profile, slot: &str) -> i64 {
     bought.max(row)
 }
 
-fn slot_price(items: &ItemData, settings: &Settings, p: &mut Profile, slot: &str) -> i64 {
+pub(crate) fn slot_price(
+    items: &ItemData,
+    settings: &Settings,
+    p: &mut Profile,
+    slot: &str,
+) -> i64 {
     let n = open_slots(items, p, slot) as usize;
     let petd = pet(items);
     let prices = petd["slot_prices"].get(slot).and_then(Value::as_array);
@@ -590,7 +523,7 @@ fn slot_price(items: &ItemData, settings: &Settings, p: &mut Profile, slot: &str
     }
 }
 
-fn rename_price(items: &ItemData, settings: &Settings) -> i64 {
+pub(crate) fn rename_price(items: &ItemData, settings: &Settings) -> i64 {
     settings.price(
         "service_price",
         pet(items)["rename_uridium"].as_i64().unwrap_or(0),

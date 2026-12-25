@@ -1663,3 +1663,16 @@ auto-enchères et alarmes du panneau et les événements.
 `refraction_zone.py` : l'état de file est conservé par la session (`rzone_queued`) et renvoyé par le paquet de départ
 du monde (`attach`) comme `RzoneStatusCommand` avec `RzoneQueueingStatusModule` ; les annulations le remettent à
 l'état d'inscription (vérifié par les requêtes ; le paquet « ready » complet reste à comparer avec le monde).
+
+## Menus du panneau pendant le jeu (`panel_channel.py`)
+
+`lo-net::panel_channel` ouvre le même serveur HTTP local (127.0.0.1:8098, clé tirée à chaque démarrage dans `panel_channel.json`, lisible
+par ce seul utilisateur). Une demande du panneau part dans la session du joueur (`FromMap::Panel`), qui la traite comme un paquet du client :
+mêmes prix, règles et compteurs, et le client reçoit aussi les réponses. `?record=` choisit la sauvegarde d'un joueur supplémentaire. Les pages
+(Boutique, Hangar, Skylab, Enchères) sont dans `lo-game::panel_view`, `Skylab::panel` et `Auction::panel` ; `lo-panel::game_api` relaie
+`/api/game/*`, et la passerelle distante s'en sert déjà pour ses menus. Restent les routes des bots (`/bot/*` répond comme sans bots).
+
+`tools/panel_diff/channel_compare.py` compare les deux serveurs : 252 étapes, 0 écart. Il a aussi fait corriger ce qui manquait en jeu :
+l'abonnement aux boosters (achat, arrêt, renouvellement toutes les 5 s, pause faute d'argent ; le renouvellement n'est pas comparé), le prix
+des emplacements du P.E.T., la munition choisie des CPU d'achat automatique, le niveau 1 des équipements du P.E.T., le refus d'un niveau trop
+haut en boutique, et l'argent écrit en nombre décimal dans la sauvegarde.

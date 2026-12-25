@@ -75,6 +75,7 @@ pub mod mode_passes;
 pub mod mode_run;
 pub mod monthly_rankings;
 pub mod nova;
+pub mod panel_view;
 pub mod particle;
 pub mod pet;
 pub mod progression;

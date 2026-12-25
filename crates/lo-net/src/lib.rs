@@ -23,6 +23,7 @@ mod map_events;
 mod mines;
 mod modes;
 mod multiplayer;
+mod panel_channel;
 mod pickup;
 mod player;
 mod pvp;
@@ -38,7 +39,7 @@ use lo_game::bundles::{Msg, Templates};
 use lo_game::mode_run::Free;
 use lo_game::*;
 use lo_protocol::display::{fmt, redact, secrets_of};
-use lo_protocol::{Framer, Spec, Struct, frame};
+use lo_protocol::{Decoded, Framer, Spec, Struct, frame};
 use lo_save::Profile;
 use lo_save::hangar::py_str;
 use multiplayer::{Friends, Hub};
@@ -821,6 +822,9 @@ impl Player {
             if closed && name == "InventoryItemPack" {
                 continue;
             }
+            if let Some(sent) = &mut *self.captured.lock().unwrap_or_else(|e| e.into_inner()) {
+                sent.push((name.clone(), fields.clone()));
+            }
             let mut f = fields;
             if let Some(o) = f.as_object_mut() {
                 o.shift_remove("_m");
@@ -1078,6 +1082,7 @@ pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
             None => String::new(),
         }
     ));
+    panel_channel::start(hub.clone()).await;
     tokio::spawn(autosave(hub.clone()));
     tokio::spawn(hub.clone().group_loop());
     loop {
@@ -1638,6 +1643,8 @@ enum FromMap {
     MapEvent(lo_world::events::Counts, lo_world::events::News),
     /// A group member's ability repairs the ship.
     Heal(groups::Heal),
+    /// The panel's game menus.
+    Panel(Box<panel_channel::Ask>),
 }
 
 /// See `Session::ach_tick`.
@@ -2586,6 +2593,12 @@ impl Session {
                         FromMap::GateFell(killer, cause, pos) => {
                             self.gate_death(killer, cause, pos, lo_core::pytime::now()).await;
                         }
+                        FromMap::Panel(ask) => {
+                            if let Err(e) = self.panel_asks(*ask).await {
+                                self.note_closed(&e);
+                                break;
+                            }
+                        }
                         FromMap::RaidOver => self.raid_over(lo_core::pytime::now()),
                         FromMap::MapEvent(counts, news) => {
                             self.map_event(counts, news, lo_core::pytime::now());
@@ -2600,6 +2613,7 @@ impl Session {
                 // `quest.tick`: timed quests, the 14-day limit, the 5 s list refresh.
                 _ = quest_tick.tick(), if self.seat.is_some() => {
                     self.quest_tick().await;
+                    self.subscription_tick().await;
                     continue;
                 }
             };
@@ -2625,6 +2639,31 @@ impl Session {
             }
         }
         self.close().await;
+    }
+
+    /// The subscribed boosters, every 5 s.
+    async fn subscription_tick(&mut self) {
+        let msgs = {
+            let game = self.game.clone();
+            let docked = self.docked();
+            let mut p = game.lock();
+            game.shop.subscription_tick(
+                &game.items,
+                &game.ship_modules,
+                &game.skill_tree,
+                &game.settings,
+                Some(&game.cal),
+                &mut p,
+                &self.menu.status_cache,
+                &mut self.rng,
+                docked,
+                lo_core::pytime::now(),
+                &|s| game.log(s),
+            )
+        };
+        if !msgs.is_empty() {
+            let _ = self.send_bundle(msgs, "booster subscription").await;
+        }
     }
 
     /// Uridium spent by the request just answered advances the Passes' "make a payment" quests (`ranks.money` -> `ach('recharge')`: in the
@@ -3848,6 +3887,12 @@ impl Session {
 
     async fn on_packet(&mut self, payload: &[u8]) -> std::io::Result<()> {
         let d = self.game.spec.decode(payload);
+        let mid = d.id.map_or_else(|| "None".into(), |i| i.to_string());
+        self.on_message(d, &mid).await
+    }
+
+    /// A decoded packet of the client; `mid`: its id in the log.
+    async fn on_message(&mut self, d: Decoded, mid: &str) -> std::io::Result<()> {
         let name = d.name.as_str();
         if name == "LoginRequest" {
             secrets_of(&d.msg, &mut self.secrets);
@@ -3858,7 +3903,6 @@ impl Session {
                 .as_ref()
                 .map(|e| format!(" [ERROR {e}]"))
                 .unwrap_or_default();
-            let mid = d.id.map_or_else(|| "None".into(), |i| i.to_string());
             self.game.log(&format!(
                 "<- {name}({mid}) {}{err}",
                 fmt(&redact(&d.msg, &self.secrets), true, 300)
@@ -4272,21 +4316,39 @@ impl Session {
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let f = d.msg.to_json(true);
                     let log = |s: &str| game.log(s);
-                    game.shop.buy(
-                        &game.items,
-                        &game.ship_modules,
-                        &game.skill_tree,
-                        &game.settings,
-                        Some(&game.cal),
-                        &mut p,
-                        &self.menu.status_cache,
-                        &mut self.rng,
-                        &f,
-                        false,
-                        docked,
-                        lo_core::pytime::now(),
-                        &log,
-                    )
+                    let now = lo_core::pytime::now();
+                    if f["action"] == "toggleSubscription" {
+                        game.shop.toggle_subscription(
+                            &game.items,
+                            &game.ship_modules,
+                            &game.skill_tree,
+                            &game.settings,
+                            Some(&game.cal),
+                            &mut p,
+                            &self.menu.status_cache,
+                            &mut self.rng,
+                            &f,
+                            docked,
+                            now,
+                            &log,
+                        )
+                    } else {
+                        game.shop.buy(
+                            &game.items,
+                            &game.ship_modules,
+                            &game.skill_tree,
+                            &game.settings,
+                            Some(&game.cal),
+                            &mut p,
+                            &self.menu.status_cache,
+                            &mut self.rng,
+                            &f,
+                            false,
+                            docked,
+                            now,
+                            &log,
+                        )
+                    }
                 };
                 match msgs {
                     Some(msgs) if !msgs.is_empty() => {
@@ -10983,6 +11045,9 @@ impl Session {
 
     /// Encodes and sends; a message that cannot be encoded is logged and skipped (`encode` in `game.py`).
     async fn send(&mut self, msgs: Vec<Struct>, quiet: bool) -> std::io::Result<()> {
+        if let Some(sent) = &mut *self.game.captured.lock().unwrap_or_else(|e| e.into_inner()) {
+            sent.extend(msgs.iter().map(|m| (m.class.clone(), m.to_json(true))));
+        }
         let mut data = Vec::new();
         for m in &msgs {
             match self

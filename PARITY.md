@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ (
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **65 complets**, 34 partiels,
-  22 à faire.
+- Modules Python : **65 complets**, 35 partiels,
+  21 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -536,7 +536,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `names.py` | 20 | `lo_game::name_problem`, la même règle en jeu et dans le panneau (`tools/editor_diff`) |
 | [~] | `new_systems.py` | 115 | Armory Unlock, Hyperforge (listes, forge et recyclage réels, récompenses de cœurs), roster/ressources N.O.V.A., verrous du Singularity Drive ; reste l'équipement et l'effet des QFC sur le vaisseau, les capitaines et l'autopilote de carte |
 | [x] | `nova.py` | 297 | lo-game::nova (roster et énergie, commandes getRosterList/getResources/updateActiveCaptain/dismissCaptain/upgradePerk, recrues et embauche, amélioration des perks, indices ActivePerkUpdate, effets lus par `stats` ; `tools/game_diff` captain_* : roster vide, refus et équipement identiques, embauche de même forme, valeurs tirées non semées) |
-| [ ] | `panel_channel.py` | 610 | à porter |
+| [~] | `panel_channel.py` | 610 | lo-net::panel_channel et lo-game::panel_view : Boutique, Hangar, Skylab, Enchères et saisons du panneau pendant le jeu (`tools/panel_diff/channel_compare.py`, 252 étapes, 0 écart) ; restent les routes des bots |
 | [~] | `particle.py` | 704 | partie profil et intégration : rangs et qualité, tirages, instances, sous-attributs, outil de hangar, Restabilize, verrous du Singularity Drive, récompenses d'objets (`shop.reward` : objet, ligne de hangar, liste) ; fixture `particle` et `tools/game_diff` (Restabilize 0 différence, canon d'Armory même suite de messages) ; reste le vol (`Shot` : slugs, GSP, effets visuels) avec le monde |
 | [x] | `paths.py` | 77 | lo-core::Layout (`save`, `slots`, `slot_dir`, `panel.json`, `profile_path`, `settings_path`, `trash`, `legacy_profile`, templates) |
 | [ ] | `payment.py` | 218 | à porter |
@@ -556,7 +556,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `ranks.py` | 708 | lo-game::ranks (`tools/profile_diff`) |
 | [~] | `refraction_zone.py` | 31 | requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire |
 | [x] | `remote_accounts.py` | 127 | lo-gateway::accounts (jetons identiques à ceux du Python ; `tests/sign_in.rs`, `tools/gateway_diff`) |
-| [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; restent le mode auto du client (bots) et les menus en jeu, qui attendent `panel_channel.py` |
+| [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; reste le mode auto du client (bots) |
 | [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; slots et équipement du hangar, effets sur le vaisseau et démontage à faire |
 | [ ] | `return_pass.py` | 412 | à porter |
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
@@ -802,20 +802,20 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/friend/public_ip` — adresse publique (api.ipify.org) conservée pour la page (`public_ip`) ; `tools/panel_diff` (137 étapes, 0 différence)
 - [x] `/api/friend/settings` — mot de passe (64 car.), limite d'invités et monde de l'hôte (monde inconnu refusé) puis page ami ; `tools/panel_diff`
 - [!] `/api/friend/test` — BLOQUÉ : serveur ami (`friends.py`) non porté : sans hôte, `kick`/`leave` renvoient les mêmes erreurs que le fork ; hôte, invitation et test d'adresse demandent le serveur de jeu en mode ami et le client
-- [!] `/api/game/auction` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/auction/` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/auction/events` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/buy` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/hangar` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/hangar/action` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/hangar/activate` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/hangar/design` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/hangar/move` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/shop` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/shop/subscribe` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/skylab` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/skylab/action` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
-- [!] `/api/game/skylab/robot` — BLOQUÉ : panneau seul : « The game is not running. » identique au fork quand aucun serveur de jeu ne tourne ; le proxy du canal de jeu (`panel_channel.py`) reste à porter
+- [x] `/api/game/auction` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/auction/` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/auction/events` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/buy` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/hangar` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/hangar/action` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/hangar/activate` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/hangar/design` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/hangar/move` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/shop` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/shop/subscribe` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/skylab` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/skylab/action` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
+- [x] `/api/game/skylab/robot` — relais vers le jeu (`lo-panel::game_api`, `lo-net::panel_channel`) ; `tools/panel_diff/channel_compare.py` avec le jeu, `tools/panel_diff` sans lui
 - [x] `/api/goster` — route absente du fork (appel d'un ancien panneau) : même refus « Unknown request: /api/goster » ; `tools/panel_diff` (146 étapes, 0 différence)
 - [ ] `/api/images/import`
 - [!] `/api/images/prepare` — BLOQUÉ : client, Wine/Proton, BepInEx ou téléchargeur non portés : ces routes lancent des installations et des processus natifs
@@ -900,8 +900,8 @@ répond 404 tant qu'il n'est pas porté. Les interfaces statiques sont dans
 - [x] `/api/world/update` — nom, description et couverture d'un monde (le monde standard est refusé) ; `tools/panel_diff`
 - [x] `/api/worlds` — liste des mondes (standard en tête, mondes personnalisés par date), couvertures, sauvegardes et leur monde, sessions utilisatrices ; `tools/panel_diff` (49 étapes, 0 différence)
 
-70 points d’accès du jeu sont BLOQUÉS faute de relais du panneau vers le jeu (`panel_channel.py`) ;
-le panneau seul répond comme le fork quand le jeu ne tourne pas.
+56 points d’accès sont BLOQUÉS (client, bots, gestionnaire de processus) ; les menus en jeu passent par
+`panel_channel.py`, porté.
 
 ## 5. Tchat (`chat.py`)
 
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **154 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 121)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **153 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 121)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

@@ -135,6 +135,8 @@ pub struct Profile {
     pub temporary_id: Option<(i64, i64)>,
     /// Uridium was spent since the session last looked: the "make a payment" quests count it (never written to the save).
     pub uridium_spent: bool,
+    /// The errors and successes of the last Skylab request (`skylab.last_operation`; never written to the save).
+    pub skylab_done: (Vec<Value>, Vec<Value>),
     /// The game events the session has not handled yet (`profile.ach`; never written to the save).
     pub pending: Vec<(String, Map<String, Value>)>,
 }
@@ -161,6 +163,7 @@ impl Profile {
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
+                skylab_done: Default::default(),
                 pending: Vec::new(),
                 temporary_id: None,
             });
@@ -176,6 +179,7 @@ impl Profile {
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,
+            skylab_done: Default::default(),
             pending: Vec::new(),
             temporary_id: None,
         };
@@ -205,6 +209,7 @@ impl Profile {
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
+                skylab_done: Default::default(),
                 pending: Vec::new(),
                 temporary_id: None,
             }
@@ -231,6 +236,7 @@ impl Profile {
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,
+            skylab_done: Default::default(),
             pending: Vec::new(),
             temporary_id: None,
         }
