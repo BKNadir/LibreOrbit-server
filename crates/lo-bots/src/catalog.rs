@@ -6,6 +6,7 @@ use lo_core::Layout;
 use lo_core::settings::Settings;
 use lo_data::GameData;
 use lo_game::map_links::MapLinks;
+use lo_game::qfc::Qfc;
 use lo_game::ship_module::ShipModules;
 use lo_game::skill_tree::SkillTree;
 use lo_save::truthy;
@@ -96,6 +97,20 @@ pub struct Catalog {
     /// `particle.json`.
     pub particle: Value,
     pub modules: ShipModules,
+    pub qfc: Qfc,
+    /// `client_items.json` `items`.
+    pub client_items: Value,
+    /// `recipes.json` `recipes`.
+    pub recipes: Value,
+    /// `boxes.json` `boxes`.
+    pub boxes: Value,
+    pub skylab: Value,
+    /// `ship_abilities.json` `ships`.
+    pub abilities: Value,
+    /// Credits for one uridium.
+    pub exchange_rate: f64,
+    /// Key box -> what it is worth (`loot.rs`).
+    pub(crate) box_worth: Mutex<HashMap<String, f64>>,
     pub links: Arc<MapLinks>,
     pub settings: Arc<Settings>,
     /// `levels.json`: level, EP needed.
@@ -133,6 +148,18 @@ impl Catalog {
             skills: SkillTree::load(data)?.y["skills"].take(),
             particle: named("particle.json", data.raw("particle.json"))?,
             modules: ShipModules::load(data)?,
+            qfc: Qfc::load(data)?,
+            client_items: named("client_items.json", data.raw("client_items.json"))?["items"]
+                .take(),
+            recipes: named("recipes.json", data.load("recipes.json"))?["recipes"].take(),
+            boxes: named("boxes.json", data.raw("boxes.json"))?["boxes"].take(),
+            skylab: named("skylab.json", data.raw("skylab.json"))?,
+            abilities: named("ship_abilities.json", data.raw("ship_abilities.json"))?["ships"]
+                .take(),
+            exchange_rate: named("prices.json", data.raw("prices.json"))?["exchange_rate"]
+                .as_f64()
+                .unwrap_or(100.0),
+            box_worth: Mutex::default(),
             links,
             settings,
             aliens: HashMap::new(),

@@ -47,7 +47,7 @@ type Updates<'a> = dyn FnMut(&mut Profile, &mut Random, &[String], &[i64]) -> Ve
 
 pub struct Qfc {
     /// `new_systems.json` `qfc`.
-    d: Value,
+    pub d: Value,
     /// `client_items.json` `items` (the ships' slot counts).
     client_items: Value,
 }
@@ -101,7 +101,7 @@ impl Qfc {
     }
 
     /// `ranges`: (first range, per-level increase, maximum) in percent.
-    fn ranges(&self, loot: &str, primary: bool) -> ((f64, f64), (f64, f64), f64) {
+    pub fn ranges(&self, loot: &str, primary: bool) -> ((f64, f64), (f64, f64), f64) {
         let interval = self.d["kinds"][loot]["interval"]
             .as_array()
             .cloned()
@@ -125,7 +125,7 @@ impl Qfc {
     }
 
     /// `cost`: Luminaflux from `lv` to `lv + 1` (`None` at the top level).
-    fn cost(&self, loot: &str, lv: i64) -> Option<i64> {
+    pub fn cost(&self, loot: &str, lv: i64) -> Option<i64> {
         if !(1..self.max_level()).contains(&lv) {
             return None;
         }

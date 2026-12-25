@@ -3,17 +3,19 @@
 //! The record `k` keeps OpenOrbit's fields; the mood, the relationships and the play style are held apart while the bot runs and go back into
 //! it in `save`.
 
-use crate::catalog::{Catalog, home};
+use crate::catalog::{Catalog, Currency, home};
 use crate::gear::{Values, new_gear};
 use crate::number;
 use crate::personality::{Emotion, Memory, Mood, clamp};
 use crate::playstyle::{PlayState, Style};
 use crate::rules::Profile;
+use crate::shopping::Candidate;
 use lo_core::pyjson;
 use lo_core::pyrandom::Random;
 use lo_core::pytime;
 use lo_save::truthy;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -88,6 +90,16 @@ pub struct Bot {
     pub events: Vec<Value>,
     /// Credits won since the last clan tax.
     pub clan_income: i64,
+    /// The Precision Targeter runs until then.
+    pub targeter_until: f64,
+    /// The next look at the Assembly, and at the designs.
+    pub(crate) next_assembly: f64,
+    pub(crate) next_look: f64,
+    /// What the shop offers it, until its equipment changes.
+    pub(crate) candidates: Option<Vec<Candidate>>,
+    /// Parts of a round spent or won, by item.
+    pub(crate) spent_parts: HashMap<String, f64>,
+    pub(crate) won_parts: HashMap<String, f64>,
     value: Option<Values>,
     fractions: [f64; 4],
 }
@@ -187,6 +199,12 @@ impl Bot {
             refit: false,
             events: Vec::new(),
             clan_income: 0,
+            targeter_until: 0.0,
+            next_assembly: 0.0,
+            next_look: 0.0,
+            candidates: None,
+            spent_parts: HashMap::new(),
+            won_parts: HashMap::new(),
             value: None,
             fractions: [0.0; 4],
             k,
@@ -206,7 +224,7 @@ impl Bot {
         self.k["name"].as_str().unwrap_or_default()
     }
 
-    fn int(&self, key: &str) -> i64 {
+    pub(crate) fn int(&self, key: &str) -> i64 {
         self.k[key].as_i64().unwrap_or(0)
     }
 
@@ -236,6 +254,11 @@ impl Bot {
 
     pub fn gear(&self) -> &Value {
         &self.k["gear"]
+    }
+
+    /// The credits or the uridium.
+    pub fn money(&self, currency: Currency) -> f64 {
+        self.int(currency.key()) as f64
     }
 
     /// Has it joined the server? Pilots of a growing pack come one by one.
@@ -327,6 +350,7 @@ impl Bot {
 
     pub fn loadout_changed(&mut self) {
         self.value = None;
+        self.candidates = None;
         self.refit = self.embodied;
     }
 
@@ -408,7 +432,7 @@ impl Bot {
         }
     }
 
-    pub fn pay(&mut self, currency: crate::catalog::Currency, amount: f64) -> bool {
+    pub fn pay(&mut self, currency: Currency, amount: f64) -> bool {
         let key = currency.key();
         let has = self.int(key);
         if (has as f64) < amount {

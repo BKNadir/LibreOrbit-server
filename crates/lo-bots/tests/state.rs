@@ -1,45 +1,12 @@
 //! The bots' records and play styles against OpenOrbit's (`tests/data/state.json`, written by `tools/bots_diff/gen_state.py`): forty-five pilots
 //! taken through drawn sessions, practice, rewards, events and deaths, with everything they answer after each step.
 
-use lo_bots::bot::{Bot, Clock, Gain, Pack};
-use lo_bots::catalog::{Catalog, Currency};
-use lo_bots::rules::Profile;
-use lo_core::Layout;
-use lo_core::settings::Settings;
-use lo_data::GameData;
-use lo_game::map_links::MapLinks;
+mod common;
+
+use common::{World, check, num};
+use lo_bots::bot::{Bot, Gain};
+use lo_bots::catalog::Currency;
 use serde_json::{Value, json};
-use std::path::Path;
-use std::sync::Arc;
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or_else(|| panic!("no number: {v}"))
-}
-
-/// Equal, numbers within 1e-9; a missing field is an empty one.
-fn check(rust: &Value, python: &Value, at: &str) {
-    match (rust, python) {
-        (Value::Number(_), Value::Number(_)) => {
-            let (a, b) = (num(rust), num(python));
-            let close = (a - b).abs() <= 1e-9 * b.abs().max(1.0);
-            assert!(close, "{at}: rust {a}, python {b}");
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            assert_eq!(a.len(), b.len(), "{at}: rust {rust}, python {python}");
-            for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                check(a, b, &format!("{at}[{i}]"));
-            }
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            for k in a.keys().chain(b.keys()) {
-                let missing = &Value::Null;
-                let of = |o: &serde_json::Map<String, Value>| o.get(k).unwrap_or(missing).clone();
-                check(&of(a), &of(b), &format!("{at}.{k}"));
-            }
-        }
-        _ => assert_eq!(rust, python, "{at}"),
-    }
-}
 
 fn answers(b: &mut Bot, asked: &Value) -> Value {
     let now = b.now();
@@ -148,22 +115,9 @@ fn pilots_live_like_openorbits() {
     // SAFETY: this binary has one test and nothing has read the time zone yet.
     unsafe { std::env::set_var("TZ", "Europe/Paris") };
     let expected: Value = serde_json::from_str(include_str!("data/state.json")).unwrap();
-    let layout = Layout::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    let data = GameData::new(layout.data.clone(), None);
-    let settings = Arc::new(Settings::unbound());
-    let links = Arc::new(MapLinks::load(&data).unwrap());
-    let catalog = Arc::new(Catalog::load(&layout, &data, links, settings.clone()).unwrap());
-    let ranks = data.load("ranks.json").unwrap();
+    let world = World::load();
     for (n, p) in expected["pilots"].as_array().unwrap().iter().enumerate() {
-        let clock = Clock::simulated(num(&p["begin"]));
-        let pack = Pack {
-            catalog: catalog.clone(),
-            rules: Arc::new(Profile::new(&p["pack"], &settings)),
-            permission: Arc::new(p["permission"].clone()),
-            clock: clock.clone(),
-        };
-        let points = |ship: &str| ranks["ship_points"][ship]["points"].as_i64().unwrap_or(0);
-        let mut b = Bot::new(p["k"].clone(), pack, points);
+        let (mut b, clock) = world.pilot(p);
         for (i, s) in p["steps"].as_array().unwrap().iter().enumerate() {
             let (op, a) = (s[0].as_str().unwrap(), &s[1]);
             let at = format!("pilot {n}, step {i} ({op} {a})");

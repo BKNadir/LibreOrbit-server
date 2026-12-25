@@ -1711,3 +1711,14 @@ talents, goûts, manies, façon de dépenser, apprentissage, motivation, session
 fiche à l'enregistrement.
 
 Vérification : `crates/lo-bots/tests/state.rs`, 45 pilotes suivis sur 45 étapes chacun, toutes les réponses comparées après chaque étape.
+
+### Économie des bots (`weapons`, `extras`, `modules`, `particles`, `progression`, `lab`, `skylab`, `technology`, `loot`, `builds`, `appearance`, `pet`, `goals/shopping`)
+
+Munitions et réapprovisionnement, extras et CPU, modules de vaisseau, noyaux quantiques et Hyperforge, armes à particules, arbre de
+compétences, améliorations, raffinage et laboratoire, Skylab, technologies, lance-roquettes, coffres à clé, assemblage, hangar et vaisseau
+souhaité, apparence, P.E.T., choix des achats. Les tirages qu'OpenOrbit fait avec le générateur global se font ici avec celui du pilote.
+
+Restent à porter de ces fichiers : l'usage en combat sur la carte (`particles.fire`, capacités), les plans de groupe de `builds`, les raids
+Black Light et le Palladium.
+
+Vérification : `crates/lo-bots/tests/economy.rs`, 48 pilotes sur 60 étapes chacun, réponses et fiches identiques.

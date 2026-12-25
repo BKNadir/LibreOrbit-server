@@ -55,7 +55,7 @@ pub struct Outfit {
 }
 
 /// `{loot: count}` of a kind of item.
-fn counts<'a>(gear: &'a Value, kind: &str) -> impl Iterator<Item = (&'a String, i64)> {
+pub(crate) fn counts<'a>(gear: &'a Value, kind: &str) -> impl Iterator<Item = (&'a String, i64)> {
     gear[kind]
         .as_object()
         .into_iter()
@@ -63,7 +63,7 @@ fn counts<'a>(gear: &'a Value, kind: &str) -> impl Iterator<Item = (&'a String, 
         .map(|(k, n)| (k, n.as_i64().unwrap_or(0)))
 }
 
-fn list(v: &Value) -> &[Value] {
+pub(crate) fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -77,6 +77,14 @@ fn add(out: &mut Effects, key: &str, v: f64) {
 
 fn effect(e: &Effects, key: &str) -> f64 {
     e.get(key).map_or(0.0, number)
+}
+
+/// How much the effects help in a fight.
+pub(crate) fn weight(e: &Effects) -> f64 {
+    let gains = e
+        .iter()
+        .filter(|(k, _)| !["ep", "honor"].contains(&k.as_str()));
+    gains.map(|(_, v)| number(v)).sum()
 }
 
 /// The geometric mean of the damage per second and the effective hit points.
@@ -151,7 +159,7 @@ impl Catalog {
     }
 
     /// The set's bonus when every drone has the same design.
-    fn drone_set(&self, gear: &Value) -> &Value {
+    pub(crate) fn drone_set(&self, gear: &Value) -> &Value {
         let n = counts(gear, "drone").map(|(_, n)| n).sum::<i64>().max(0) as usize;
         let all = list(&gear["drone_design"]["design"]);
         let all = &all[..n.min(all.len())];
@@ -254,7 +262,7 @@ impl Catalog {
 
     // ------------------------------------------------------------ ship modules and Quantum Fluid Cores
     /// A module's effects on this ship, `None` when it does not count there.
-    fn module_effect(&self, m: &Value, ship: &str) -> Option<Effects> {
+    pub(crate) fn module_effect(&self, m: &Value, ship: &str) -> Option<Effects> {
         let info = self.modules.info(m["loot"].as_str()?)?;
         let on = |ships: &Value| list(ships).iter().any(|s| s == ship);
         if info.get("unstable").is_none() {
@@ -283,10 +291,7 @@ impl Catalog {
             };
             let kind = m["loot"].as_str().and_then(|l| self.modules.kind(l));
             let kind = kind.unwrap_or_default();
-            let gains = e
-                .iter()
-                .filter(|(k, _)| !["ep", "honor"].contains(&k.as_str()));
-            let weight: f64 = gains.map(|(_, v)| number(v)).sum();
+            let weight = weight(&e);
             match best.iter_mut().find(|b| b.0 == kind) {
                 Some(b) if weight > b.1 => (b.1, b.2) = (weight, e),
                 Some(_) => {}

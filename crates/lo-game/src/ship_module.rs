@@ -147,6 +147,11 @@ impl ShipModules {
         self.modules["modules"].get(loot)
     }
 
+    /// Every module, in the file's order.
+    pub fn all(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.modules["modules"].as_object().into_iter().flatten()
+    }
+
     /// `all_ships`: the server's ships, sorted, without the moderator ships.
     pub fn all_ships(&self) -> &[String] {
         &self.ships
@@ -188,7 +193,7 @@ impl ShipModules {
     }
 
     /// `restab(loot)`: the series' refund, reroll charge and number of rights.
-    fn restab(&self, loot: &str) -> Value {
+    pub fn restab(&self, loot: &str) -> Value {
         self.info(loot)
             .and_then(|i| i.get("unstable"))
             .and_then(|u| u.get("restabilize"))
