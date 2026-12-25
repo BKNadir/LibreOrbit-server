@@ -1687,3 +1687,10 @@ mêmes prix, règles et compteurs, et le client reçoit aussi les réponses. `?r
 l'abonnement aux boosters (achat, arrêt, renouvellement toutes les 5 s, pause faute d'argent ; le renouvellement n'est pas comparé), le prix
 des emplacements du P.E.T., la munition choisie des CPU d'achat automatique, le niveau 1 des équipements du P.E.T., le refus d'un niveau trop
 haut en boutique, et l'argent écrit en nombre décimal dans la sauvegarde.
+
+## Bots : langues, noms et personnalités (`bot/language_data.py`, `name_style.py`, `personality.py`)
+
+Premier morceau de `lo-bots` : effectif d'un pack (nom, compagnie, archétype, traits, habitudes, style d'écriture), humeur, mémoire des
+autres pilotes, fuseau horaire et heures de jeu. Rien n'est encore branché au serveur : les bots n'apparaissent pas en jeu.
+
+Vérification : `crates/lo-bots/tests/personality.rs`, mêmes graines qu'OpenOrbit (effectifs, noms décorés, humeurs, mémoires, choix).

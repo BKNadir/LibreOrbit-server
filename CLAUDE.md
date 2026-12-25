@@ -73,6 +73,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Clan Battle Stations: `tools/cbs_diff/compare.py`, same arguments (modules, building, deflector, a siege, repairs, the clan's log and ranking;
     `--prime` for the aliens' raid at 19 h); two days of one pilot's asteroids with one seed in `crates/lo-game/tests/cbs_run.rs`
     (fixture from `tools/cbs_diff/gen_fixture.py`);
+  * bots: `crates/lo-bots/tests/personality.rs` (names, rosters, moods, memories and habits with the same seeds; fixture from
+    `tools/bots_diff/gen_personality.py`);
   * changing ship: `tools/hangar_diff/compare.py`, same arguments (a ship left on the same map or on another one, a new appearance, the ship
     warp for a voucher, its refusals and its cancelation; about 90 s);
   * the panel's game menus: `tools/panel_diff/channel_compare.py`, same arguments (Shop, Hangar, Skylab, Auction and Season pages, every operation and

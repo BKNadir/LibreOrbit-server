@@ -24,6 +24,10 @@ official CDN on first request are added to `cdn/` locally and are not part of th
 | --- | --- |
 | `protocol_read.json` | MIT (OpenOrbit). Copied unchanged from OpenOrbit (`server/data/`). OpenOrbit extracts it from the DarkOrbit Unity client 1.1.120 (fork commit `af7c006`). SHA-256 `402bb1f24ed6ea887fecfb77593a6bc9a6a97fc0ac4861d42d4398b3588533d2`. |
 
+## Bots' languages (`crates/lo-bots/languages/`)
+
+Unchanged copies of OpenOrbit's `server/bot/languages/` (MIT) at the commit above.
+
 ## OpenOrbit's panel interface (`frontend/openorbit/`)
 
 `frontend/openorbit/index.html` is OpenOrbit's (MIT) adapted for LibreOrbit; `frontend/openorbit/libreorbit.js` is

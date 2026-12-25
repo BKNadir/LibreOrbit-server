@@ -10,6 +10,8 @@ const M: usize = 397;
 pub struct Random {
     mt: [u32; N],
     index: usize,
+    /// `gauss` draws two numbers at a time: the second one waits here.
+    spare: Option<f64>,
 }
 
 impl std::fmt::Debug for Random {
@@ -71,7 +73,11 @@ impl Random {
             k -= 1;
         }
         mt[0] = 0x8000_0000;
-        Random { mt, index: N }
+        Random {
+            mt,
+            index: N,
+            spare: None,
+        }
     }
 
     /// `random.Random(n)` for a non-negative integer (Python uses the absolute value).
@@ -130,6 +136,17 @@ impl Random {
         let a = self.next_u32() >> 5;
         let b = self.next_u32() >> 6;
         (f64::from(a) * 67108864.0 + f64::from(b)) * (1.0 / 9007199254740992.0)
+    }
+
+    /// `gauss(mu, sigma)`.
+    pub fn gauss(&mut self, mu: f64, sigma: f64) -> f64 {
+        let z = self.spare.take().unwrap_or_else(|| {
+            let angle = self.random() * std::f64::consts::TAU;
+            let radius = (-2.0 * (1.0 - self.random()).ln()).sqrt();
+            self.spare = Some(angle.sin() * radius);
+            angle.cos() * radius
+        });
+        mu + z * sigma
     }
 
     /// `getrandbits(k)` for k <= 64.

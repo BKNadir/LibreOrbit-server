@@ -1,0 +1,661 @@
+{
+ "code": "tr",
+ "name": "Türkçe",
+ "weight": 20,
+ "names": {
+  "parts": {
+   "first_name": [
+    "Emre",
+    "Mert",
+    "Burak",
+    "Can",
+    "Efe",
+    "Arda",
+    "Baran",
+    "Deniz",
+    "Eren",
+    "Yigit",
+    "Onur",
+    "Serkan",
+    "Tolga",
+    "Umut",
+    "Volkan",
+    "Hakan",
+    "Cem",
+    "Ozan",
+    "Kerem",
+    "Alper",
+    "Batu",
+    "Sinan",
+    "Murat",
+    "Furkan",
+    "Selim",
+    "Berk",
+    "Ege",
+    "Mehmet",
+    "Ahmet",
+    "Mustafa",
+    "Ali",
+    "Ayse",
+    "Elif",
+    "Zeynep",
+    "Ece",
+    "Selin",
+    "Merve",
+    "Cagri",
+    "Taylan",
+    "Oguz",
+    "Koray"
+   ],
+   "word": [
+    "Kurt",
+    "Bozkurt",
+    "Kartal",
+    "Sahin",
+    "Atmaca",
+    "Kaplan",
+    "Aslan",
+    "Pars",
+    "Yildiz",
+    "Kara",
+    "Demir",
+    "Celik",
+    "Firtina",
+    "Yildirim",
+    "Simsek",
+    "Ates",
+    "Ejder",
+    "Golge",
+    "Hayalet",
+    "Avci",
+    "Savasci",
+    "Akinci",
+    "Korsan",
+    "Komutan",
+    "Reis",
+    "Pasa",
+    "Sultan",
+    "Han",
+    "Bey",
+    "Tufan",
+    "Volkan",
+    "Kasirga",
+    "Gokturk",
+    "Alparslan",
+    "Kizil",
+    "Mavi",
+    "Gece",
+    "Uzay"
+   ],
+   "adjective": [
+    "Kara",
+    "Kizil",
+    "Deli",
+    "Yalniz",
+    "Asi",
+    "Sessiz",
+    "Olumsuz"
+   ],
+   "suffix": [
+    "TR",
+    "Tr",
+    "_TR",
+    "Turk",
+    "_tr"
+   ],
+   "separator": [
+    "",
+    "_",
+    "."
+   ],
+   "number": [
+    "1",
+    "7",
+    "13",
+    "23",
+    "34",
+    "35",
+    "06",
+    "16",
+    "41",
+    "42",
+    "61",
+    "69",
+    "77",
+    "88",
+    "99",
+    "007",
+    "123",
+    "1903",
+    "1905",
+    "1907",
+    "1453",
+    "2000",
+    "2003",
+    "2005",
+    "2010",
+    "666",
+    "777",
+    "1923",
+    "01",
+    "07",
+    "27",
+    "33",
+    "38",
+    "55",
+    "21"
+   ]
+  },
+  "patterns": [
+   [
+    25,
+    "{first_name}{number}"
+   ],
+   [
+    20,
+    "{word}{separator}{number}"
+   ],
+   [
+    15,
+    "{word}{word}"
+   ],
+   [
+    12,
+    "{first_name_k}{separator}{word_k}"
+   ],
+   [
+    10,
+    "{adjective}{word}"
+   ],
+   [
+    8,
+    "{word}{suffix}"
+   ],
+   [
+    10,
+    "{first_name}{word}{number?}"
+   ]
+  ]
+ },
+ "templates": {
+  "banter_kill": ["{name} üsse yolladım lol", "{name} ninem daha iyi uçar", "başka isteyen? {name} payını aldı", "{name} oyunu sil bence", "{map}'de {name} kestim, sıradaki", "{name} onur için teşekkürler"],
+  "banter_harsh": ["ağla biraz daha", "her gün kestiğim adam konuşuyor", "4-4'e gel de orda söyle", "konuşma kapış", "lol rüyanda", "yazmaya devam, nişanın düzelmez"],
+  "banter_company": ["{company} bedava onur", "{company} yine üste saklanıyor", "{company} nerde? korktunuz mu", "{company} kendi haritasını tutamıyor", "bütün gece {company} kestik ez"],
+  "banter_player": ["{name} nerde saklanıyorsun", "{name} cesaretin varsa {map}'ye gel", "hala seni bekliyorum {name}", "{name} üs seni sonsuza kadar korumaz"],
+  "mod_warning_caps": ["{name} lütfen büyük harf yok", "{name} capsi kapat lütfen", "{name} bağırmaya gerek yok, caps kapat"],
+  "mod_warning_flood": ["{name} spam yapma lütfen", "{name} sohbeti doldurma lütfen", "{name} yavaş, flood yok"],
+  "mod_warning_insult": ["{name} saygılı ol lütfen", "{name} hakaret yok, uyarı", "{name} ağzını topla lütfen"],
+  "mod_warning_ads": ["{name} link ve reklam yok", "{name} reklam yasak", "{name} sohbete link atma lütfen"],
+  "mod_mute": ["{name} {min} dk susturuldu", "{name} uyarılmıştın, {min} dk sustur", "{name} susturuldu ({min} dk), temiz tutalım"],
+  "mod_ban": ["{name} çok susturma, {hour} saat sohbet yasağı", "{name} {hour} saat sohbet yasağı", "{name} {hour} saat sohbet yok"],
+  "mod_rules": ["hatırlatma: büyük harf, spam, hakaret, reklam yok. iyi oyunlar", "sohbet kuralları: saygı, spam yok, link yok", "sohbeti temiz tutalım lütfen"],
+  "order_done": ["tamamdır", "ok başkan", "anlaşıldı", "hallediyorum", "emredersin", "yoldayım", "tmm yapıyorum"],
+  "order_refuse": ["şu an olmaz", "meşgulüm kusura bakma", "şimdi değil", "bunu bitireyim sonra", "çok yorgunum, sonra"],
+  "order_hunt": ["{name} avda", "tamam, {name}'i arıyorum", "{name} yandı", "anlaşıldı, {name}'in peşindeyim", "{name}'i bulurum"],
+  "order_clan_focus": ["o zaman {clan}'a odaklanıyorum", "tamam önce {clan}", "{clan} öncelik, anlaşıldı", "anlaşıldı, {clan}"],
+  "order_no_base": ["daha istasyonumuz yok ki", "ne üssü? yok bizde", "cbs kurmadık daha"],
+  "battle_call": ["herkes {map}'ye, büyük savaş!", "hepiniz {map}'ye, düşman dolu", "{map} savaş var, çabuk gelin", "herkes {map}'ye lazım"],
+  "admin_apology": ["pardon {name}, bi daha olmaz", "tamam {name} anladım, kusura bakma", "özür dilerim, kesiyorum", "ok gm sorry", "tamamdır, düzeltiyorum"],
+  "admin_greeting": ["selam {name} o/", "gm geldi, selamlar", "selam admin", "hoş geldin {name}"],
+  "admin_saw": ["{map} de gm var dikkat", "arkadaşlar {map} de admin dolaşıyor", "gm gördüm {map}", "ufo gibi bi gemi var {map} de, admin bu"],
+  "war_declared": [
+   "[{tag}] ile savaştayız, görünce vurun",
+   "{clan} savaş ilanı aldı :)",
+   "[{tag}] hazır olun"
+  ],
+  "alliance": [
+   "[{tag}] ile ittifak yaptık",
+   "{clan} artık müttefik, vurmayın",
+   "[{tag}] dostumuz artık"
+  ],
+  "peace": [
+   "[{tag}] ile barış",
+   "savaş bitti, gg {clan}",
+   "barış yaptık"
+  ],
+  "witness_boss": [
+   "gg {who}",
+   "temiz kesti",
+   "boss gitti :D",
+   "eline sağlık {who}",
+   "ben de vuracaktım :(",
+   "iyi kestin"
+  ],
+  "witness_death": [
+   "rip {name}",
+   "geçmiş olsun {name}",
+   "oof",
+   "f",
+   "tamir edip gel {name}"
+  ],
+  "i_killed_boss": [
+   "bossu kestim :)",
+   "boss düştü",
+   "güzel loot geldi"
+  ],
+  "mail_welcome": [
+   "[{tag}] klanına hoş geldin! sorun olursa yaz",
+   "hoş geldin, klan sohbetine de uğra",
+   "aramıza hoş geldin, birlikte kasarız"
+  ],
+  "mail_group_yes": [
+   "olur, oyunda görünce davet at",
+   "tabi, ikimiz de girince inv at",
+   "olur, akşam girince yaz bana"
+  ],
+  "mail_group_no": [
+   "bu ara solo kasıyorum, kusura bakma",
+   "şu an olmaz, görevlerim var",
+   "bu hafta pek vaktim yok"
+  ],
+  "mail_reply": [
+   "mesajını gördüm, oyunda yaz",
+   "selam, aldım mesajını",
+   "tmm, oyunda konuşuruz"
+  ],
+  "duel_accept": [
+   "{map} gel bekliyorum",
+   "tamam {map}, hazır ol",
+   "gel {map} görelim seni"
+  ],
+  "duel_same": [
+   "aynı firmadayız kanka",
+   "kendi firmamı vurmam",
+   "aynı taraftayız :D"
+  ],
+  "duel_refuse": [
+   "şu an olmaz",
+   "sonra belki",
+   "uğraşamam şimdi"
+  ],
+  "private_greeting": [
+   "selam {name} hoş geldin",
+   "oo {name} naber",
+   "{name} geldin mi",
+   "selam kanka"
+  ],
+  "private_group": [
+   "{map} kasıyorum, gruplaşalım mı?",
+   "görev yapcam, gelir misin?",
+   "grup olalım mı {name}?"
+  ],
+  "private_chat": [
+   "nasıl gidiyor?",
+   "yeni bişey aldın mı?",
+   "hala kasıyor musun?"
+  ],
+  "group_banter": [
+   "nereye gidiyoruz?",
+   "güzel kestik",
+   "bi tamir olayım",
+   "şu bossa bakalım mı?",
+   "iyi gidiyor"
+  ],
+  "pm_reply": [
+   "naber, ne lazım?",
+   "buradayım, söyle",
+   "selam, yazdın?"
+  ],
+  "inv_me": [
+   "inv at",
+   "davet at bana",
+   "sen at daveti",
+   "inv me",
+   "at davet geliyorum"
+  ],
+  "invite_sent": [
+   "attım davet",
+   "davet geldi mi",
+   "inv attım",
+   "tmm attım"
+  ],
+  "already_in_group": [
+   "zaten gruptayım",
+   "grubum var şu an",
+   "başka grupla kasıyorum"
+  ],
+  "clan_apply": [
+   "[{tag}] başvur",
+   "[{tag}] başvur kabul ederim",
+   "bizim klana başvur [{tag}]"
+  ],
+  "clan_member": [
+   "[{tag}] klanındayım, liderimiz {leader}",
+   "[{tag}] e başvur, {leader} bakıyor başvurulara"
+  ],
+  "no_clan": [
+   "klanım yok",
+   "klansızım şu an",
+   "bilmiyorum klan arıyorum ben de"
+  ],
+  "applied_to_clan": [
+   "başvurdum",
+   "tmm başvurdum",
+   "başvurdum kabul et"
+  ],
+  "clan_apply_friend": [
+   "{name} geçen gün bana yardım etti, sizinle uçuyor. {clan} klanına katılmak isterim",
+   "selam, {name} zor bir kavgada beni kurtarmıştı. sizinle uçmak istiyorum, lvl {lv}",
+   "{name} bana destek olmuştu, ben de katılayım dedim. lvl {lv}, {style}",
+   "{name} bir keresinde yardım etmişti, iyi şeyler duydum. {clan}'a katılabilir miyim?"
+  ],
+  "clan_apply_group": [
+   "{name} ile birkaç kez grup olduk, çok iyi pilot. {clan}'a katılmak istiyorum, lvl {lv}",
+   "{name} ile uçmuştum, keyifliydi. böyle bir klan arıyorum. {style}",
+   "{name} iyi bir kanat adamı, umarım beni de alırsınız. lvl {lv}"
+  ],
+  "clan_apply_pvp": [
+   "lvl {lv}, çoğunlukla pvp, aktif bir klan arıyorum",
+   "lvl {lv} pvp oyuncusuyum, birlikte avlanacak insan arıyorum. her gün çevrimiçiyim",
+   "pvp klanı arıyorum, kavgadan anlarım. lvl {lv}"
+  ],
+  "clan_apply_pve": [
+   "lvl {lv}, çoğunlukla pve ve görev, samimi bir klan arıyorum",
+   "yeni sayılırım (lvl {lv}), sohbet edip birlikte farm yapacak bir klan arıyorum",
+   "lvl {lv}, görev ve farm yapıyorum, birlikte takılacak insanlar arıyorum"
+  ],
+  "used_in_gate": ["kapıdayım", "galaksi kapısındayım", "kapı yapıyorum şu an"],
+  "used_in": [
+   "{map} deyim",
+   "{map}",
+   "{map} da kasıyorum"
+  ],
+  "coming": [
+   "geliyorum",
+   "tmm geliyorum {map}",
+   "yoldayım"
+  ],
+  "cant_come": [
+   "gelemem oraya",
+   "oraya giremiyorum",
+   "şu an gelemem"
+  ],
+  "order_break": [
+   "çok ölüyorum, tamir edip geliyorum",
+   "brb gemiyi toparlıyorum",
+   "bana ağır geldi, birazdan dönerim",
+   "mola lazım, geleceğim"
+  ],
+  "friend_done": [
+   "ekledim",
+   "tmm ekledim",
+   "attım istek"
+  ],
+  "greeting": [
+   "selam",
+   "slm herkese",
+   "merhaba",
+   "sa",
+   "selamlar",
+   "iyi akşamlar",
+   "kimler var",
+   "günaydın millet"
+  ],
+  "level": [
+   "{level} oldum sonunda",
+   "lvl {level} :D",
+   "yeni level geldi {level}",
+   "level {level} oldum"
+  ],
+  "new_ship": [
+   "{ship} aldım sonunda",
+   "yeni gemi: {ship} :)",
+   "{ship} geldi beyler",
+   "sonunda {ship}"
+  ],
+  "i_killed": [
+   "gg",
+   "gg wp",
+   "ez",
+   "kolay oldu",
+   "bir dahakine",
+   "yine gel",
+   "gg :)"
+  ],
+  "died": [
+   "gg",
+   "şanslıydın",
+   "rövanş?",
+   "bekle sen",
+   "tamir bitsin görüşürüz",
+   "ya lag yaptı",
+   "iyi oynadın"
+  ],
+  "died_angry": [
+   "seni bulcam",
+   "unutmicam bunu",
+   "hep zayıfları mı vuruyorsun",
+   "klanla gelirim"
+  ],
+  "group_search": [
+   "{map} grup var mı",
+   "grup arıyorum {map}",
+   "kim {map} da kasıyor",
+   "birlikte görev yapan?"
+  ],
+  "clan_recruit": [
+   "[{tag}] {clan} üye alıyor, lvl {level}+ başvurun",
+   "{clan} klanına aktif oyuncular aranıyor",
+   "[{tag}] alım var pm"
+  ],
+  "trade": [
+   "müzayedede {item} kimse almasın :D",
+   "açık artırma yine pahalı",
+   "kredi kasmak için en iyi yer neresi"
+  ],
+  "general": [
+   "bu event ne zaman bitiyor",
+   "x-4 te npc çok",
+   "kimse yok mu",
+   "döndüm, ne kaçırdım",
+   "bugün {map} da çok uzaylı var",
+   "kasmaktan biraz mola lazım",
+   "{map} da dolanıyorum, olay yok",
+   "sakin harita da güzel şey",
+   "laboratuvar yükseltmesini deneyen var mı",
+   "{level} level oldum hala ne yaptığımı bilmiyorum :D",
+   "avlanmak için güzel bir gece"
+  ],
+  "exit": [
+   "bb",
+   "ben kaçtım",
+   "görüşürüz",
+   "yatıyorum iyi geceler",
+   "bye"
+  ],
+  "reply_greeting": [
+   "as",
+   "selam",
+   "slm",
+   "merhaba {name}",
+   "hoş geldin",
+   "selam knk"
+  ],
+  "reply_question": [
+   "bilmem",
+   "emin değilim",
+   "bence evet",
+   "sanmam",
+   "wikide yazıyordu",
+   "bilmiyorum valla",
+   "olabilir"
+  ],
+  "reply_yes": [
+   "tamam geliyorum",
+   "olur",
+   "geliyorum",
+   "tmm bekle",
+   "yoldayım",
+   "ok"
+  ],
+  "reply_no": [
+   "şu an olmaz",
+   "meşgulüm",
+   "sonra",
+   "görevdeyim",
+   "yok sağol",
+   "kusura bakma"
+  ],
+  "reply_insult": [
+   "sensin",
+   "tamam",
+   "ok",
+   "konuşma gel savaş",
+   ":)"
+  ],
+  "thanks": [
+   "sağol",
+   "tşk",
+   "eyvallah",
+   "teşekkürler"
+  ],
+  "going_to_help": [
+   "{map} geliyorum",
+   "yoldayım {map}",
+   "dayan geliyorum",
+   "kaç kişiler"
+  ],
+  "call_help": ["yardım {map}! saldırıya uğruyorum", "{map} yardım lazım", "{map} yardım pls, üstümdeler"],
+  "ask_strong_help": ["selam {name}, yardım eder misin? gruba davet ettim", "{name} güçlü görünüyorsun, yardım eder misin?"],
+  "group_lead_order": ["herkes benimle {map}, burada farm", "grup: bende toplanın, {map}", "beraber kalalım, {map} avlanıyoruz"],
+  "group_lead_refuse": ["bana göre değil, ayrılıyorum", "yok, kendi işime bakıyorum. bay", "kusura bakma, başka planım var"],
+  "group_kick_reckless": ["{name}, sürekli ölüyorsun, gruptan çık", "{name} çıkarıldı: bir dahakine talimatlara uy"],
+  "group_stay_close": ["{name}, yanımda kal", "{name} öne atılma, arkamda kal"],
+  "clan_ranks": ["Subay|Kıdemli|Üye|Acemi", "Komutan|Elit|Pilot|Çaylak", "Yüzbaşı|Teğmen|Er|Acemi Er", "Başkan Yardımcısı|Kıdemli Üye|Üye|Deneme"],
+  "clan_rank_coleader": ["Lider yardımcısı", "Sağ kol", "İkinci lider"],
+  "clan_description_focus_pvp": ["{clan} [{tag}] - PvP klanı. düşmanı haritasında avlarız", "[{tag}] {clan}: savaş, onur, PvP. korkak yok", "{clan} aktif PvP klanı, 4-x bizim"],
+  "clan_description_focus_pve": ["{clan} [{tag}] - görev ve kasma klanı, birlikte gelişiyoruz", "[{tag}] {clan}: PvE, kapılar, görevler. yardımlaşma önce", "{clan} rahat bir klan, kasıp gelişiyoruz"],
+  "clan_description_focus_cbs": ["istasyonumuz: {station}. savunmaya herkes gelir", "{station} bizim, koruyoruz"],
+  "clan_description_rules": ["kurallar: aktif ol, klan sohbetine yaz, üyelere saldırma", "vergi düşük, saygı şart, haftada birkaç gün aktif ol", "klan arkadaşını yalnız bırakma"],
+  "clan_description_recruiting": ["alım açık, en az {level}. seviye. başvur", "üye alıyoruz (lvl {level}+)", "başvurular açık, seviye {level} ve üstü"],
+  "clan_description_full": ["klan dolu, şimdilik alım yok", "alım kapalı"],
+  "clan_announce_alliance": ["{clan} ile ittifak kurduk, onlara saldırmak yok", "yeni müttefikimiz: {clan}"],
+  "clan_announce_non_aggression": ["{clan} ile saldırmazlık anlaşması yaptık", "{clan} ile barış anlaşması var, saldırmıyoruz"],
+  "clan_announce_war": ["{clan} ile savaştayız! gördüğünüz yerde vurun", "SAVAŞ: {clan}. herkes hazır olsun"],
+  "clan_announce_peace": ["{clan} ile savaş bitti", "{clan} ile barış yaptık, gg"],
+  "clan_announce_payout": ["haftanın ödemesi kasadan: {names}. teşekkürler", "en çok katkı verenlere ödeme yapıldı: {names}"],
+  "clan_money_ask": ["lider, {item} için {amount} kredim eksik, yardım eder misin?", "biri {item} için {amount} kr verebilir mi? vergiyle öderim", "lider, {item} için kasadan {amount} kredi?"],
+  "clan_money_yes": ["tamam {name}, {amount} kredi gönderildi", "oldu {name}, {amount} kr", "{name}: kasadan {amount} kredi, iyi kullan"],
+  "clan_money_no": ["kusura bakma {name}, şimdi olmaz", "hayır {name}, kasa istasyon için", "{name}, bu sefer olmaz, farm yapmaya devam"],
+  "clan_announce_target_cbs": ["bu haftanın hedefi: klan istasyonu. vergiyi verin, kasa dolsun", "istasyon için para topluyoruz, herkes kassın"],
+  "clan_announce_target_farm": ["bu hafta kasma ve görev haftası, seviye atlayın", "hedef: herkes bir seviye atlasın"],
+  "clan_announce_target_pvp": ["bu hafta PvP haftası, onur toplayın", "hedef: düşman firmayı 4-x'te avlamak"],
+  "clan_announce_cbs_race": ["{station} ({map}) için yarışa girdik, modüller kasadan", "{map} asteroidi {station}: istasyonu biz kuracağız"],
+  "clan_announce_cbs_built": ["istasyonumuz kuruldu: {station} ({map})! tebrikler", "{station} artık bizim, gg herkese"],
+  "clan_announce_cbs_destroyed": ["{station} ({map}) istasyonumuz yıkıldı. yeniden kuracağız", "{station} düştü, kasayı yeniden dolduralım"],
+  "clan_announce_cbs_attack": ["{station} saldırı altında! herkes {map}", "istasyona saldırı var, {map} toplanın"],
+  "clan_mail_war_subject": ["Savaş: {clan}"],
+  "clan_mail_war": ["{clan} ile savaş başladı. tek uçmayın, grup kurun, gördüğünüz yerde vurun. kaybettiğiniz gemiyi klan sohbetine yazın"],
+  "clan_mail_cbs_subject": ["İstasyon saldırı altında: {station}"],
+  "clan_mail_cbs": ["{station} istasyonumuz {map} haritasında vuruluyor. çevrimiçi olan herkes hemen gelsin"]
+ },
+ "dialogues": [
+  [
+   ["önce kalkan mı lazer mi?", "neyi önce geliştireyim, kalkan mı lazer mi?"],
+   ["önce lazer, sonra kalkan", "bence lazer", "önce kalkan, çok ölmek pahalı"],
+   ["tamam lazer o zaman, sağol", "eyw lazere gidiyorum"]
+  ],
+  [
+   ["boss çıktı mı?", "bugün boss gören var mı?"],
+   ["biraz önce {map} da gördüm", "{map} da yok, yazık"],
+   ["bakıcam, sağol", "eyw oraya gidiyorum"]
+  ],
+  [
+   ["ilk goliathımı ne zaman alcam ya", "goliathım hala yok, çok uzak"],
+   ["kasmaya devam, alırsın", "ben de çok uğraştım", "biriktir, değer"]
+  ],
+  [
+   ["{map} kasmak için iyi mi?", "{level} levelda nerede kasıyorsunuz?"],
+   ["{map} bana yetiyor", "ben {map} da kasıyorum, kalabalık değil"],
+   ["güzel, deniycem"]
+  ],
+  [
+   ["kapıları tek başına nasıl geçiyorsunuz?", "kapı için tüyo var mı?"],
+   ["iyi kalkan getir, dalgalara acele etme", "sakin ol, dalgalar arasında tamir et"]
+  ],
+  [
+   ["ne uçuyorsunuz?", "pve için en iyi gemi hangisi?"],
+   ["goliath tam gaz", "bütçeye bağlı aslında", "ben hala eski gemideyim lol"],
+   ["mantıklı", "aynen ben de"]
+  ],
+  [
+   ["drone almaya değer mi artık?", "ilk drone değer mi?"],
+   ["evet, hasar artışı belli oluyor", "daha değil, önce geminizi alın"]
+  ],
+  [
+   ["{map} da çok ölen var mı?", "{map} bugün bana zor geliyor"],
+   ["evet o uzaylılar acıtıyor", "geri çekil tamir et, ayıp değil"]
+  ],
+  [
+   ["laboratuvar ne kadar sürüyor?", "laboratuvar yükseltmesi cevhere değer mi?"],
+   ["cevher başına birkaç dakika, kuyruğa at", "en azından kalkan için değer"]
+  ],
+  [
+   ["gg millet, güzel seanstı", "tamam bu güzel bir tur oldu"],
+   ["gg", "gg, görüşürüz"]
+  ]
+ ],
+ "abbreviation": [
+  [
+   "selam",
+   "slm"
+  ],
+  [
+   "merhaba",
+   "mrb"
+  ],
+  [
+   "tamam",
+   "tmm"
+  ],
+  [
+   "teşekkürler",
+   "tşk"
+  ],
+  [
+   "geliyorum",
+   "gelyrm"
+  ],
+  [
+   "kardeşim",
+   "knk"
+  ],
+  [
+   "değil",
+   "diil"
+  ],
+  [
+   "ne haber",
+   "nbr"
+  ],
+  [
+   "bilmiyorum",
+   "bilmiom"
+  ]
+ ],
+ "ascii": {
+  "ç": "c",
+  "ğ": "g",
+  "ı": "i",
+  "ö": "o",
+  "ş": "s",
+  "ü": "u",
+  "Ç": "C",
+  "Ğ": "G",
+  "İ": "I",
+  "Ö": "O",
+  "Ş": "S",
+  "Ü": "U"
+ },
+ "ascii_ratio": 0.55,
+ "intent": {},
+ "reaction": {
+  "congrats": ["tebrikler", "tebrik ederim", "helal", "eline sağlık", "hayırlı olsun", "gözün aydın", "gratz"],
+  "farewell": ["görüşürüz", "iyi geceler", "bay bay", "ben kaçtım", "hadi ben kaçar", "kaçtım ben", "gidiyorum ben"],
+  "welcome_back": ["geldim", "döndüm", "tekrar geldim", "ben geldim", "geri geldim"],
+  "roll_call": ["kimse var mı", "kim var", "online olan", "aktif olan", "burada kimse", "kimse yok mu"],
+  "game": ["harita", "uzaylı", "görev", "gemi", "lazer", "kalkan", "uridyum", "kredi", "seviye", "klan", "dron", "drone", "boss", "kasma", "kasılır", "npc", "jeneratör", "portal", "kapı", "cephane"]
+ },
+ "harmful": ["kendini öldür", "kendini as", "intihar et", "geber", "gebersin", "öl de kurtul", "kanser ol", "orospu", "kahpe", "ibne", "tecavüz", "zenci", "hitler", "nazi"],
+ "harmful_exact": ["ölsene", "ölsen iyi olur"]
+}
