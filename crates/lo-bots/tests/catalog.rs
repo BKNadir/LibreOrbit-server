@@ -5,6 +5,7 @@ use lo_bots::catalog::{Catalog, Currency};
 use lo_core::Layout;
 use lo_core::settings::Settings;
 use lo_data::GameData;
+use lo_game::event_calendar::EventCalendar;
 use lo_game::map_links::MapLinks;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -17,7 +18,9 @@ static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
     let layout = Layout::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let data = GameData::new(layout.data.clone(), None);
     let links = Arc::new(MapLinks::load(&data).unwrap());
-    Catalog::load(&layout, &data, links, Arc::new(Settings::unbound())).unwrap()
+    let settings = Arc::new(Settings::unbound());
+    let calendar = Arc::new(EventCalendar::load(&data, settings.clone()).unwrap());
+    Catalog::load(&layout, &data, links, settings, calendar).unwrap()
 });
 
 fn list(v: &Value) -> &[Value] {

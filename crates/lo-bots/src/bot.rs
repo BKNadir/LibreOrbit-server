@@ -56,6 +56,10 @@ pub struct Pack {
     /// What the pack lets its bots do; what is not named is allowed.
     pub permission: Arc<Value>,
     pub clock: Clock,
+    /// How fast each company's bots progress.
+    pub speed: [f64; 3],
+    /// The simple mode: its bots stay on their map.
+    pub simple: bool,
 }
 
 /// Amounts of EP, credits, uridium and honor.
@@ -65,6 +69,30 @@ pub struct Gain {
     pub credits: f64,
     pub uridium: f64,
     pub honor: f64,
+}
+
+impl Gain {
+    /// `{ep, credits, uridium, honor}`.
+    pub fn of(v: &Value) -> Gain {
+        let mut out = Gain::default();
+        out.add(v, 1.0);
+        out
+    }
+
+    /// Adds `n` times the reward of the data.
+    pub(crate) fn add(&mut self, v: &Value, n: f64) {
+        self.ep += number(&v["ep"]) * n;
+        self.credits += number(&v["credits"]) * n;
+        self.uridium += number(&v["uridium"]) * n;
+        self.honor += number(&v["honor"]) * n;
+    }
+
+    pub(crate) fn sum(&mut self, g: &Gain) {
+        self.ep += g.ep;
+        self.credits += g.credits;
+        self.uridium += g.uridium;
+        self.honor += g.honor;
+    }
 }
 
 pub struct Bot {
@@ -100,6 +128,8 @@ pub struct Bot {
     /// Parts of a round spent or won, by item.
     pub(crate) spent_parts: HashMap<String, f64>,
     pub(crate) won_parts: HashMap<String, f64>,
+    /// Whether it wants Palladium, and since when it knows.
+    pub(crate) palladium_wish: Option<(f64, bool)>,
     value: Option<Values>,
     fractions: [f64; 4],
 }
@@ -205,6 +235,7 @@ impl Bot {
             candidates: None,
             spent_parts: HashMap::new(),
             won_parts: HashMap::new(),
+            palladium_wish: None,
             value: None,
             fractions: [0.0; 4],
             k,
@@ -214,6 +245,10 @@ impl Bot {
     // ------------------------------------------------------------ shortcuts
     pub fn now(&self) -> f64 {
         self.pack.clock.now()
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.pack.speed[(self.company() - 1).clamp(0, 2) as usize]
     }
 
     pub fn catalog(&self) -> &Catalog {

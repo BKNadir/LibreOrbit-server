@@ -1722,3 +1722,16 @@ Restent à porter de ces fichiers : l'usage en combat sur la carte (`particles.f
 Black Light et le Palladium.
 
 Vérification : `crates/lo-bots/tests/economy.rs`, 48 pilotes sur 60 étapes chacun, réponses et fiches identiques.
+
+### Activités des bots (`galaxy_gates`, `modes`, `events`, `palladium`, `blacklight`, quêtes de `goals/quest`)
+
+Générateur de portails, estimation d'une porte ou d'un mode à partir de ses vagues, entrée, récompenses et limites, Dispatch, Galaxy Trek,
+extraterrestres et coffres d'événement, Battle Pass et Season Pass, Palladium et son échange, équipe Black Light, avancement des quêtes.
+
+Comportements d'OpenOrbit gardés tels quels : ses bots n'entrent jamais dans le Frozen Labyrinth (ses heures sont des paires) ni dans les portes
+d'Invasion sans niveau maximal, et ne gagnent rien au Galaxy Trek (les noms des récompenses ne sont pas ceux des données).
+
+Restent à porter de ces fichiers : les matchs entre bots (`modes`, Team Deathmatch et Sector Control), les paliers de Galactic Strife, la
+formation des groupes de raid.
+
+Vérification : `crates/lo-bots/tests/activities.rs`, 48 pilotes sur 70 étapes chacun, réponses et fiches identiques.

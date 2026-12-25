@@ -1,12 +1,18 @@
 //! The game as the bots know it (`bot/catalog.py`): prices, the difficulty and the income of the maps, the routes. All of it comes from the
 //! data, so that a new ship or alien of the World Editor counts as well. The value of an equipment is in `gear.rs`.
 
+use crate::events::OpenEvents;
+use crate::galaxy_gates::{Difficulty, difficulties};
+use crate::modes::{self, Mode};
+use crate::quests::QuestBook;
 use crate::{number, round_to};
 use lo_core::Layout;
 use lo_core::settings::Settings;
 use lo_data::GameData;
+use lo_game::event_calendar::EventCalendar;
 use lo_game::map_links::MapLinks;
 use lo_game::qfc::Qfc;
+use lo_game::quest::QuestData;
 use lo_game::ship_module::ShipModules;
 use lo_game::skill_tree::SkillTree;
 use lo_save::truthy;
@@ -28,7 +34,7 @@ pub fn maps() -> impl Iterator<Item = i64> {
     (1..30).chain([91, 92, 93, 306, 307, 308])
 }
 
-fn roamed(map: i64) -> bool {
+pub(crate) fn roamed(map: i64) -> bool {
     maps().any(|m| m == map)
 }
 
@@ -111,6 +117,18 @@ pub struct Catalog {
     pub exchange_rate: f64,
     /// Key box -> what it is worth (`loot.rs`).
     pub(crate) box_worth: Mutex<HashMap<String, f64>>,
+    /// `gates.json`.
+    pub gates: Value,
+    pub(crate) difficulties: HashMap<String, Difficulty>,
+    pub modes: Vec<Mode>,
+    pub(crate) quests: QuestBook,
+    /// `tickets.json`: the passes.
+    pub(crate) tickets: Value,
+    pub(crate) dispatch: Value,
+    /// `extra_events.json` `galaxy_trek`.
+    pub(crate) trek: Value,
+    pub calendar: Arc<EventCalendar>,
+    pub(crate) events: Mutex<Arc<OpenEvents>>,
     pub links: Arc<MapLinks>,
     pub settings: Arc<Settings>,
     /// `levels.json`: level, EP needed.
@@ -133,6 +151,7 @@ impl Catalog {
         data: &GameData,
         links: Arc<MapLinks>,
         settings: Arc<Settings>,
+        calendar: Arc<EventCalendar>,
     ) -> Result<Catalog, String> {
         let named = |f: &str, r: std::io::Result<Value>| r.map_err(|e| format!("{f}: {e}"));
         let items = named("items.json", data.raw("items.json"))?;
@@ -140,7 +159,18 @@ impl Catalog {
         let levels = named("levels.json", data.load("levels.json"))?;
         let world_shop = data.load("shop").unwrap_or(Value::Null);
         let rows = levels["levels"].as_array().into_iter().flatten();
+        let gates = named("gates.json", data.raw("gates.json"))?;
+        let extra = &mut named("extra_events.json", data.raw("extra_events.json"))?;
         let mut out = Catalog {
+            difficulties: difficulties(&gates, &npc),
+            gates,
+            modes: modes::load(data, &npc)?,
+            quests: QuestBook::load(&QuestData::load(data)?, &links, &npc),
+            tickets: named("tickets.json", data.raw("tickets.json"))?,
+            dispatch: named("dispatch.json", data.raw("dispatch.json"))?,
+            trek: extra["galaxy_trek"].take(),
+            calendar,
+            events: Mutex::default(),
             prices: prices(layout, &items, &world_shop["products"]),
             levels: rows
                 .map(|r| (r[0].as_i64().unwrap_or(1), number(&r[1])))

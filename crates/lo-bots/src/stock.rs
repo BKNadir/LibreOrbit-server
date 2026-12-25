@@ -138,7 +138,7 @@ impl Bot {
         number(&r["damage"]) * 0.92 * hit / self.rocket_cooldown()
     }
 
-    fn laser_multiplier(&self, loot: &str) -> f64 {
+    pub(crate) fn laser_multiplier(&self, loot: &str) -> f64 {
         self.catalog().items["laser_ammo"][loot]["multiplier"]
             .as_f64()
             .unwrap_or(1.0)

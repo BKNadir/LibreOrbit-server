@@ -59,6 +59,11 @@ impl EventPortals {
         })
     }
 
+    /// Every event gate, with those of Fiesta and of the Invasion.
+    pub fn all(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.gates.as_object().into_iter().flatten()
+    }
+
     fn home(&self, p: &Profile) -> i64 {
         crate::extra_portals::home_map(p.d["pilot"].get("factionId").and_then(Value::as_i64))
     }

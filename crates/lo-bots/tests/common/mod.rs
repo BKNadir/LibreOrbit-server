@@ -6,6 +6,7 @@ use lo_bots::rules::Profile;
 use lo_core::Layout;
 use lo_core::settings::Settings;
 use lo_data::GameData;
+use lo_game::event_calendar::EventCalendar;
 use lo_game::map_links::MapLinks;
 use serde_json::Value;
 use std::path::Path;
@@ -65,8 +66,11 @@ impl World {
         let data = GameData::new(layout.data.clone(), None);
         let settings = Arc::new(Settings::unbound());
         let links = Arc::new(MapLinks::load(&data).unwrap());
+        let calendar = Arc::new(EventCalendar::load(&data, settings.clone()).unwrap());
         World {
-            catalog: Arc::new(Catalog::load(&layout, &data, links, settings.clone()).unwrap()),
+            catalog: Arc::new(
+                Catalog::load(&layout, &data, links, settings.clone(), calendar).unwrap(),
+            ),
             ranks: data.load("ranks.json").unwrap(),
             settings,
         }
@@ -80,6 +84,8 @@ impl World {
             rules: Arc::new(Profile::new(&row["pack"], &self.settings)),
             permission: Arc::new(row["permission"].clone()),
             clock: clock.clone(),
+            speed: [1.0; 3],
+            simple: false,
         };
         let points = |ship: &str| {
             self.ranks["ship_points"][ship]["points"]
