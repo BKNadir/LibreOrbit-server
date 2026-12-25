@@ -175,6 +175,7 @@ impl Session {
                 Act::Floor(u, hp) => self.gate_tune(u, Tune::Floor(hp)),
                 Act::AddPortal(g) => self.add_portal(g),
                 Act::RemovePortal(id) => self.remove_portal(id),
+                Act::Wave(total) => self.event_gate_wave(total),
                 Act::AutoJump(g, wait) => {
                     if let Some(v) = &mut self.gate_visit {
                         v.leave = Some((now + wait, g));

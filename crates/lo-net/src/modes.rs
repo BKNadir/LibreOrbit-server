@@ -111,6 +111,11 @@ impl Session {
                 self.ebl_jump(now).await;
                 return true;
             }
+            Some("fiesta") => {
+                let window = self.game.fiesta.gate_cmd(&mut self.game.lock(), now);
+                self.reply(vec![window]);
+                return true;
+            }
             Some("astral") => {
                 self.astral_jump(now).await;
                 return true;
@@ -272,7 +277,7 @@ impl Session {
     }
 
     /// `PveModes.jump`: to the point, or next to the way back.
-    async fn mode_jump(&mut self, dest: i64, at: Option<(f64, f64)>, now: f64) {
+    pub(crate) async fn mode_jump(&mut self, dest: i64, at: Option<(f64, f64)>, now: f64) {
         let (x, y) = {
             let mut p = self.game.lock();
             p.ach("jump", Value::Null);

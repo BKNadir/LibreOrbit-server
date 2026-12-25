@@ -33,14 +33,21 @@ pub struct EventPortals {
 
 impl EventPortals {
     pub fn load(data: &GameData) -> Result<EventPortals, String> {
-        let gates = data
+        let mut gates = data
             .raw("event_gates.json")
             .map_err(|e| format!("event_gates.json: {e}"))?["gates"]
             .clone();
-        let fiesta = data
+        let extra = data
             .raw("extra_events.json")
-            .map_err(|e| format!("extra_events.json: {e}"))?["fiesta"]
-            .clone();
+            .map_err(|e| format!("extra_events.json: {e}"))?;
+        // `fiesta.py` and `invasion.py` add theirs to the engine
+        for (key, g) in ["fiesta", "invasion"]
+            .iter()
+            .flat_map(|e| extra[*e]["gates"].as_object().into_iter().flatten())
+        {
+            gates[key] = g.clone();
+        }
+        let fiesta = extra["fiesta"].clone();
         let major = data
             .raw("major_content.json")
             .map_err(|e| format!("major_content.json: {e}"))?;
@@ -88,7 +95,7 @@ impl EventPortals {
     }
 
     /// `EventGates.running`: a run of the event's current edition is set up.
-    pub(crate) fn running(&self, key: &str, p: &Profile, cal: &EventCalendar, now: f64) -> bool {
+    pub fn running(&self, key: &str, p: &Profile, cal: &EventCalendar, now: f64) -> bool {
         let st = self.gate_state(p, key);
         if !st.get("ready").is_some_and(lo_core::settings::truthy) {
             return false;

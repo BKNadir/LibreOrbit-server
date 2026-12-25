@@ -65,7 +65,7 @@ impl Map {
                 Act::AutoJump(g, sec) => json!(["auto", g, sec]),
                 Act::Heal(_) => json!(["heal"]),
                 Act::Hurt(u, n) => json!(["hurt", u, n]),
-                Act::Started => continue,
+                Act::Started | Act::Wave(_) => continue,
                 Act::Complete => json!(["complete"]),
             });
         }
@@ -376,7 +376,7 @@ fn what_a_completed_event_gate_gives() {
         if let Some(best) = list(&r[4]).first() {
             rec["best_sec"] = best.clone();
         }
-        let (m, items) = d.events.rewards(&mut p, &mut rng, &d.settings, key);
+        let (m, items) = d.events.rewards(&mut p, &mut rng, &d.settings, key, None);
         d.events.close(&mut p, key, NOON + sec, &log);
         let mut got = Vec::new();
         let mut money = serde_json::Map::new();

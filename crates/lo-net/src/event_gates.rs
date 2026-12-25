@@ -5,6 +5,7 @@ use crate::pickup::Events;
 use crate::{Game, Session};
 use lo_core::settings::truthy;
 use lo_game::bundles::Msg;
+use lo_game::fiesta::Entry;
 use lo_game::shop::Shop;
 use lo_save::Profile;
 use lo_world::MapCmd;
@@ -98,6 +99,53 @@ impl Session {
         }
     }
 
+    /// `wave_hooks`: the old Invasion's counter and the text of the next attack wave.
+    pub(crate) fn event_gate_wave(&mut self, total: i64) {
+        let game = self.game.clone();
+        if self.event_gate().is_some_and(|k| game.invasion.is_gate(k)) {
+            let info = game.invasion.wave(&mut game.lock(), total);
+            let text = format!("0|A|STM|atk_wave_started|%COUNT%|{}", total + 1);
+            self.reply(vec![info, self.legacy(&text)]);
+        }
+    }
+
+    /// `Birthday2025GateEnterRequest`: the coupons, then into the gate. -> what the window gets.
+    pub(crate) async fn fiesta_enter(&mut self, f: &Value, now: f64) -> Vec<Msg> {
+        let game = self.game.clone();
+        let entry = {
+            let mut p = game.lock();
+            let gates = &game.event_portals;
+            game.fiesta.enter(f, gates, &game.cal, &mut p, now)
+        };
+        let (gate, price) = match entry {
+            Entry::Window(msgs) => return msgs,
+            Entry::Go { gate, price } => (gate, price),
+        };
+        let mut msgs = Vec::new();
+        let dest = {
+            let mut p = game.lock();
+            let rng = &mut self.rng;
+            if let Some(n) = price {
+                p.add_resource(game.fiesta.coupon(), -n);
+            }
+            let dest = game.event_gate_enter(&mut p, rng, &gate, now);
+            if let Some(n) = price {
+                game.log(&game.fiesta.paid(&gate));
+                let (items, modules) = (&game.items, &game.ship_modules);
+                let loot = game.fiesta.coupon();
+                let left = p.resource(loot) as i64;
+                msgs = game
+                    .shop
+                    .resource_msgs(items, modules, &mut p, rng, loot, left, -n);
+            }
+            dest
+        };
+        let (w, h) = game.links.map_size(dest);
+        let at = ((w / 2) as f64, (h / 2) as f64);
+        self.mode_jump(dest, Some(at), now).await;
+        msgs
+    }
+
     /// `EventGates.finish` and `Run.complete`: the rewards, the way home.
     pub(crate) fn event_gate_complete(&mut self, now: f64) {
         let game = self.game.clone();
@@ -112,7 +160,9 @@ impl Session {
         let gates = &game.event_portals;
         let (mut msgs, sec, home) = {
             let mut p = game.lock();
-            let (money, items) = gates.rewards(&mut p, &mut self.rng, &game.settings, &key);
+            let table = game.fiesta.table(&key, now);
+            let rng = &mut self.rng;
+            let (money, items) = gates.rewards(&mut p, rng, &game.settings, &key, table);
             let some =
                 money.ep != 0 || money.honor != 0 || money.credits != 0 || money.uridium != 0;
             let mut msgs = Vec::new();
@@ -122,6 +172,7 @@ impl Session {
             for (loot, n) in items {
                 msgs.extend(self.prize(&mut p, &loot, n, now));
             }
+            msgs.extend(game.fiesta.finish(&key, &mut p, now, &log));
             let sec = gates.close(&mut p, &key, now, &log);
             let fac = p.d["pilot"]["factionId"].as_i64();
             (msgs, sec, lo_game::extra_portals::home_map(fac))
@@ -225,6 +276,11 @@ impl Session {
         let Some(key) = self.event_gate().map(str::to_string) else {
             return Vec::new();
         };
+        if !alien["gate"].is_null() {
+            // the save is already locked here
+            let map_id = p.d["position"]["mapId"].as_i64().unwrap_or(1);
+            game.invasion.kill(p, &game.cal, map_id, now);
+        }
         let gates = &game.event_portals;
         gates.kill_points(p, &mut self.rng, &game.cal, &key, alien, now)
     }

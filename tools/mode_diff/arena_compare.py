@@ -133,10 +133,10 @@ def script(p, uids):
     p.do('extra', 'TrinityTrialsClaimPassRewardRequest', 'all of the pass', rewardLevel=0, isVip=False)
 
 
-def run_side(change, kind, *a):
+def run_side(change, kind, *a, file='pve_modes.json'):
     """One server's side with its own changed copy of the modes' data."""
     F = C.F
-    top = E.linked(F.OO if kind == 'python' else F.LO_ROOT, 'server/data' if kind == 'python' else 'data', 'pve_modes.json', change)
+    top = E.linked(F.OO if kind == 'python' else F.LO_ROOT, 'server/data' if kind == 'python' else 'data', file, change)
     if kind == 'python':
         F.SERVER = os.path.join(top, 'server')
     else:

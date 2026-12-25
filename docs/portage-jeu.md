@@ -1232,6 +1232,17 @@ fiesta_points:0,fiesta_points:1,fiesta_claim:0,fiesta_claim:1,fiesta_gate:1"` �
 réclamation et fenêtre d'entrée identiques octet pour octet. Les paliers avec AP, l'entrée réelle et la carte de la
 Fiesta restent à porter avec le moteur de portes d'événement.
 
+Les portails eux-mêmes sont maintenant portés : `fiesta.rs` (`enter`, `finish`) vérifie la difficulté ouverte et les coupons, donne
+les points d'activité, ouvre la difficulté suivante et suit l'édition en cours (table de gains de décembre) ; `EventPortals`
+charge les portails de Fiesta et de l'Invasion avec ceux de `event_gates.json`, et `gate_run.rs` les déroule.
+
+## Ancienne Invasion (`invasion.py`)
+
+`invasion.rs` tient la course des compagnies : un point par alien, des points virtuels chaque minute, le compteur de vagues
+(portail sans fin, par compagnie et par niveau), la fenêtre et le booster de dégâts selon le rang à la fin. Vérification des deux :
+`tools/mode_diff/fiesta_compare.py` (22 étapes, 0 écart) et `--over` (8 étapes, 0 écart). Différence voulue : LibreOrbit compte
+un alien dès sa chute, OpenOrbit 0,3 s après ; le score envoyé avec la fin d'une vague peut donc avoir un point de plus.
+
 ## Station de combat de clan, sans station (`cbs.py`)
 
 `cbs.rs` répond aux demandes de modules d'une station inconnue (`battleStationId` absent des astéroïdes) par

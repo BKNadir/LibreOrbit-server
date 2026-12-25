@@ -7,7 +7,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 
 ## Rules
 
-* Never push, publish or release without the owner's explicit "ok". Test locally first.
+* Validated commits are pushed to `origin main` regularly, with the Obsidian notes updated at the same time (owner's standing ok, 2026-12-25).
+  Test locally first, never force. Never publish or release without the owner's explicit "ok".
 * Ask before anything risky (renaming release files, deleting, rewriting history).
 * The owner writes in French: replies, README and docs in French; code, comments and commit messages in English.
 * License: PolyForm Noncommercial 1.0.0 for LibreOrbit's own work; material from OpenOrbit keeps its MIT notice
@@ -51,6 +52,9 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Astral Ascension: `tools/mode_diff/astral_compare.py`, same arguments (the CPU, a rented ship, a rift left and taken up again, a weapon
     chosen, the end of a run; about 110 s, with short rifts in a copy of the data); whole runs with one seed in
     `crates/lo-game/tests/astral_run.rs` (fixture from `gen_astral_fixture.py`);
+  * Fiesta Gate and the old Invasion: `tools/mode_diff/fiesta_compare.py`, same arguments (the entry window, the coupons, a gate and its
+    points; an Invasion gate over a lap and the scores; about 130 s, with short gates in a copy of the data); `--over` for the reward by
+    company rank when the Invasion is over (about 25 s);
   * maps and portals: `tools/map_diff/compare.py <OpenOrbit>` (same queries to `map_links.py` / `map_layout.py` and
     to the `map_query` example; random draws compared with the same seed through `lo_core::pyrandom`);
   * settings: `tools/settings_diff/compare.py <OpenOrbit>` (cleaning, file text, multipliers, helpers, summary); the

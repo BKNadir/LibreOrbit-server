@@ -487,16 +487,18 @@ impl EventPortals {
         self.add_points(p, cal, key, n, now)
     }
 
-    /// The first half of `finish`: what the last wave gives, the money and the items.
+    /// The first half of `finish`: what the last wave gives, the money and the items. `table`: another
+    /// drop table than the gate's own.
     pub fn rewards(
         &self,
         p: &mut Profile,
         rng: &mut Random,
         set: &Settings,
         key: &str,
+        table: Option<&Value>,
     ) -> (Amounts, Vec<(String, i64)>) {
         let g = &self.gates[key];
-        let r = &g["reward"];
+        let r = table.unwrap_or(&g["reward"]);
         let much = |rng: &mut Random, v: &Value| match v.as_array() {
             Some(a) => rng.randint(i(&a[0]), i(&a[1])),
             None => i(v),

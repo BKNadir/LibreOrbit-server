@@ -198,6 +198,8 @@ pub struct Game {
     pub cbs: cbs::Cbs,
     /// The Fiesta Gate (Birthday) outside its event.
     pub fiesta: fiesta::Fiesta,
+    /// The old Invasion (`invasion.py`).
+    pub invasion: invasion::Invasion,
     /// The ship icons of the group window.
     pub icons: group::Icons,
     /// The GM console (disabled unless the panel enables it).
@@ -308,6 +310,7 @@ impl Game {
         let event_requests = event_requests::EventRequests::load(&data)?;
         let icons = group::Icons::load(&data)?;
         let fiesta = fiesta::Fiesta::load(&data)?;
+        let invasion = invasion::Invasion::load(&data)?;
         let cbs = cbs::Cbs::new();
         let fever = fever::Fever::load(&data)?;
         let apotheosis = lo_game::apotheosis::Apotheosis::load(&data);
@@ -384,6 +387,7 @@ impl Game {
             event_requests,
             icons,
             fiesta,
+            invasion,
             cbs,
             fever,
             apotheosis,
@@ -3979,8 +3983,14 @@ impl Session {
                     );
                     game.spaceball.replace_login(msgs, &game.cal, &mut p, now)
                 };
+                let race = {
+                    let game = &self.game;
+                    let now = lo_core::pytime::now();
+                    game.invasion.window(&mut game.lock(), &game.cal, now)
+                };
                 msgs.extend(Self::event_state_msgs(
                     &self.game.cal,
+                    race,
                     lo_core::pytime::now(),
                 ));
                 {
@@ -5250,9 +5260,15 @@ impl Session {
                     self.send_bundle(msgs, &format!("event: {name}")).await
                 }
             }
-            "Birthday2025PointRewardRequest"
-            | "Birthday2025ClaimRequest"
-            | "Birthday2025GateEnterRequest" => {
+            "Birthday2025GateEnterRequest" => {
+                let f = d.msg.to_json(true);
+                let msgs = self.fiesta_enter(&f, lo_core::pytime::now()).await;
+                if msgs.is_empty() {
+                    return Ok(());
+                }
+                self.send_bundle(msgs, &format!("event: {name}")).await
+            }
+            "Birthday2025PointRewardRequest" | "Birthday2025ClaimRequest" => {
                 let kind = name.to_string();
                 let msgs = {
                     let game = self.game.clone();
@@ -5288,6 +5304,7 @@ impl Session {
                         &mut p,
                         now,
                         &mut give,
+                        &log,
                     )
                 };
                 match msgs {
@@ -7782,6 +7799,11 @@ impl Session {
                     let _ = duplicate;
                     if item == "plutus" {
                         self.reply(self.plutus_window(now));
+                    }
+                    if item == invasion::EVENT {
+                        let game = self.game.clone();
+                        let mut p = game.lock();
+                        self.reply(game.invasion.window(&mut p, &game.cal, now));
                     }
                     self.last_window = Some((item, now));
                 }
@@ -10360,6 +10382,12 @@ impl Session {
         }
         self.gate_enter(map_id, now);
         self.mode_enter(map_id, now);
+        let race = {
+            let mut p = game.lock();
+            game.invasion.arrive(&mut p, &game.cal, map_id, now)
+        };
+        // after the gate's own first messages
+        self.gate_todo.push(lo_game::gate_run::Act::Send(race));
         for line in std::mem::take(&mut w.log) {
             game.log(&line);
         }
@@ -10388,7 +10416,12 @@ impl Session {
     /// The event systems' idle state, sent with the ready bundle (`extra.login_msgs` in OpenOrbit): each system
     /// answers only while its event runs (`infiltration.py`, `spaceball.py`, `capture_beacon.py`), except the
     /// lottery's tab, which is always flushed.
-    fn event_state_msgs(cal: &lo_game::event_calendar::EventCalendar, now: f64) -> Vec<Msg> {
+    /// `race`: the old Invasion's scores.
+    fn event_state_msgs(
+        cal: &lo_game::event_calendar::EventCalendar,
+        race: Vec<Msg>,
+        now: f64,
+    ) -> Vec<Msg> {
         let factions: Vec<Value> = [1, 2, 3]
             .iter()
             .map(|f| json!({"_": "EventSummaryScoreCommand", "score": 0, "factionModule": {"_": "FactionModule", "faction": f}}))
@@ -10407,6 +10440,7 @@ impl Session {
                 json!({"scoreCommandList": factions, "eventEnd": false, "eventType": "Infiltration"}),
             ));
         }
+        out.extend(race);
         out.push((
             "LegacyModule".to_string(),
             json!({"message": "0|A|BKAPO|0"}),
@@ -10614,10 +10648,13 @@ impl Session {
             let mut rng = Random::default();
             let mut crng = Random::default();
             let mut fever_was: Option<(bool, bool)> = None;
+            let mut race = invasion::Clock::default();
             while end_alive.load(std::sync::atomic::Ordering::SeqCst) {
                 timer.tick().await;
                 let now = lo_core::pytime::now();
                 let log = |s: &str| end_game.log(s);
+                // the map is open once the client is ready
+                let flying = end_game.map.lock().is_ok_and(|m| m.is_some());
                 let msgs = {
                     let mut p = end_game.profile.lock().unwrap_or_else(|e| e.into_inner());
                     let mut resource = |p: &mut Profile, loot: &str, total: i64, n: i64| {
@@ -10678,6 +10715,31 @@ impl Session {
                         now,
                         &log,
                     ));
+                    let here = p.d["position"]["mapId"].as_i64().filter(|_| flying);
+                    let here = here.unwrap_or(0);
+                    let (cal, clock) = (&end_game.cal, &mut race);
+                    let (more, prize) = end_game
+                        .invasion
+                        .tick(&mut p, cal, &mut crng, clock, here, now, &log);
+                    msgs.extend(more);
+                    if let Some((loot, hours)) = prize {
+                        let got = end_game.shop.reward(
+                            &end_game.items,
+                            &end_game.ship_modules,
+                            &end_game.skill_tree,
+                            &end_game.settings,
+                            Some(&end_game.cal),
+                            &mut p,
+                            &mut crng,
+                            &serde_json::Map::new(),
+                            &loot,
+                            hours,
+                            1,
+                            now,
+                            &log,
+                        );
+                        msgs.extend(got.unwrap_or_default());
+                    }
                     msgs
                 };
                 if !msgs.is_empty() && end_tx.send(end_game.encode_msgs(msgs)).is_err() {

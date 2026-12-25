@@ -87,6 +87,8 @@ pub enum Act {
     Floor(u64, i64),
     AddPortal(Value),
     RemovePortal(i64),
+    /// A wave of an event gate is over: how many that makes, over the laps.
+    Wave(i64),
     AutoJump(Value, f64),
     /// The pilot stands in a green circle, or outside, hurt by this alien.
     Heal(i64),
@@ -1012,6 +1014,7 @@ impl Run {
             let rec = self.record_mut(p);
             let total = rec["total_waves"].as_i64().unwrap_or(0) + 1;
             rec["total_waves"] = json!(total);
+            acts.push(Act::Wave(total));
         }
         self.record_mut(p)["wave"] = json!(wave);
         p.mark_dirty();
