@@ -20,6 +20,7 @@ import bot.events as EV, bot.loot as LT, bot.talk as TALK, bot.weapons as WP, bo
 import cbs as CB, clan as KL, bot.clan_management as CMG, auction as MZ
 import game_data as DATA
 
+OUT, sys.stdout = sys.stdout, sys.stderr      # the game writes its log there
 FULL = '--full' in sys.argv
 ONLY = next((a[7:] for a in sys.argv if a.startswith('--only=')), None)
 TICKS = next((int(a[8:]) for a in sys.argv if a.startswith('--ticks=')), None)
@@ -27,7 +28,7 @@ SEED = next((a[7:] for a in sys.argv if a.startswith('--seed=')), 'clans')
 DT = next((int(a[5:]) for a in sys.argv if a.startswith('--dt=')), 60)
 FROM = next((int(a[7:]) for a in sys.argv if a.startswith('--from=')), 0)
 r = random.Random('society')
-NOW = [None]
+NOW, CROWD = [None], [None]
 for _f in ('random', 'choice', 'choices', 'uniform', 'randint', 'shuffle', 'sample', 'randrange'):      # what draws from the module draws from the pilot
     setattr(random, _f, lambda *a, _f=_f, **k: getattr(NOW[0], _f)(*a, **k))
 
@@ -42,7 +43,7 @@ class Places(dict):
         return dict.setdefault(self, k, Ordered())
 
 
-TALK.say = lambda *a, **k: True
+SAY, SILENT = TALK.say, lambda *a, **k: True
 CMG.logos = lambda: ['clan_%03d' % i for i in range(1, 41)]
 KL.random = random.Random()
 KL.secrets = types.SimpleNamespace(token_hex=lambda n: '%016x' % KL.random.getrandbits(8 * n))
@@ -78,7 +79,11 @@ class Everything:
 
 class Manager(MGR.Manager):
     on_map = property(lambda self: self.__dict__['_places'], lambda self, v: self.__dict__.__setitem__('_places', Places()))
-    def chat_tick(self, now): pass
+    def chat_tick(self, now):
+        if self.chat is not None:                           # even when a pilot that leaves asks for it
+            before, NOW[0] = NOW[0], CROWD[0]
+            super().chat_tick(now)
+            NOW[0] = before
 
 
 def own(fn, bot=0):
@@ -94,6 +99,8 @@ def own(fn, bot=0):
 for _n in ('bot_tick', 'fast', 'entry', 'exit'):
     setattr(Manager, _n, own(getattr(MGR.Manager, _n), 1))
 B.decision = own(B.decision)
+_event = MGR.Bot.event
+MGR.Bot.event = lambda self, kind, *a, **k: None if kind == 'tool' else _event(self, kind, *a, **k)      # a trace of the language model's tools
 
 
 class Player(PF.Profile):
@@ -169,6 +176,28 @@ BIDS = ('lot', 'lot', 'lot', 'look')
 KINDS = ('found', 'apply', 'apply', 'accept', 'accept', 'decline', 'offer', 'offer', 'offer', 'treaties', 'leave_clan', 'help')
 ORDERS = [dict(type='follow', map=None, aliens=[]), dict(type='farm', map=3, aliens=['71']), dict(type='farm', map=2, aliens=[]), dict(type='farm', map=None, aliens=['84', '2']),
           dict(type='free', map=None, aliens=[]), dict(type='farm', map=9, aliens=[])]
+
+
+# what the player writes; {bot}: the name of one of the bots, {map}: a map
+WORDS = {
+    'global': '''hi all|selam millet|hola a todos|salut tout le monde|hallo leute|привет всем|cześć wszystkim|oi pessoal|{bot} hi|{bot} how are you?|{bot} nasılsın|are you a bot?|{bot} bot musun
+        need a group for {map}|anyone group?|grup lazım|inv me pls|{bot} inv me|{bot} join my clan|any clan recruiting?|klan arıyorum|{bot} duel me at {map}|1v1 anyone?|{bot} help me {map}|help {map}
+        how much is x4|where can i get havoc|which map for boss kristallon?|when is the next event?|best formation?|what is the best ship|{bot} what do you fly|{bot} be my friend|add me {bot}
+        you are all noobs|{bot} you idiot|fuck you {bot}|LOL WHAT A STUPID SERVER|SELLING MY ACCOUNT CHEAP|visit www.free-uri.com|go to http://hack.ru now|gg|lol|thanks {bot}|ty|why?|yes|no|really?|ok
+        5-3 anyone?|{map} full of enemies|{map} help|on {map} now|who killed me at {map}|{bot} where are you|sell me iris?|this game is dead|lag again|good night all|bb|brb|same|same|same''',
+    'faction': '''selam|hi mmo|help {map}|help me|{map} help pls|enemy at {map}|{map} gelin|yardım {map}|anyone for gates?|need group for boss|i need a group|{bot} come to {map}|{bot} follow me
+        {map} enemies|{map} gg|cubi at {map}|nice|thx|i just got lf4|i died again|who wants to farm {map}?|quest help {map}|{bot} are you there?|yes|no|how many?|3|just one''',
+    'clan': '''hi clan|help {map}|help me at {map}|everyone go {map}|{bot} come to me|come to me|all focus gates|focus pvp|let's farm npcs|focus quests|2 of you come|three of you go {map}|defend the base|go to our base
+        hunt {bot}|kill {bot}|{bot} killed me|find {bot}|{bot} avla|buy lf-3|get lf-4|use goliath|fly vengeance|everyone use iris|full shield|full speed|balanced|stop|dismissed|focus WLF|focus clan Iron Order|target [ONE]
+        sell your ore|who is online?|what should i do|thanks all|nice goliath|gg|how is the clan?''',
+    'group': '''follow me|lets farm kristallon|kill streuner on {map}|farm {map}|go to {map}|stop|you can go|kristallons at {map}|farm lordakium|boss sibelon now|hi group|ready?|where are you?|don't stop|gg|help|let's go {map}
+        saimon|farm devolariums|kristalon keselim|serbest|beni takip edin''',
+    'whisper': '''hi|hello|selam|how are you?|what are you doing|are you a bot|inv me|group?|join my group|join my clan|can i join your clan|duel?|duel me at {map}|help {map}|help me|come to {map}|friends?|be my friend|yes|no|ok
+        yes please|no thanks|what ship do you have|how do i get zeus|where do you farm|quest at {map}?|lets do the quest {map}|you are bad|sorry|thanks|bye|lol|why|where are you|follow me|stop|use goliath|1''',
+    'admin': '''hello everyone|hi all|stop spamming the chat|{bot} stop spamming|no pvp at {map}|{bot} stop killing new players|stop stealing boxes|behave please|{bot} hi|warning to all bots''',
+    'mail': '''group|lets group up at {map};clan|can i join your clan?;hello|how are you doing my friend?;friend|be my friend please;duel|1v1 me at {map};help|come to {map} quickly;Re: hi|thanks for the message;grup|gruba gelsene''',
+}
+WORDS = {k: [w.strip() for line in v.split('\n') for w in line.split(';' if k == 'mail' else '|')] for k, v in WORDS.items()}
 
 
 def clans(bots, now, s):
@@ -253,6 +282,66 @@ def packs():
     yield 'stations', dict(mode='normal', roster=x, settings=settings), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, records
 
 
+    x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=SEED + ' talk', count=45))]
+    s = random.Random(SEED + ' talk')
+    for p in x:
+        p['personality']['traits'].update(talkativeness=s.uniform(0.3, 1), sociability=s.uniform(0.3, 1), helpfulness=s.uniform(0.3, 1), aggression=s.random())
+    dt = 3 if DT == 60 else DT
+    steps, t = 5000 if ONLY else 1200, day(2026, 10, 3, 18)
+    start = saved(x, t, 8, 16)
+    records = clans(start['bots'], t, s)
+    names, script = [p['name'] for p in x], [[5, 'apply', 0], [6, 'apply', 1]]
+    for i in range(10, steps, 4):
+        if s.random() < 0.05:
+            script.append([i, s.choice(('apply', 'accept', 'help', 'map', 'cry', 'cry', 'invite', 'invite', 'invite', 'leave')), s.randint(0, 12)])
+            continue
+        kind = s.choices(('global', 'faction', 'clan', 'group', 'whisper', 'admin', 'mail'), (6, 4, 5, 3, 7, 0.4, 1))[0]
+        for text in [s.choice(WORDS[kind])] * s.choice((1, 1, 1, 1, 1, 1, 1, 3)):
+            text = text.replace('{bot}', s.choice(names)).replace('{map}', s.choice(('1-2', '1-3', '2-3', '3-4', '4-1', '4-4', '1-5', '4-5')))
+            script.append([i, 'say', [kind, s.choice(names), text]])
+    settings = {'online_ratio': 6.0, 'moderator': s.random() < 0.7, 'mod_count': 3, 'permissions': {'auction': False, 'clan_cbs': False}}
+    yield 'talk', dict(mode='normal', roster=x, settings=settings), start, t, [dt] * steps, 200, [77, 'Captain', 12, 1, 1], script, records
+
+
+def user(admin=False):
+    p = TP.GAME.PROFILE.d['pilot']
+    return dict(userId=p['userName'], id=str(p['userId']), globalId=str(p['userId']), role='admin' if admin else 'chatter', clanTag=p.get('clanTag') or '', factionId=str(p['factionId']), instanceId='1')
+
+
+def say(y, me, kind, bot, text, now):
+    """The player writes, as the chat server hands it over."""
+    who, clan, g = user(kind == 'admin'), me.d['pilot'].get('clanId'), GR.group_of(me.user_id)
+    if kind == 'mail':
+        b = y.name_index[bot.lower()]
+        subject, body = text.split('|')
+
+        box = b.k.setdefault('mailer', {}).setdefault('incoming', [])
+        box.append(dict(type=ML.USER, subject=subject, text=body, sender=who['userId'], sender_id=me.user_id, state=ML.UNREAD))
+        return
+    if kind == 'whisper':
+        SAID.append([now, 'heard', y.incoming_whisper(bot.lower(), text, who)])
+        return
+    path = {'global': '/room/global/local/', 'admin': '/room/global/local/', 'faction': '/room/faction/%s/' % who['factionId'], 'clan': clan and '/room/clan/%d/' % clan,
+            'group': g and '/room/group/group_%d/' % g.id}[kind]
+    if not path:
+        return
+    ADMIN[0] = kind == 'admin'
+    notice = MOD.block(y, who, path, 'fr')
+    if notice:
+        SAID.append([now, 'muted', notice])
+    else:
+        y.incoming_chat(path, text, who)
+
+
+class Chat:                                                 # what the bots give to the chat server
+    def broadcast(self, path, text, ep, user):
+        SAID.append([Y[0].now, path, text, user['userId'], user['role'], user['clanTag']])
+
+    def bot_whisper(self, name, text, ep, user):
+        SAID.append([Y[0].now, '@' + name, text, user['userId'], user['role'], user['clanTag']])
+        return True
+
+
 def shot_act(c, what, x, now):
     """The player at a bots' station: its deflector goes down, its modules are hit once or until they fall."""
     d = c.asteroids
@@ -314,6 +403,11 @@ def clan_act(y, me, what, x, now):
 
 
 def act(y, me, what, x, now):
+    if what == 'say':
+        return say(y, me, *x, now)
+    if what == 'cry':
+        b = y.bots[x]
+        return y.asks.append(('help', b, {'map': H.name(b.game_map)})) if b.online else None
     if what in SHOTS:
         return shot_act(YARD[0], what, x, now)
     if what in BIDS:
@@ -323,6 +417,7 @@ def act(y, me, what, x, now):
     k = TP.find(uid=me.user_id)
     g = GR.group_of(me.user_id)
     if what == 'invite':
+        x = y.bots[x].uid if x < len(y.bots) else x
         GR.handle(k, 'GroupInvitationRequest', {'candidateId': x})
     elif what in ('friend', 'answer', 'remove', 'block'):
         kind, entries = dict(friend=(CT.CREATE, None), answer=(x % 2 + 1, 'incoming'), remove=(CT.REMOVE_FRIEND, 'friend'), block=(CT.BLOCK, 'outgoing'))[what]
@@ -339,7 +434,9 @@ def act(y, me, what, x, now):
         GO.apply(y, g, dict(ORDERS[x], labels=[]), 'Captain', now)
 
 
-out, SEEN, YARD = [], [], [None]
+out, SEEN, YARD, SAID, ADMIN = [], [], [None], [], [False]
+import bot.admin_warnings as AW, bot.moderation as MOD, bot.weapons, mail as ML, map_links as H
+AW.YM = types.SimpleNamespace(mi=lambda **k: ADMIN[0], is_open=lambda: False)
 for name, package, state, now, steps, every, player, script, records in packs():
     if ONLY and name != ONLY:
         continue
@@ -352,19 +449,24 @@ for name, package, state, now, steps, every, player, script, records in packs():
     me = Player(*player)
     session = types.SimpleNamespace(profile=me, world=None, send=lambda *a: None)
     TP.GAME = types.SimpleNamespace(PROFILE=me, CURRENT=session)
-    GR.GROUPS.clear(); GR.MEMBER.clear(); GR.INVITES.clear(); GR.DEATHS.clear(); GO.ORDERS.clear()
+    GR._seq[0] = 0; GR.GROUPS.clear(); GR.MEMBER.clear(); GR.INVITES.clear(); GR.DEATHS.clear(); GO.ORDERS.clear()
     MD.LOBBY.clear(); MD._pvp_t[0] = 0.0; B._event_maps.update(t=-1e9, maps={}); K._map_cache.clear(); LT._active.clear(); EV._on.update(t=0, section=[], active=set())
     START[0] = now
     Y[0], NOW[0] = None, random.Random('crowd')
+    CROWD[0] = NOW[0]
+    TALK.say = SAY if name == 'talk' else SILENT
+    SAID.clear()
     path = os.path.join(tempfile.mkdtemp(), 'state.json')
     json.dump(state, open(path, 'w'))
     y = Manager.__new__(Manager)
     Y[0] = y
-    y.front_call = Everything()
+    if name != 'talk':
+        y.front_call = Everything()
     y.__init__(package, path, log=lambda *a: print(*a, file=sys.stderr) if 'rror' in str(a) or 'File' in str(a) else None, now=now)
     y.state_path = None
     y.society = True
-    MGR.ACTIVE, YARD[0] = None, None
+    y.chat = Chat() if name == 'talk' else None
+    MGR.ACTIVE, YARD[0] = y if name == 'talk' else None, None
     if name == 'stations':
         MGR.ACTIVE = y
         CB.SHARED['next'] = 0.0
@@ -377,6 +479,7 @@ for name, package, state, now, steps, every, player, script, records in packs():
     for i, dt in enumerate(steps):
         now += dt
         y.now = now
+        ADMIN[0] = False
         for _, what, x in (s for s in script if s[0] == i):
             act(y, me, what, x, now)
         GR.update(now)
@@ -393,5 +496,7 @@ for name, package, state, now, steps, every, player, script, records in packs():
     for _, kind, _ in seen:
         count[kind] = count.get(kind, 0) + 1
     print(name, count, len(GR.GROUPS), 'groups', file=sys.stderr)
-    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot'], auctions=copy.deepcopy(SEEN), yard=yard(me)))
+    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot'], said=copy.deepcopy(SAID) if name == 'talk' else None,
+                    letters=[[m['sender'], m['subject'], m['text']] for m in reversed(me.d.get('mailer', {}).get('incoming', ())) if m['sender']], auctions=copy.deepcopy(SEEN), yard=yard(me)))
+sys.stdout = OUT
 print(json.dumps(out, separators=(',', ':')))

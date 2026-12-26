@@ -152,6 +152,19 @@ impl Office<'_> {
 }
 
 impl Crowd {
+    /// The map of a clan's station, built or on its way.
+    pub(crate) fn base_map(&mut self, id: i64) -> Option<i64> {
+        let mut found = None;
+        self.at_clans(self.now, |_, o| {
+            let held = o.held(id).into_iter();
+            let mut raised =
+                held.filter(|(_, a)| a["state"] == "built" || a["state"] == "building");
+            let map = |aid: i64| o.yard.as_ref().map(|y| y.cbs.map_of(aid));
+            found = raised.next().and_then(|(aid, _)| map(aid));
+        });
+        found
+    }
+
     /// The bots' clans build at these asteroids.
     pub fn open_stations(&mut self, asteroids: Arc<Cbs>) {
         self.asteroids = Some(asteroids);

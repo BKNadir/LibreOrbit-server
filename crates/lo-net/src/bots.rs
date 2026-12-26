@@ -5,6 +5,7 @@
 
 use crate::Game;
 use crate::beacons::{self, SharedBall};
+use crate::bot_chat::{self, Switchboard};
 use crate::deathmatch::open;
 use crate::multiplayer::Hub;
 use lo_bots::catalog::{Catalog, roamed};
@@ -36,7 +37,7 @@ use lo_world::{
     Blow, Defense, MapCmd, MapHandle, OutPacket, PeaceZone, Placed, Pos, SessionMsg, Stance,
 };
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -113,12 +114,15 @@ fn place_of(hero: i64) -> i64 {
 }
 
 type Rivals = Arc<Mutex<HashMap<i64, Rival>>>;
+/// Map, place.
+type Admins = Arc<Mutex<Vec<(i64, f64, f64)>>>;
 
 /// What the server knows about its players, for the bots.
 struct Server {
     hub: Arc<Hub>,
     game: Arc<crate::Player>,
     rivals: Rivals,
+    admins: Admins,
 }
 
 impl Server {
@@ -153,8 +157,8 @@ impl Society for Server {
         })
     }
 
-    fn ask(&mut self, uid: i64, ask: Ask, wings: &[Wingman]) {
-        self.hub.bot_asks(uid, ask, wings);
+    fn ask(&mut self, uid: i64, ask: Ask, wings: &[Wingman]) -> bool {
+        self.hub.bot_asks(uid, ask, wings)
     }
 
     fn news(&mut self) -> Vec<(i64, News)> {
@@ -200,6 +204,38 @@ impl Society for Server {
     fn clan_news(&mut self) -> Vec<(String, Notice)> {
         let mut news = self.hub.bot_clans.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *news)
+    }
+
+    fn letters(&mut self) -> Vec<lo_game::mail::Letter> {
+        let mut mail = self.hub.bot_mail.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *mail)
+    }
+
+    fn players(&self) -> Vec<Person> {
+        let all = self.hub.everyone();
+        let all = all.iter().map(|p| Self::known(p));
+        all.filter(|p| p.online).collect()
+    }
+
+    fn admins(&self) -> Vec<(i64, f64, f64)> {
+        self.admins
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn hurt_at(&self, uid: i64) -> f64 {
+        let all = self.hub.everyone();
+        let p = all.iter().find(|p| p.uid() == uid);
+        p.map_or(0.0, |p| {
+            *p.hurt_at.lock().unwrap_or_else(|e| e.into_inner())
+        })
+    }
+
+    fn ship_of(&self, name: &str) -> Option<String> {
+        let p = self.hub.find_name(name)?;
+        let ship = &p.lock().d["ship"];
+        ship["lootId"].as_str().map(str::to_string)
     }
 
     fn mail(&mut self, letter: lo_game::mail::Letter) {
@@ -281,6 +317,10 @@ struct Fleet {
     game: Arc<crate::Player>,
     crowd: Crowd,
     rivals: Rivals,
+    admins: Admins,
+    board: Switchboard,
+    /// The timetabled aliens seen on each map.
+    drifters: HashMap<i64, HashSet<u64>>,
     /// Company and rank points of the players: the bots' ranks count them.
     ranked: Vec<(i64, f64)>,
     fields: HashMap<i64, Arc<Field>>,
@@ -357,6 +397,7 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<
                     ranked = now;
                     fleet.crowd.rank_all(&fleet.ranked);
                 }
+                fleet.board.hand_over(&mut fleet.crowd);
                 fleet.crowd.tick(now);
                 fleet.roll_call();
             });
@@ -380,6 +421,10 @@ pub(crate) async fn stop(hub: &Hub) {
     if bots.send(Order::Stop(tx)).is_ok() {
         let _ = tokio::time::timeout(Duration::from_secs(5), rx).await;
     }
+}
+
+fn chat_of(game: &crate::Player) -> Option<Arc<lo_chat::Chat>> {
+    game.chat.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn read(path: &Path) -> Result<Value, String> {
@@ -417,10 +462,12 @@ impl Fleet {
         calendar.configure(&std::env::args().skip(1).collect::<Vec<_>>());
         let catalog = Catalog::load(&layout, &data, links, settings, Arc::new(calendar))?;
         let rivals = Rivals::default();
+        let admins = Admins::default();
         let society = Box::new(Server {
             hub: hub.clone(),
             game: game.clone(),
             rivals: rivals.clone(),
+            admins: admins.clone(),
         });
         let now = pytime::now();
         let mut crowd = Crowd::load(
@@ -445,11 +492,19 @@ impl Fleet {
         crowd.open_auction(game.auction.clone());
         crowd.open_stations(game.cbs.clone());
         game.bots_build(crowd.builds_stations());
+        let board = Switchboard::default();
+        if let Some(chat) = chat_of(&game) {
+            chat.listen(Arc::new(board.clone()));
+            crowd.open_chat();
+        }
         Ok(Fleet {
             hub,
             game,
             crowd,
             rivals,
+            admins,
+            board,
+            drifters: HashMap::new(),
             ranked: Vec::new(),
             fields: HashMap::new(),
             arenas: HashMap::new(),
@@ -507,22 +562,14 @@ impl Fleet {
 
     /// The lines whose time has come go to their chat room.
     async fn talk(&mut self, now: f64) {
-        let lines = self.crowd.due_lines(now);
+        let lines = self.crowd.take_said();
+        self.board.refresh(&self.crowd, now);
         if lines.is_empty() {
             return;
         }
-        let chat = {
-            let chat = self.game.chat.lock();
-            chat.unwrap_or_else(|e| e.into_inner()).clone()
-        };
-        let Some(chat) = chat else { return };
-        for (i, room, text) in lines {
-            let b = &self.crowd.bots[i];
-            let (uid, name) = (b.uid().to_string(), b.name());
-            let user = json!({"userId": name, "id": uid, "globalId": uid, "role": "chatter", "clanTag": b.clan_tag(),
-                              "factionId": b.company().to_string(), "instanceId": "1"});
-            let from = format!("bot{uid}");
-            chat.broadcast(&room, &text, &from, &user).await;
+        if let Some(chat) = chat_of(&self.game) {
+            let lines = bot_chat::signed(&self.crowd, lines);
+            bot_chat::deliver(&chat, lines).await;
         }
     }
 
@@ -565,6 +612,7 @@ impl Fleet {
         maps.extend(self.aboard.values().map(|a| a.map).filter(|m| *m > 0));
         maps.sort_unstable();
         maps.dedup();
+        let mut admins = Vec::new();
         for map in maps {
             let field = self.field(map);
             let (reply, scene) = oneshot::channel();
@@ -586,10 +634,12 @@ impl Fleet {
                 .collect();
             if players.is_empty() {
                 // Nobody watches: the bots go on without a ship, and the map can rest.
+                self.drifters.remove(&map);
                 self.clear(map, &field, now);
                 continue;
             }
             self.dismiss(map, &field, now);
+            self.look_around(map, &scene, &mut admins, now);
             if whole {
                 let size = scene.size;
                 let new = self.crowd.sync(map, &field.grounds, size, &players, now);
@@ -599,7 +649,53 @@ impl Fleet {
             }
             self.fly(map, &field, &scene, now).await;
         }
+        *self.admins.lock().unwrap_or_else(|e| e.into_inner()) = admins;
+        let sights =
+            std::mem::take(&mut *self.hub.sights.lock().unwrap_or_else(|e| e.into_inner()));
+        for (map, at, what) in sights {
+            self.crowd.witness(map, at, None, &what, now);
+        }
         self.rockets(now);
+    }
+
+    /// The administrators on this map, and the timetabled aliens that have just come.
+    fn look_around(
+        &mut self,
+        map: i64,
+        scene: &Scene,
+        admins: &mut Vec<(i64, f64, f64)>,
+        now: f64,
+    ) {
+        {
+            let rivals = self.rivals.lock().unwrap_or_else(|e| e.into_inner());
+            for s in &scene.ships {
+                let admin = rivals
+                    .get(&(s.player.0 as i64))
+                    .is_some_and(|r| r.untouchable);
+                if s.alive && admin {
+                    admins.push((map, s.at.x, s.at.y));
+                }
+            }
+        }
+        let timetable = &self.game.world_data.cfg["maps"][map.to_string()]["scheduled"];
+        let tips = timetable.as_array().into_iter().flatten();
+        let tips: Vec<&str> = tips.filter_map(|e| e["tip"].as_str()).collect();
+        if tips.is_empty() {
+            return;
+        }
+        let here = scene
+            .aliens
+            .iter()
+            .filter(|a| tips.contains(&a.tip.as_str()));
+        let known = self.drifters.get(&map);
+        for a in here.clone() {
+            if known.is_some_and(|k| !k.contains(&a.id.0)) {
+                let what = json!({"sub": "spawn", "name": a.name});
+                self.crowd.witness(map, a.at, None, &what, now);
+            }
+        }
+        let here = here.map(|a| a.id.0).collect();
+        self.drifters.insert(map, here);
     }
 
     // ------------------------------------------------------------ the players' matches
@@ -1245,7 +1341,13 @@ impl Fleet {
     }
 
     fn rewarded(&mut self, i: usize, map: i64, d: lo_world::RewardDelta, now: f64) {
-        let Some((_, alien)) = d.alien else { return };
+        let Some((name, alien)) = d.alien else {
+            return;
+        };
+        let boss = name.contains("Boss") || name.contains("Uber") || alien["boss"] == true;
+        if let Some(at) = d.at.filter(|_| boss && d.part.own) {
+            self.crowd.boss_killed(i, map, at, &name, now);
+        }
         let tip = alien["tip"].as_str().unwrap_or_default().to_string();
         let (part, reward) = (d.part, &alien["reward"]);
         let share = part.share as f64 / part.ratio.max(1e-9);

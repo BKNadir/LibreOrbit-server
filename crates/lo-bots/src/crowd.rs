@@ -74,7 +74,10 @@ pub trait Society: Send {
     }
 
     /// What a bot asks of the groups; `wings`: the bots it is about.
-    fn ask(&mut self, _uid: i64, _ask: Ask, _wings: &[Wingman]) {}
+    /// -> did they accept it?
+    fn ask(&mut self, _uid: i64, _ask: Ask, _wings: &[Wingman]) -> bool {
+        false
+    }
 
     /// What the bots were told since the last time, with their uids.
     fn news(&mut self) -> Vec<(i64, News)> {
@@ -123,6 +126,31 @@ pub trait Society: Send {
         None
     }
 
+    /// The players online.
+    fn players(&self) -> Vec<Person> {
+        Vec::new()
+    }
+
+    /// Where the administrators are: map, place.
+    fn admins(&self) -> Vec<(i64, f64, f64)> {
+        Vec::new()
+    }
+
+    /// When a player's ship was hit last.
+    fn hurt_at(&self, _uid: i64) -> f64 {
+        0.0
+    }
+
+    /// The ship a player flies.
+    fn ship_of(&self, _name: &str) -> Option<String> {
+        None
+    }
+
+    /// The players' letters to bots.
+    fn letters(&mut self) -> Vec<lo_game::mail::Letter> {
+        Vec::new()
+    }
+
     /// The leader invites the others, who come at once; only for bots on their own.
     fn gather(&mut self, _leader: i64, _members: &[i64]) {}
 
@@ -146,24 +174,15 @@ pub struct Alone;
 
 impl Society for Alone {}
 
-/// Something a bot says at a moment of its life; the chat finds the words.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cue {
-    pub bot: usize,
-    pub greeting: bool,
-    pub global: bool,
-    pub at: f64,
-}
-
 pub struct Crowd {
     pub bots: Vec<Bot>,
     pub settings: Value,
     pub kind: Kind,
     pub now: f64,
     pub society: Box<dyn Society>,
-    pub cues: Vec<Cue>,
     /// What the bots are going to write.
     pub lines: Vec<crate::society::Line>,
+    pub(crate) talk: crate::talk::chat::Talk,
     /// A group -> what its player told it to do.
     pub orders: std::collections::HashMap<i64, Order>,
     pub(crate) auction: Option<Arc<lo_game::auction::Auction>>,
@@ -244,7 +263,7 @@ impl Crowd {
             kind,
             now,
             society,
-            cues: Vec::new(),
+            talk: Default::default(),
             lines: Vec::new(),
             orders: Default::default(),
             auction: None,
@@ -489,6 +508,7 @@ impl Crowd {
         if self.society.open() {
             self.social_tick(now);
         }
+        self.chat_tick(now);
     }
 
     /// One tick of an online bot.
@@ -631,30 +651,19 @@ impl Crowd {
         b.goal = None;
         b.exit_request = None;
         b.logout_ready = false;
+        b.social.told_at = Some(now);
         self.put_on_map(i);
         let simple = self.kind == Kind::Simple;
         let b = &mut self.bots[i];
         if !silent && !simple && b.r.random() < 0.25 * b.trait_of("talkativeness") && !b.quiet() {
-            let global = *b.r.choice(&[true, false]);
-            let at = now + b.r.uniform(5.0, 40.0);
-            self.cues.push(Cue {
-                bot: i,
-                greeting: true,
-                global,
-                at,
-            });
+            self.say_hello(i, now);
         }
     }
 
     pub(crate) fn leave(&mut self, i: usize, now: f64) {
         let b = &mut self.bots[i];
         if b.r.random() < 0.15 * b.trait_of("talkativeness") && !b.quiet() {
-            self.cues.push(Cue {
-                bot: i,
-                greeting: false,
-                global: true,
-                at: now,
-            });
+            self.say_bye(i, now);
         }
         if self.group_of(i).is_some() {
             self.leave_group(i);

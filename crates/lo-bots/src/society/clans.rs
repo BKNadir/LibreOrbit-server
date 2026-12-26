@@ -6,6 +6,7 @@ use crate::crowd::{Alone, Crowd};
 use crate::gear::list;
 use crate::name_style::{lookalikes, plain, swap_letters, wrapped};
 use crate::personality::Emotion;
+use crate::talk::requests::Promise;
 use crate::{best_by, number};
 use lo_core::pyrandom::Random;
 use lo_game::cbs::Yard;
@@ -15,7 +16,7 @@ use lo_game::clan::{
 use lo_game::mail::{Letter, USER};
 use lo_save::{Profile, truthy};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(super) const ALLIANCE: i64 = 1;
@@ -180,12 +181,12 @@ pub fn clan_name(lang: &str, r: &mut Random, tags: &[Value]) -> (String, String)
     (name, short(&tag))
 }
 
-pub(super) fn whole(v: &Value) -> i64 {
+pub(crate) fn whole(v: &Value) -> i64 {
     number(v) as i64
 }
 
 /// The clan's company; for one open to all, its leader's.
-pub(super) fn clan_company(k: &Value) -> i64 {
+pub(crate) fn clan_company(k: &Value) -> i64 {
     match whole(&k["company"]) {
         0 => whole(&k["members"][k["leader"].as_str().unwrap_or_default()]["company"]),
         c => c,
@@ -283,9 +284,27 @@ impl Crowd {
     }
 
     /// The records are held while `f` runs.
-    fn at_clans(&mut self, now: f64, f: impl FnMut(&mut Crowd, &mut Office)) {
+    pub(crate) fn at_clans(&mut self, now: f64, f: impl FnMut(&mut Crowd, &mut Office)) {
         let people = self.clan_people(now);
         self.at_records(&people, f);
+    }
+
+    /// The tags the bots show: a clan's new member has it at once.
+    pub(crate) fn wear_tags(&mut self, now: f64) {
+        self.at_clans(now, |c, o| {
+            let mut tags: HashMap<&str, &str> = HashMap::new();
+            for k in o.book.all() {
+                let tag = k["tag"].as_str().unwrap_or_default();
+                let members = k["members"].as_object().into_iter().flatten();
+                tags.extend(members.map(|m| (m.0.as_str(), tag)));
+            }
+            for b in &mut c.bots {
+                let tag = tags.get(b.key().as_str()).copied().unwrap_or_default();
+                if b.social.clan_tag != tag {
+                    b.social.clan_tag = tag.to_string();
+                }
+            }
+        });
     }
 
     pub(super) fn at_records(
@@ -357,7 +376,7 @@ impl Crowd {
         Some(out)
     }
 
-    pub(super) fn clan_does(&mut self, i: usize, o: &mut Office, name: &str, f: &Value) -> bool {
+    pub(crate) fn clan_does(&mut self, i: usize, o: &mut Office, name: &str, f: &Value) -> bool {
         self.clan_ask(i, o, name, f)
             .is_some_and(|out| succeeded(&out))
     }
@@ -526,7 +545,9 @@ impl Crowd {
             let p = 0.55
                 + 0.05 * (level as f64 - mean_level(k) + 3.0)
                 + 0.6 * b.memory.relation(name, now);
-            let accept = b.r.random() < p.clamp(0.1, 0.97);
+            // As it said in the chat.
+            let promised = b.social.word.holds(Promise::Clan, name, now);
+            let accept = promised || b.r.random() < p.clamp(0.1, 0.97);
             let (tag, clan) = (k["tag"].clone(), k["name"].clone());
             let request = if accept {
                 "ApplyAcceptRequest"

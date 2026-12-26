@@ -149,6 +149,7 @@ pub struct Catalog {
     pub links: Arc<MapLinks>,
     pub settings: Arc<Settings>,
     /// `levels.json`: level, EP needed.
+    pub(crate) alien_names: crate::talk::orders::AlienNames,
     pub(crate) levels: Vec<(i64, f64)>,
     prices: HashMap<String, (Currency, f64)>,
     aliens: HashMap<i64, Vec<(Alien, f64)>>,
@@ -180,6 +181,7 @@ impl Catalog {
         let extra = &mut named("extra_events.json", data.raw("extra_events.json"))?;
         let mut out = Catalog {
             facts: Facts::load(data, &items, &npc)?,
+            alien_names: crate::talk::orders::AlienNames::load(&npc),
             difficulties: difficulties(&gates, &npc),
             gates,
             modes: modes::load(data, &npc)?,

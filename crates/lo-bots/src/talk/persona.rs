@@ -12,7 +12,7 @@ pub fn seed_of(parts: &[&str]) -> i64 {
     sum[..6].iter().fold(0, |a, b| a << 8 | i64::from(*b))
 }
 
-fn drawn(parts: &[&str]) -> Random {
+pub(super) fn drawn(parts: &[&str]) -> Random {
     Random::new(seed_of(parts))
 }
 

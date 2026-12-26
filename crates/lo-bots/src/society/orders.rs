@@ -1,7 +1,7 @@
 //! A player's orders to the bots of their group (`bot/group_orders.py`): stay with me, hunt this there, do your own thing. Without a word they
 //! follow. An order holds until another one, or until the group breaks up.
 
-use super::{Channel, Person, Squad};
+use super::{Channel, Line, Person, Squad};
 use crate::brain::Context;
 use crate::crowd::Crowd;
 use crate::goals::Goal;
@@ -214,7 +214,10 @@ impl Crowd {
             } else {
                 b.phrase("order_done", &[])
             };
-            self.speak(i, Channel::Group, text, now + gap);
+            self.write(Line {
+                priority: true,
+                ..Line::new(i, Channel::Group, text.unwrap_or_default(), now + gap)
+            });
         }
     }
 }

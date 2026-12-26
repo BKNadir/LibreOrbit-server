@@ -178,6 +178,10 @@ pub struct Hub {
     /// The bots as the clans see them, and what the players' requests changed for them.
     pub(crate) bot_people: Mutex<Arc<Vec<lo_game::clan::Person>>>,
     pub(crate) bot_clans: Mutex<Vec<(String, lo_game::clan::Notice)>>,
+    /// The players' letters to bots.
+    pub(crate) bot_mail: Mutex<Vec<lo_game::mail::Letter>>,
+    /// What bots beside it may talk about: map, place, what.
+    pub(crate) sights: Mutex<Vec<(i64, lo_world::Pos, Value)>>,
 }
 
 impl Hub {
@@ -199,6 +203,8 @@ impl Hub {
             bot_contacts: Mutex::default(),
             bot_people: Mutex::default(),
             bot_clans: Mutex::default(),
+            bot_mail: Mutex::default(),
+            sights: Mutex::default(),
         }
     }
 

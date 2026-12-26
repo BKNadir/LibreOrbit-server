@@ -8,6 +8,7 @@ use crate::goals::Goal;
 use crate::number;
 use crate::personality::Emotion;
 use crate::playstyle::Activity;
+use crate::talk::requests::Promise;
 use lo_game::group::{Wingman, is_bot};
 use serde_json::json;
 
@@ -20,7 +21,7 @@ const RECKLESS_SEC: f64 = 1200.0;
 const RECKLESS: usize = 3;
 const KICK: usize = 5;
 const GROUP_SIZE: usize = 6;
-const GROUP_MAX: usize = 8;
+pub(crate) const GROUP_MAX: usize = 8;
 
 type Slots = &'static [(&'static str, usize)];
 
@@ -54,7 +55,7 @@ const ASSAULT: Slots = &[
 
 impl Crowd {
     /// Asks the groups, and hears at once what they answer to the other bots.
-    pub(crate) fn ask_group(&mut self, i: usize, ask: Ask, now: f64) {
+    pub(crate) fn ask_group(&mut self, i: usize, ask: Ask, now: f64) -> bool {
         let me = self.bots[i].uid();
         let mut about = vec![me];
         if let Ask::Invite(o) | Ask::Accept(o) | Ask::Reject(o) | Ask::Kick(o) = ask {
@@ -71,8 +72,9 @@ impl Crowd {
             .into_iter()
             .map(|i| self.bots[i].wingman())
             .collect();
-        self.society.ask(me, ask, &wings);
+        let accepted = self.society.ask(me, ask, &wings);
         self.hear_news(now);
+        accepted
     }
 
     /// A group of bots that agreed on it: the leader invites, the others accept at once.
@@ -152,10 +154,17 @@ impl Crowd {
     }
 
     /// Does it accept the invitation?
-    fn joins(&mut self, i: usize, name: &str, by: i64, now: f64) -> bool {
+    pub(crate) fn joins(&mut self, i: usize, name: &str, by: i64, now: f64) -> bool {
         let who = self.person(by);
         let mate = who.as_ref().is_some_and(|p| self.is_mate(i, p));
         let b = &mut self.bots[i];
+        if b.social.word.holds(Promise::Group, name, now) {
+            return true;
+        }
+        // A clan mate came when it called for help.
+        if mate && now - b.social.called_at < 600.0 {
+            return b.r.random() < 0.9;
+        }
         let level = who.as_ref().map_or(b.level(), |p| p.level);
         let gap = ((level - b.level()).abs() - 3).max(0) as f64;
         let mut p = 0.25 + 0.5 * b.trait_of("sociability") + 0.6 * b.memory.relation(name, now)

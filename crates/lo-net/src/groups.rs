@@ -207,8 +207,8 @@ impl Hub {
         news.extend(told);
     }
 
-    /// What a bot asks of its group; `wings`: the bots it is about.
-    pub(crate) fn bot_asks(&self, uid: i64, ask: Ask, wings: &[Wingman]) {
+    /// What a bot asks of its group -> was it done? `wings`: the bots it is about.
+    pub(crate) fn bot_asks(&self, uid: i64, ask: Ask, wings: &[Wingman]) -> bool {
         let (name, f) = ask.request();
         let bots = wings.iter().map(|w| Mate::bot(&self.main.icons, w));
         let players = self.everyone();
@@ -221,8 +221,9 @@ impl Hub {
         };
         let mut groups = self.groups();
         let mut out = groups.handle(&cx, uid, name, &f);
-        out.remove(&uid);
+        let own = out.remove(&uid).unwrap_or_default();
         self.hand_out(&groups, out);
+        !own.iter().any(|m| m.0 == "InvitationErrorCommand")
     }
 
     /// Once a second: invitations that lapsed and the members' state.

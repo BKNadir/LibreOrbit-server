@@ -1860,6 +1860,18 @@ enchérissent, il n'y a pas de rival virtuel, comme dans OpenOrbit.
 Vérification : `crates/lo-bots/tests/society.rs` (30 bots et un joueur qui enchérit ; sa fenêtre est comparée à chaque visite, aussi avec quatre
 autres tirages, sur des périodes d'une heure, d'un jour et d'une semaine). Pas comparé avec un vrai client sur les deux serveurs.
 
+### Tchat et courrier des bots (`chat_engine.py`, `interaction.py`, `moderation.py`, `admin_warnings.py`, `talk/`, `speech.py`)
+
+`lo-bots::talk` lit un message (langue, intention, sujet) et écrit dans les huit langues ; `chat` décide qui répond, où et quand ; `requests`
+traite les demandes (groupe, clan, duel, suivre, aide, ami, diplomatie), `orders` les ordres écrits au groupe et au clan, `moderation` les
+avertissements et la sourdine, `moments` les conversations entre bots. `lo-bots::society::mail` lit et écrit les lettres, avec les mêmes décisions.
+`lo-chat` prévient les bots par le trait `Listener` ; `lo-net::bot_chat` écrit leurs lignes. Seul le mode normal est porté : le mode avec modèle
+de langage ne l'est pas. Le message « System » d'une annonce est maintenant celui d'OpenOrbit, et attend que le salon soit inscrit.
+
+Vérification : pack `talk` de `crates/lo-bots/tests/society.rs` (45 bots, trois clans, un joueur qui parle dans tous les salons, chuchote, écrit
+et enfreint les règles : lignes, lettres et fiches identiques ; aussi sur de longues parties avec d'autres graines) et
+`tools/bots_diff/chat_compare.py` (les deux serveurs côte à côte, le vrai protocole du tchat).
+
 ### Canons à particules et Singularity Drive du joueur (`particle.py`, classe `Shot`)
 
 `lo-net::particles` : choix et tir d'un slug ou d'un GSP depuis la barre, refus notés dans le journal, recharges des groupes 60 et 61, tir

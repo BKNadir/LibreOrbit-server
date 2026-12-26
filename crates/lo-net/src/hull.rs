@@ -258,7 +258,7 @@ impl Session {
             return;
         }
         self.hull.next_second = now + 1.0;
-        let hurt = *self.hurt_at.lock().unwrap_or_else(|e| e.into_inner());
+        let hurt = *self.game.hurt_at.lock().unwrap_or_else(|e| e.into_inner());
         let (msgs, gain, defense) = {
             let mut p = game.lock();
             let mods = game.mods(&mut p, &mut self.rng, now);

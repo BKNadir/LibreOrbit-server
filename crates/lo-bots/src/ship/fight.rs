@@ -48,6 +48,9 @@ impl Crowd {
     pub(super) fn may_attack(&self, i: usize, body: &Body, v: &View, s: &SeenShip) -> bool {
         let b = &self.bots[i];
         let uid = s.player.0;
+        if b.is_warned("pvp", v.now) {
+            return false;
+        }
         if !s.alive || s.gone || s.immune || s.cloaked && body.target != Some(uid) {
             return false;
         }
@@ -369,6 +372,7 @@ impl Crowd {
             if self.society.relation(clan, s.clan) == WAR {
                 grudge += 0.6;
             }
+            grudge += self.bots[i].order_grudge(&s.name, s.clan, now);
             let defends = at_home && !bot;
             let mut p = (0.04 + 0.5 * aggression * rivalry) * if hunts { 2.2 } else { 1.0 };
             if defends {

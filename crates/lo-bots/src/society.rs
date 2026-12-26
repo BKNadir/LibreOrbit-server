@@ -1,13 +1,12 @@
 //! The bots among the pilots of the server (`bot/society.py`): who they meet, their groups and what a group's leader says.
-//!
-//! Not ported yet: mail.
 
 mod auction;
 mod clan_management;
 mod clan_stations;
 pub mod clans;
 mod friends;
-mod groups;
+pub(crate) mod groups;
+mod mail;
 pub mod orders;
 
 pub use orders::{Order, Task};
@@ -93,17 +92,55 @@ pub struct Person {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
-    Group,
+    Global,
+    Company,
     Clan,
+    Group,
+    /// To one pilot.
+    Whisper,
+}
+
+impl Channel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Channel::Global => "global",
+            Channel::Company => "company",
+            Channel::Clan => "clan",
+            Channel::Group => "group",
+            Channel::Whisper => "whisper",
+        }
+    }
 }
 
 /// Something a bot writes when the time comes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Line {
     pub bot: usize,
     pub channel: Channel,
     pub text: String,
     pub at: f64,
+    /// Who it whispers to.
+    pub to: Option<String>,
+    /// An answer to a player, or something that does not wait.
+    pub priority: bool,
+    /// When it was to go out at first.
+    pub(crate) first: f64,
+    pub(crate) meta: Option<Box<crate::talk::dialog::Meta>>,
+}
+
+impl Line {
+    pub(crate) fn new(bot: usize, channel: Channel, text: String, at: f64) -> Line {
+        Line {
+            bot,
+            channel,
+            text,
+            at,
+            to: None,
+            priority: false,
+            first: at,
+            meta: None,
+        }
+    }
 }
 
 /// A bot's social life while it runs.
@@ -125,6 +162,14 @@ pub struct Social {
     /// Paid with its applications to clans, by the clan's id.
     pub(crate) fees: Value,
     pub(crate) left_clan_at: f64,
+    pub(crate) mail: Vec<mail::Unread>,
+    /// What it promised to players.
+    pub(crate) word: crate::talk::requests::Word,
+    /// The events before then are known to the chat.
+    pub(crate) told_at: Option<f64>,
+    /// Its last calls for help, and to a strong pilot.
+    pub(crate) called_at: f64,
+    pub(crate) asked_at: f64,
 }
 
 impl Bot {
@@ -147,6 +192,7 @@ impl Crowd {
         self.hear_news(now);
         self.hear_contacts();
         self.hear_clans(now);
+        self.hear_mail();
         let full = now - self.social_at >= LOOK_SEC;
         if full {
             self.social_at = now;
@@ -177,6 +223,9 @@ impl Crowd {
             }
             if self.may("auction") {
                 self.bid(i, now);
+            }
+            if self.may("chat") {
+                self.read_mail(i, now);
             }
         }
     }
@@ -220,51 +269,6 @@ impl Crowd {
         let met = "hunted_together";
         self.bots[i].memory.event(&theirs, met, now, 1.0);
         self.bots[o].memory.event(&mine, met, now, 1.0);
-    }
-
-    /// The bot writes, after the time a pilot needs to type it.
-    pub(crate) fn speak(&mut self, i: usize, channel: Channel, text: Option<String>, now: f64) {
-        let Some(text) = text.filter(|t| !t.is_empty() && self.may("chat")) else {
-            return;
-        };
-        let at = now + self.bots[i].typing_sec(&text);
-        self.lines.push(Line {
-            bot: i,
-            channel,
-            text,
-            at,
-        });
-    }
-
-    /// What is written now: the bot, its chat room and the text.
-    pub fn due_lines(&mut self, now: f64) -> Vec<(usize, String, String)> {
-        let lines = std::mem::take(&mut self.lines);
-        let (due, later): (Vec<Line>, Vec<Line>) = lines.into_iter().partition(|l| l.at <= now);
-        self.lines = later;
-        let mut out = Vec::new();
-        for l in due {
-            if !self.bots[l.bot].online {
-                continue;
-            }
-            let b = &self.bots[l.bot];
-            let (name, room) = match l.channel {
-                Channel::Group => {
-                    let squad = self.society.squad(b.uid());
-                    let room = squad.map(|s| format!("/room/group/group_{}/", s.id));
-                    ("group", room)
-                }
-                Channel::Clan => {
-                    let clan = b.has_clan().then_some(b.int("clan"));
-                    ("clan", clan.map(|c| format!("/room/clan/{c}/")))
-                }
-            };
-            let said = json!({"channel": name, "text": l.text, "recipient": null});
-            self.bots[l.bot].event_at("said", now, said);
-            if let Some(room) = room {
-                out.push((l.bot, room, l.text));
-            }
-        }
-        out
     }
 
     fn is_mate(&self, i: usize, p: &Person) -> bool {

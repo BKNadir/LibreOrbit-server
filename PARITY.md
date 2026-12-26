@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **75 complets**, 41 partiels,
+- Modules Python : **130 complets**, 42 partiels,
   19 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -587,84 +587,84 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `websocket.py` | 187 | lo-gateway::stream (tokio-tungstenite ; `tools/gateway_diff`) |
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
 | [x] | `world_boss.py` | 871 | lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`) |
-| [ ] | `bot/__init__.py` | 11 | à porter |
+| [x] | `bot/__init__.py` | 11 | lo-bots::racine (`crates/lo-bots/tests/crowd.rs`) |
 | [~] | `bot/abilities.py` | 1223 | lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste la Protection d'un joueur |
-| [ ] | `bot/abstract_sim.py` | 329 | à porter |
+| [x] | `bot/abstract_sim.py` | 329 | lo-bots::off_map (`crates/lo-bots/tests/crowd.rs`) |
 | [~] | `bot/active_items.py` | 289 | lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) |
-| [ ] | `bot/admin_warnings.py` | 170 | à porter |
+| [~] | `bot/admin_warnings.py` | 170 | lo-bots::talk::moderation : un avertissement d'administrateur est écouté (`crates/lo-bots/tests/society.rs`) |
 | [ ] | `bot/agent.py` | 522 | à porter |
 | [ ] | `bot/agent_tools.py` | 529 | à porter |
-| [ ] | `bot/appearance.py` | 213 | à porter |
-| [ ] | `bot/blacklight.py` | 104 | à porter |
-| [ ] | `bot/brain.py` | 337 | à porter |
+| [x] | `bot/appearance.py` | 213 | lo-bots::appearance (`crates/lo-bots/tests/state.rs`) |
+| [x] | `bot/blacklight.py` | 104 | lo-bots::blacklight (`crates/lo-bots/tests/activities.rs`) |
+| [x] | `bot/brain.py` | 337 | lo-bots::brain (`crates/lo-bots/tests/crowd.rs`) |
 | [x] | `bot/builds.py` | 225 | lo-bots::builds (hangar, vaisseaux de rôle, achats ; `economy.rs`) et lo-bots::society::groups (profils d'équipe, rôles, recrutement ; `crates/lo-bots/tests/society.rs`) |
-| [ ] | `bot/catalog.py` | 337 | à porter |
-| [ ] | `bot/chat_engine.py` | 761 | à porter |
+| [x] | `bot/catalog.py` | 337 | lo-bots::catalog (`crates/lo-bots/tests/catalog.rs`) |
+| [~] | `bot/chat_engine.py` | 761 | lo-bots::talk::chat, lo-net::bot_chat : mode normal (salons, chuchotements, demandes, appels à l'aide, courrier ; `crates/lo-bots/tests/society.rs`, `tools/bots_diff/chat_compare.py`) ; reste le mode avec modèle de langage |
 | [x] | `bot/clan_management.py` | 575 | lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation, part des stations (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) |
-| [~] | `bot/clan_orders.py` | 291 | lo-bots::society::clan_stations : obéissance et départ vers une carte (défense d'une station) ; reste la lecture du tchat et les autres ordres |
+| [x] | `bot/clan_orders.py` | 291 | lo-bots::talk::orders et lo-bots::society::clan_stations : ordres écrits au clan ou en privé, obéissance, départ (`crates/lo-bots/tests/society.rs`) |
 | [~] | `bot/clan_stations.py` | 510 | lo-bots::society::clan_stations, lo-game::cbs::Yard : choix, course, équipe, construction, réparations, niveaux, défense, nouvelles (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`) ; reste ce que lit et choisit le modèle de langage (`summary`, `set_target`) |
 | [ ] | `bot/dostats.py` | 93 | à porter |
 | [ ] | `bot/edit.py` | 315 | à porter |
-| [ ] | `bot/events.py` | 208 | à porter |
-| [ ] | `bot/extras.py` | 227 | à porter |
-| [ ] | `bot/galaxy_gates.py` | 225 | à porter |
-| [ ] | `bot/game_settings.py` | 41 | à porter |
-| [ ] | `bot/goals/__init__.py` | 9 | à porter |
-| [ ] | `bot/goals/assist.py` | 48 | à porter |
-| [ ] | `bot/goals/bl_raid.py` | 112 | à porter |
-| [~] | `bot/goals/duel.py` | 67 | lo-bots::goals::group : rejoindre et attaquer son rival ; reste le défi écrit dans le tchat |
-| [ ] | `bot/goals/exploration.py` | 43 | à porter |
-| [ ] | `bot/goals/gate_run.py` | 53 | à porter |
-| [ ] | `bot/goals/grinding.py` | 45 | à porter |
+| [x] | `bot/events.py` | 208 | lo-bots::events (`crates/lo-bots/tests/activities.rs`) |
+| [x] | `bot/extras.py` | 227 | lo-bots::extras (`crates/lo-bots/tests/economy.rs`) |
+| [x] | `bot/galaxy_gates.py` | 225 | lo-bots::galaxy_gates (`crates/lo-bots/tests/activities.rs`) |
+| [x] | `bot/game_settings.py` | 41 | lo-bots::rules (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/__init__.py` | 9 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/assist.py` | 48 | lo-bots::goals (`crates/lo-bots/tests/society.rs`) |
+| [x] | `bot/goals/bl_raid.py` | 112 | lo-bots::goals::raid (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/duel.py` | 67 | lo-bots::goals::group et lo-bots::talk::requests : défi écrit, réponse, rendez-vous (`crates/lo-bots/tests/society.rs`) |
+| [x] | `bot/goals/exploration.py` | 43 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/gate_run.py` | 53 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/grinding.py` | 45 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
 | [x] | `bot/goals/group.py` | 129 | lo-bots::goals::group et lo-bots::ship::mates (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/group_compare.py`) |
-| [ ] | `bot/goals/mode_run.py` | 71 | à porter |
-| [ ] | `bot/goals/palladium_trade.py` | 63 | à porter |
-| [ ] | `bot/goals/pvp.py` | 167 | à porter |
-| [ ] | `bot/goals/pvp_match.py` | 116 | à porter |
-| [ ] | `bot/goals/quest.py` | 329 | à porter |
-| [ ] | `bot/goals/resting.py` | 36 | à porter |
-| [ ] | `bot/goals/selling.py` | 88 | à porter |
-| [ ] | `bot/goals/shopping.py` | 388 | à porter |
+| [x] | `bot/goals/mode_run.py` | 71 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/palladium_trade.py` | 63 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/pvp.py` | 167 | lo-bots::goals::pvp (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/pvp_match.py` | 116 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/quest.py` | 329 | lo-bots::goals::quest (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/resting.py` | 36 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/selling.py` | 88 | lo-bots::goals (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/goals/shopping.py` | 388 | lo-bots::goals et shopping (`crates/lo-bots/tests/economy.rs`) |
 | [x] | `bot/goals/station.py` | 86 | lo-bots::goals (`station`) et lo-bots::society::clan_stations::crew_spot (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`) |
-| [~] | `bot/group_orders.py` | 427 | lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat |
-| [ ] | `bot/interaction.py` | 296 | à porter |
-| [ ] | `bot/lab.py` | 128 | à porter |
-| [ ] | `bot/language_data.py` | 38 | à porter |
+| [x] | `bot/group_orders.py` | 427 | lo-bots::talk::orders et lo-bots::society::orders : ordres écrits au groupe, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) |
+| [~] | `bot/interaction.py` | 296 | lo-bots::talk::requests : groupe, clan, duel, suivre, aide, ami, diplomatie (`crates/lo-bots/tests/society.rs`) ; reste ce qui sert au modèle de langage |
+| [x] | `bot/lab.py` | 128 | lo-bots::lab (`crates/lo-bots/tests/economy.rs`) |
+| [x] | `bot/language_data.py` | 38 | lo-bots::languages (`crates/lo-bots/tests/talk.rs`) |
 | [ ] | `bot/llm.py` | 1423 | à porter |
 | [ ] | `bot/llm_provider.py` | 397 | à porter |
 | [ ] | `bot/llm_server.py` | 202 | à porter |
-| [ ] | `bot/loot.py` | 251 | à porter |
-| [ ] | `bot/manager.py` | 773 | à porter |
+| [x] | `bot/loot.py` | 251 | lo-bots::loot (`crates/lo-bots/tests/economy.rs`) |
+| [x] | `bot/manager.py` | 773 | lo-bots::crowd (`crates/lo-bots/tests/crowd.rs`) |
 | [ ] | `bot/memories.py` | 199 | à porter |
-| [ ] | `bot/moderation.py` | 141 | à porter |
-| [ ] | `bot/modes.py` | 1163 | à porter |
-| [ ] | `bot/modules.py` | 243 | à porter |
-| [ ] | `bot/name_style.py` | 141 | à porter |
-| [ ] | `bot/palladium.py` | 124 | à porter |
+| [x] | `bot/moderation.py` | 141 | lo-bots::talk::moderation : règles, avertissements, sourdine (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/chat_compare.py`) |
+| [x] | `bot/modes.py` | 1163 | lo-bots::modes et matches (`crates/lo-bots/tests/activities.rs`) |
+| [x] | `bot/modules.py` | 243 | lo-bots::modules (`crates/lo-bots/tests/economy.rs`) |
+| [x] | `bot/name_style.py` | 141 | lo-bots::name_style (`crates/lo-bots/tests/personality.rs`) |
+| [x] | `bot/palladium.py` | 124 | lo-bots::palladium (`crates/lo-bots/tests/activities.rs`) |
 | [~] | `bot/particles.py` | 438 | lo-bots::particles (équipement, achats) et lo-bots::ship::active (tir) ; `economy.rs`, `ship.rs` |
-| [ ] | `bot/personality.py` | 298 | à porter |
-| [ ] | `bot/pet.py` | 148 | à porter |
-| [ ] | `bot/playstyle.py` | 578 | à porter |
-| [ ] | `bot/progression.py` | 154 | à porter |
-| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les appels à l'aide et les compagnons de porte |
-| [ ] | `bot/simple.py` | 153 | à porter |
-| [ ] | `bot/skylab.py` | 212 | à porter |
-| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; enchères ; reste courrier |
-| [ ] | `bot/speech.py` | 152 | à porter |
-| [ ] | `bot/state.py` | 338 | à porter |
+| [x] | `bot/personality.py` | 298 | lo-bots::personality (`crates/lo-bots/tests/personality.rs`) |
+| [x] | `bot/pet.py` | 148 | lo-bots::pet (`crates/lo-bots/tests/state.rs`) |
+| [x] | `bot/playstyle.py` | 578 | lo-bots::playstyle (`crates/lo-bots/tests/state.rs`) |
+| [x] | `bot/progression.py` | 154 | lo-bots::progression (`crates/lo-bots/tests/economy.rs`) |
+| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les compagnons de porte |
+| [x] | `bot/simple.py` | 153 | lo-bots::simple (`crates/lo-bots/tests/crowd.rs`) |
+| [x] | `bot/skylab.py` | 212 | lo-bots::skylab (`crates/lo-bots/tests/economy.rs`) |
+| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; enchères ; courrier dans `society::mail` ; reste ce qui passe par le modèle de langage |
+| [~] | `bot/speech.py` | 152 | lo-bots::talk (intentions, langues, phrases ; `crates/lo-bots/tests/talk.rs`) ; reste ce qui sert au modèle de langage |
+| [x] | `bot/state.py` | 338 | lo-bots::bot (`crates/lo-bots/tests/state.rs`) |
 | [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |
-| [ ] | `bot/talk/__init__.py` | 3 | à porter |
-| [ ] | `bot/talk/dialog.py` | 1133 | à porter |
-| [ ] | `bot/talk/facts.py` | 498 | à porter |
-| [ ] | `bot/talk/grammar.py` | 131 | à porter |
-| [ ] | `bot/talk/knowledge.py` | 184 | à porter |
-| [ ] | `bot/talk/lexicon.py` | 77 | à porter |
-| [ ] | `bot/talk/nlu.py` | 241 | à porter |
-| [ ] | `bot/talk/params.py` | 45 | à porter |
-| [ ] | `bot/talk/persona.py` | 75 | à porter |
-| [ ] | `bot/talk/style.py` | 106 | à porter |
-| [ ] | `bot/technology.py` | 129 | à porter |
-| [ ] | `bot/weapons.py` | 262 | à porter |
+| [x] | `bot/talk/__init__.py` | 3 | lo-bots::talk (module) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/dialog.py` | 1133 | lo-bots::talk (dialog, topics, moments) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/facts.py` | 498 | lo-bots::talk (facts) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/grammar.py` | 131 | lo-bots::talk (grammar) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/knowledge.py` | 184 | lo-bots::talk (knowledge) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/lexicon.py` | 77 | lo-bots::talk (lexicon) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/nlu.py` | 241 | lo-bots::talk (nlu) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/params.py` | 45 | lo-bots::talk (params) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/persona.py` | 75 | lo-bots::talk (persona) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/talk/style.py` | 106 | lo-bots::talk (style) : `crates/lo-bots/tests/talk.rs`, `society.rs` |
+| [x] | `bot/technology.py` | 129 | lo-bots::technology (`crates/lo-bots/tests/economy.rs`) |
+| [x] | `bot/weapons.py` | 262 | lo-bots::stock (`crates/lo-bots/tests/economy.rs`) |
 | [!] | `pilot/__init__.py` | 9 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
 | [!] | `pilot/act/__init__.py` | 17 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
 | [!] | `pilot/act/allies.py` | 144 | hors périmètre du serveur : le mode auto sera fait dans LibreOrbit-client (décision du 25/12/2026) |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **108 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 75 modules complets sur 135)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **52 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 130 modules complets sur 191)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

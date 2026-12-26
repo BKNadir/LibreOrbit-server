@@ -246,21 +246,32 @@ struct Conn {
     user: Option<Value>,
     lang: Option<String>,
     history: Vec<f64>,
+    /// System messages that wait for their room: its type, the text.
+    pending: Vec<(String, String)>,
 }
 
 type Log = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Those who read what the players write: the bots.
+pub trait Listener: Send + Sync {
+    /// A message that went to a room.
+    fn room(&self, path: &str, msg: &str, user: &Value);
+    /// -> is the recipient, in lowercase, one of them?
+    fn whisper(&self, name: &str, msg: &str, user: &Value) -> bool;
+    /// What a player who may not write there reads instead.
+    fn muted(&self, user: &Value, path: &str, lang: Option<&str>) -> Option<String>;
+}
 
 /// The chat server (`Chat` in `chat.py`): the connections, the rooms and the messages.
 pub struct Chat {
     conns: Mutex<std::collections::HashMap<String, Conn>>,
     seq: AtomicI64,
     log: Log,
-    /// The client's language (set by the game server's authentication), used by the system announcements' texts.
-    pub lang: Mutex<Option<String>>,
     /// Private rooms: 'private_<name>' -> creator, members and invited players (`rooms`).
     rooms: Mutex<std::collections::HashMap<String, Room>>,
     /// Where the reports go (`chat_reports.jsonl`), when the server binds one.
     report: Option<std::path::PathBuf>,
+    listener: std::sync::OnceLock<Arc<dyn Listener>>,
 }
 
 struct Room {
@@ -270,6 +281,11 @@ struct Room {
 }
 
 impl Chat {
+    /// From now on it reads the messages; there is only one.
+    pub fn listen(&self, listener: Arc<dyn Listener>) {
+        let _ = self.listener.set(listener);
+    }
+
     fn log(&self, text: &str) {
         (self.log)(text);
     }
@@ -311,7 +327,6 @@ impl Chat {
             c.user = Some(user.clone());
             c.lang = lang.map(str::to_string);
         }
-        *self.lang.lock().await = lang.map(str::to_string);
         let path = Chat::path(ep);
         self.send(
             ep,
@@ -379,7 +394,7 @@ impl Chat {
 
     /// `relay`: a player's room message.
     pub async fn relay(&self, ep: &str, path: &str, data: &Value) {
-        let (user, member, flood) = {
+        let (user, lang, member, flood) = {
             let mut conns = self.conns.lock().await;
             let Some(c) = conns.get_mut(ep) else {
                 return;
@@ -388,7 +403,7 @@ impl Chat {
             let now = lo_core::pytime::now();
             c.history.retain(|t| now - t < 10.0);
             c.history.push(now);
-            (c.user.clone(), member, c.history.len() > 8)
+            (c.user.clone(), c.lang.clone(), member, c.history.len() > 8)
         };
         let Some(user) = user else {
             return;
@@ -405,17 +420,24 @@ impl Chat {
         if msg.is_empty() {
             return;
         }
+        let start: String = msg.chars().take(60).collect();
         if flood {
-            self.log(&format!(
-                "chat: flood, dropped {}: {}",
-                user["userId"],
-                &msg[..msg.len().min(60)]
-            ));
+            self.log(&format!("chat: flood, dropped {}: {start}", user["userId"]));
+            return;
+        }
+        let listener = self.listener.get();
+        if let Some(notice) = listener.and_then(|l| l.muted(&user, path, lang.as_deref())) {
+            self.log(&format!("chat: muted, dropped {}: {start}", user["userId"]));
+            let room = path.split('/').nth(2).unwrap_or_default();
+            self.announcement(&notice, room, user["id"].as_str()).await;
             return;
         }
         self.log(&format!("chat: {path}: {msg}"));
         let n = self.broadcast(path, &msg, ep, &user).await;
         self.log(&format!("chat: relayed to {n}"));
+        if let Some(l) = listener {
+            l.room(path, &msg, &user);
+        }
     }
 
     /// `whisper`: to the recipient's own `/whisper/<instance>_<name>/` path (case-insensitive).
@@ -476,6 +498,18 @@ impl Chat {
             }
             return;
         };
+        let name = want.trim_start_matches("/whisper/");
+        let name = name.split_once('_').map_or(name, |x| x.1);
+        let name = name.trim_end_matches('/');
+        let heard = |l: &Arc<dyn Listener>| l.whisper(name, &msg, &user);
+        if !msg.is_empty() && hits.is_empty() && self.listener.get().is_some_and(heard) {
+            self.log(&format!("chat: whisper -> bot {path}: {msg}"));
+            if let Some(rid) = rid {
+                self.send(ep, &json!({"t": T_RESPONSE, "requestId": rid}))
+                    .await;
+            }
+            return;
+        }
         if msg.is_empty() || hits.is_empty() {
             self.log(&format!(
                 "chat: whisper did not reach its destination {path}"
@@ -509,6 +543,33 @@ impl Chat {
             self.send(ep, &json!({"t": T_RESPONSE, "requestId": rid}))
                 .await;
         }
+    }
+
+    /// A bot whispers to a player -> did it arrive?
+    pub async fn bot_whisper(&self, recipient: &str, msg: &str, ep: &str, user: &Value) -> bool {
+        let name = format!("{}/", recipient.to_lowercase());
+        let msg: String = msg.chars().take(500).collect();
+        let conns = self.conns.lock().await;
+        let mut arrived = false;
+        for c in conns.values().filter(|c| c.user.is_some()) {
+            for path in &c.handlers {
+                let low = path.to_lowercase();
+                let to = low.strip_prefix("/whisper/");
+                let to = to.map(|p| p.split_once('_').map_or(p, |x| x.1));
+                if to != Some(name.as_str()) {
+                    continue;
+                }
+                let out = json!({
+                    "t": T_MESSAGE,
+                    "path": path,
+                    "data": {"msg": msg, "sentAt": format!("{}", (lo_core::pytime::now() * 1000.0) as i64)},
+                    "endpointObject": {"path": Chat::path(ep), "endpoint": ep, "data": user},
+                });
+                let _ = c.tx.send(frame(&out));
+                arrived = true;
+            }
+        }
+        arrived
     }
 
     // ---------------------------------------------------------------- private rooms and reports
@@ -823,63 +884,61 @@ impl Chat {
         }
     }
 
-    /// `announcement`: a system message to the rooms of a type (`who`: the player's id, or everyone logged in).
+    /// `announcement`: a system message to the rooms of a type (`who`: the player's id, or everyone logged in). To a room whose
+    /// handler is not registered yet, right after the login, it goes out once it is.
     pub async fn announcement(&self, text: &str, room_type: &str, who: Option<&str>) {
         let text = text.replace('|', "/");
-        let conns = self.conns.lock().await;
-        let targets: Vec<(String, String)> = conns
-            .iter()
-            .filter(|(_, c)| {
-                c.user.is_some()
-                    && who.is_none_or(|w| c.user.as_ref().is_some_and(|u| u["id"] == json!(w)))
-            })
-            .flat_map(|(ep, c)| {
-                c.joined
-                    .iter()
-                    .filter(|p| p.starts_with(&format!("/room/{room_type}/")))
-                    .map(|p| (ep.clone(), p.clone()))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        drop(conns);
-        let lang = self.lang.lock().await.clone();
-        for (ep, path) in targets {
-            let payload = json!({
-                "t": T_MESSAGE,
-                "path": path,
-                "data": {
-                    "msg": system_message(&text, lang.as_deref()),
-                    "sentAt": format!("{}", (lo_core::pytime::now() * 1000.0) as i64),
-                },
-                "endpointObject": {"path": Chat::path(&ep), "endpoint": ep, "data": system_user()},
-            });
-            self.send(&ep, &payload).await;
+        for c in self.conns.lock().await.values_mut() {
+            let Some(user) = &c.user else { continue };
+            if who.is_none_or(|w| user["id"] == w) {
+                c.pending.push((room_type.to_string(), text.clone()));
+                c.flush();
+            }
         }
     }
 }
 
-/// The system message's text: the client translates the "dochat.chat.system" key, so the text is put where the key's
-/// translation is ("key|old|new|...").
-fn system_message(text: &str, lang: Option<&str>) -> String {
-    let key = if lang == Some("tr") {
-        "Sistem"
-    } else {
-        "System"
-    };
-    format!("dochat.chat.system|{key}|{text}")
+impl Conn {
+    /// The system messages whose room listens.
+    fn flush(&mut self) {
+        let mut later = Vec::new();
+        for (room_type, text) in std::mem::take(&mut self.pending) {
+            let start = format!("/room/{room_type}/");
+            let mut paths = self.handlers.iter().filter(|p| p.starts_with(&start));
+            let first = paths.next();
+            if first.is_none() {
+                later.push((room_type, text));
+                continue;
+            }
+            for path in first.into_iter().chain(paths) {
+                let _ = self.tx.send(frame(&json!({
+                    "t": T_MESSAGE,
+                    "path": path,
+                    "data": {
+                        "msg": system_message(&text, self.lang.as_deref()),
+                        "sentAt": format!("{}", (lo_core::pytime::now() * 1000.0) as i64),
+                    },
+                    "endpointObject": {
+                        "path": "/endpoint/sistem/", "endpoint": "system",
+                        "data": {"userId": "System", "id": "0", "globalId": "0", "role": "system"},
+                    },
+                })));
+            }
+        }
+        let old = later.len().saturating_sub(20);
+        self.pending = later.split_off(old);
+    }
 }
 
-/// The system sender info (`role: system`).
-fn system_user() -> Value {
-    json!({
-        "userId": "System",
-        "id": "system",
-        "globalId": "system",
-        "role": "system",
-        "clanTag": "",
-        "factionId": "0",
-        "instanceId": "1",
-    })
+/// The system message's text: the client translates the "dochat.chat.system" key, so the text is put where the key's
+/// translation is ("key|old|new|..."); in another language than these two, both are tried.
+fn system_message(text: &str, lang: Option<&str>) -> String {
+    let words = match lang {
+        Some("en") => format!("System|{text}"),
+        Some("tr") => format!("Sistem|{text}"),
+        _ => format!("System|{text}|Sistem|{text}"),
+    };
+    format!("dochat.chat.system|{words}")
 }
 
 /// The connection's user fields a rename or a clan change updates.
@@ -919,9 +978,9 @@ pub async fn start(
         conns: Mutex::new(std::collections::HashMap::new()),
         seq: AtomicI64::new(0),
         log: log.clone(),
-        lang: Mutex::new(None),
         rooms: Mutex::new(std::collections::HashMap::new()),
         report,
+        listener: std::sync::OnceLock::new(),
     });
     log(&format!("chat listening {real}"));
     let pinger = chat.clone();
@@ -961,6 +1020,7 @@ pub async fn start(
                         user: None,
                         lang: None,
                         history: Vec::new(),
+                        pending: Vec::new(),
                     },
                 );
             }
@@ -1057,6 +1117,9 @@ async fn on_message(
             if room && rid.is_some() {
                 let _ = tx.send(frame(&json!({"t": T_RESPONSE, "requestId": rid.clone()})));
                 rid = None;
+                if let Some(c) = s.conns.lock().await.get_mut(ep) {
+                    c.flush();
+                }
             }
         }
         T_REMOVE => {

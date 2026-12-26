@@ -146,7 +146,7 @@ impl Crowd {
         })
     }
 
-    fn company_of(&self, uid: PlayerId) -> Option<i64> {
+    fn owner_company(&self, uid: PlayerId) -> Option<i64> {
         match self.pilot_of(uid.0) {
             Some(o) => Some(self.bots[o].company()),
             None => self.society.rival(uid.0 as i64).map(|r| r.company),
@@ -155,10 +155,10 @@ impl Crowd {
 
     /// Does it take someone else's cargo? From its own company at most once a day: that costs honor.
     fn steals(&mut self, i: usize, body: &mut Body, owner: PlayerId) -> bool {
-        if !self.may("box_stealing") {
+        if !self.may("box_stealing") || self.bots[i].is_warned("box", self.now) {
             return false;
         }
-        let own = self.company_of(owner) == Some(self.bots[i].company());
+        let own = self.owner_company(owner) == Some(self.bots[i].company());
         let b = &mut self.bots[i];
         let mut p = 0.35 * b.trait_of("aggression") * (1.0 - b.trait_of("helpfulness"));
         if own {
@@ -171,7 +171,7 @@ impl Crowd {
     }
 
     fn theft(&mut self, i: usize, owner: PlayerId) {
-        let own = self.company_of(owner) == Some(self.bots[i].company());
+        let own = self.owner_company(owner) == Some(self.bots[i].company());
         let b = &mut self.bots[i];
         b.count("box_stolen", 1);
         if !own {

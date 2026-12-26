@@ -211,10 +211,39 @@ impl Hub {
                 .collect();
         }
         names.retain(|n| n.to_lowercase() != own.to_lowercase());
-        let found = names.iter().filter_map(|n| self.find_name(n));
-        found
-            .map(|x| Addressee::new(&x.lock(), &own, uid))
-            .collect()
+        let bots = self.bot_people.lock().unwrap_or_else(|e| e.into_inner());
+        let bots = bots.clone();
+        let bot = |n: &str| {
+            let b = bots.iter().find(|b| {
+                b.live["name"]
+                    .as_str()
+                    .is_some_and(|x| x.to_lowercase() == n)
+            })?;
+            Some(Addressee {
+                name: b.live["name"].as_str().unwrap_or_default().to_string(),
+                uid: b.live["uid"].as_i64().unwrap_or(0),
+                blacklisted: false,
+                blocked: false,
+            })
+        };
+        let found = names.iter().filter_map(|n| match self.find_name(n) {
+            Some(x) => Some(Addressee::new(&x.lock(), &own, uid)),
+            None => bot(&n.to_lowercase()),
+        });
+        found.collect()
+    }
+
+    /// Something happened on a map that the bots there may talk about.
+    pub(crate) fn see(&self, map: i64, at: lo_world::Pos, what: Value) {
+        if self
+            .bots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+        {
+            let mut all = self.sights.lock().unwrap_or_else(|e| e.into_inner());
+            all.push((map, at, what));
+        }
     }
 
     /// A mail reaches the other pilots.
@@ -226,6 +255,15 @@ impl Hub {
             if x.tell(FromMap::Mail(letter.clone())).is_err() {
                 letter.put(&mut x.lock(), lo_core::pytime::now());
             }
+        }
+        if !self
+            .bot_people
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+        {
+            let mut mail = self.bot_mail.lock().unwrap_or_else(|e| e.into_inner());
+            mail.push(letter);
         }
     }
 }

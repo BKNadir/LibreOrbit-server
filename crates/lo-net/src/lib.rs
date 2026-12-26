@@ -6,6 +6,7 @@
 mod abilities;
 mod beacons;
 mod boss;
+mod bot_chat;
 mod bots;
 mod clans;
 mod contacts;
@@ -248,6 +249,8 @@ pub struct Game {
     pub event_rankings: event_rankings::EventRankings,
     /// The chat server (port 7771), started with the game server (`game.py`).
     pub chat: Mutex<Option<Arc<lo_chat::Chat>>>,
+    /// When the ship was hit last.
+    pub(crate) hurt_at: Arc<Mutex<f64>>,
     /// The maps' tasks (`world.py`): one per map, reached only through their channels.
     pub maps: lo_world::MapRegistry,
     /// Radiation outside the map (`world.radiation_tick`).
@@ -446,6 +449,7 @@ impl Game {
             shop,
             skill_tree,
             chat: Mutex::new(None),
+            hurt_at: Default::default(),
             maps: lo_world::MapRegistry::new(),
             radiation,
             progressions: Mutex::new(progression::Bus::with_counters()),
@@ -1475,7 +1479,6 @@ struct Session {
     /// The repair robot, the shield refill and the combat music.
     hull: hull::Hull,
     /// When the map's last hit reached the ship (`last_hurt`).
-    hurt_at: Arc<Mutex<f64>>,
     /// Python's global `random` for the systems that draw (the unstable modules roll on first look).
     rng: Random,
     /// The login bundle was sent; the ready bundle answers the next `ReadyRequest`.
@@ -1773,7 +1776,6 @@ impl Session {
             warp: None,
             stations: Default::default(),
             hull: Default::default(),
-            hurt_at: Default::default(),
             rng: Random::default(),
             map_pending: false,
             welcomed: false,
@@ -2389,6 +2391,12 @@ impl Session {
             return;
         };
         let part = d.part;
+        let boss = name.contains("Boss") || name.contains("Uber") || data["boss"] == true;
+        if let Some(at) = d.at.filter(|_| boss && part.own) {
+            let map = self.game.lock().d["position"]["mapId"].as_i64();
+            let what = json!({"sub": "boss", "name": name, "who": self.game.name()});
+            self.hub.see(map.unwrap_or(0), at, what);
+        }
         let mut events = Vec::new();
         if part.own {
             // Momentum and Stockpile: one charge per kill
@@ -9803,6 +9811,7 @@ impl Session {
             let player = lo_core::PlayerId(uid);
             let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel();
             let game2 = game.clone();
+            let hub2 = self.hub.clone();
             let tx2 = self.tx.clone();
             let attack2 = self.attack.clone();
             let selected2 = self.selected.clone();
@@ -9826,7 +9835,7 @@ impl Session {
             let ball2 = self.ball_id.clone();
             let shot2 = self.ball_shot.clone();
             let hits2 = self.ball_hits.clone();
-            let hurt2 = self.hurt_at.clone();
+            let hurt2 = self.game.hurt_at.clone();
             let events2 = self.events_tx.clone();
             tokio::spawn(async move {
                 while let Some(m) = out_rx.recv().await {
@@ -10051,6 +10060,7 @@ impl Session {
                             ..
                         } => {
                             let _ = events2.send(FromMap::Fell);
+                            hub2.see(map_id, pos, json!({"sub": "player_died", "name": game2.name(), "killer": killer_name}));
                             if game2.gates.on_map(map_id).is_some()
                                 || game2.event_portals.on_map(map_id).is_some()
                                 || game2.arena.on_map(map_id).is_some()

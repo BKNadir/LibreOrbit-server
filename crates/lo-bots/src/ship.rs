@@ -11,6 +11,7 @@ mod escort;
 pub mod fight;
 mod mates;
 pub mod tactics;
+mod voice;
 mod work;
 
 use crate::bot::Bot;
@@ -246,6 +247,8 @@ pub struct Body {
     /// Its own spot at each portal, 0 for the one it leaves by.
     docks: HashMap<i64, Pos>,
     portal_at: Option<f64>,
+    /// When it may follow the hunted one to another map.
+    trail_at: f64,
     shelter: Option<Shelter>,
     recovering: bool,
     camp: Option<Pos>,
@@ -307,6 +310,7 @@ impl Body {
             route: None,
             docks: HashMap::new(),
             portal_at: None,
+            trail_at: 0.0,
             shelter: None,
             recovering: false,
             camp: None,
@@ -749,6 +753,7 @@ impl Crowd {
         }
         self.use_items(i, body, v, ratio);
         let ratio = (body.hp + body.shield) / most;
+        self.ask_for_help(i, body, v, ratio);
         // 1) In danger it flees, and stays away until it has recovered.
         let b = &self.bots[i];
         let risk = b.trait_of("risk");
@@ -887,6 +892,10 @@ impl Crowd {
                 true
             }
             Some(Goal::Assist | Goal::Pvp) if !on_way && calm && body.target.is_none() => {
+                if b.goal == Some(Goal::Pvp) && self.trail(i, body, v) {
+                    return true;
+                }
+                let b = &self.bots[i];
                 let Some(name) = b.plan.name.as_ref().map(|n| n.to_lowercase()) else {
                     return false;
                 };

@@ -6,6 +6,9 @@ mod common;
 use common::{World, check, num};
 use lo_bots::crowd::{AtClans, Crowd, Society};
 use lo_bots::society::{Ask, News, Order, Person, Squad, Task};
+use lo_bots::talk::chat::{Heard, Place, Said};
+use lo_bots::talk::dialog::Voice;
+use lo_bots::talk::moderation::{ROLE, TAG, notice};
 use lo_core::pyrandom::Random;
 use lo_core::settings::Settings;
 use lo_data::GameData;
@@ -18,6 +21,7 @@ use lo_game::clan::{self, Book, Notice};
 use lo_game::contacts::{self, Step};
 use lo_game::group::{Cx, Groups, Icons, Mate, Out, Wingman};
 use lo_game::items::ItemData;
+use lo_game::mail::{Letter, USER};
 use lo_game::map_links::MapLinks;
 use lo_game::shop::Shop;
 use lo_save::Profile;
@@ -36,6 +40,9 @@ struct Server {
     contacts: Value,
     asked: Vec<(i64, Step, String)>,
     clans: Office,
+    /// The letters between the player and the bots.
+    sent: Vec<Letter>,
+    got: Vec<Value>,
     now: f64,
 }
 
@@ -364,10 +371,40 @@ impl Society for Shared {
         })
     }
 
-    fn ask(&mut self, uid: i64, ask: Ask, wings: &[Wingman]) {
+    fn ask(&mut self, uid: i64, ask: Ask, wings: &[Wingman]) -> bool {
         let (name, f) = ask.request();
         let mut s = self.0.lock().unwrap();
-        s.with(wings, uid, |g, cx| g.handle(cx, uid, name, &f));
+        let mut done = true;
+        s.with(wings, uid, |g, cx| {
+            let out = g.handle(cx, uid, name, &f);
+            let own = out.get(&uid).into_iter().flatten();
+            done = own.into_iter().all(|m| m.0 != "InvitationErrorCommand");
+            out
+        });
+        done
+    }
+
+    fn players(&self) -> Vec<Person> {
+        let uid = self.0.lock().unwrap().player.uid;
+        self.person(uid).into_iter().collect()
+    }
+
+    fn ship_of(&self, name: &str) -> Option<String> {
+        let p = &self.0.lock().unwrap().player;
+        (p.name.to_lowercase() == name.to_lowercase()).then(|| p.ship.clone())
+    }
+
+    fn letters(&mut self) -> Vec<Letter> {
+        std::mem::take(&mut self.0.lock().unwrap().sent)
+    }
+
+    fn mail(&mut self, letter: Letter) {
+        let mut s = self.0.lock().unwrap();
+        let mine = letter.to.iter().any(|n| n.to_lowercase() == "captain");
+        if mine && letter.kind == USER {
+            let row = json!([letter.sender, letter.subject, letter.body]);
+            s.got.push(row);
+        }
     }
 
     fn news(&mut self) -> Vec<(i64, News)> {
@@ -401,13 +438,14 @@ impl Society for Shared {
     }
 
     fn person(&self, uid: i64) -> Option<Person> {
-        let p = &self.0.lock().unwrap().player;
+        let s = self.0.lock().unwrap();
+        let p = &s.player;
         (p.uid == uid).then(|| Person {
             uid,
             name: p.name.clone(),
             level: p.level,
             company: p.company,
-            clan: p.clan,
+            clan: s.clans.save.d["pilot"]["clanId"].as_i64().unwrap_or(0),
             map: p.map,
             online: p.online,
         })
@@ -485,10 +523,17 @@ fn digest(crowd: &mut Crowd, i: usize, full: bool) -> Value {
     ])
 }
 
+fn kinds(e: &Value) -> Vec<&Value> {
+    let all = e["_events"].as_array().unwrap().iter();
+    all.map(|e| &e["type"]).collect()
+}
+
 fn compare(crowd: &mut Crowd, row: &Value, at: &str) {
     for (i, expected) in row[1].as_array().unwrap().iter().enumerate() {
         let own = digest(crowd, i, expected.is_object());
-        if expected.is_object() && own["_random"] != expected["_random"] {
+        if expected.is_object()
+            && (own["_random"] != expected["_random"] || kinds(&own) != kinds(expected))
+        {
             for (who, e) in [("rust", &own), ("python", expected)] {
                 eprintln!("{who}: {} {} {}", e["_goal"], e["_group"], e["_events"]);
             }
@@ -522,6 +567,75 @@ fn order(v: &Value) -> Order {
         by: Some("Captain".to_string()),
         ..Order::default()
     }
+}
+
+/// A line of a bot as the generator writes it.
+fn said(crowd: &Crowd, line: &Said, now: f64) -> Value {
+    let to = match &line.to {
+        Place::Room(path) => path.clone(),
+        Place::Whisper(name) => format!("@{name}"),
+    };
+    let (b, chief) = (&crowd.bots[line.bot], crowd.is_moderator(line.bot));
+    let role = if chief { ROLE } else { "chatter" };
+    let tag = if chief { TAG } else { b.clan_tag() };
+    json!([now, to, line.text, b.name(), role, tag])
+}
+
+/// The player writes -> what the chat server does with it.
+fn write(crowd: &mut Crowd, server: &Shared, x: &Value, now: f64) -> Option<Value> {
+    let part = |i: usize| x[i].as_str().unwrap();
+    let (kind, bot, text) = (part(0), part(1).to_lowercase(), part(2));
+    let mut s = server.0.lock().unwrap();
+    let pilot = s.clans.save.d["pilot"].clone();
+    if kind == "mail" {
+        let (subject, body) = text.split_once('|').unwrap();
+        let sender_id = s.player.uid;
+        s.sent.push(Letter {
+            kind: USER,
+            subject: subject.to_string(),
+            body: body.to_string(),
+            sender: "Captain".to_string(),
+            sender_id,
+            extra: Default::default(),
+            to: vec![bot],
+        });
+        return None;
+    }
+    let clan = pilot["clanId"].as_i64().unwrap_or(0);
+    let path = match kind {
+        "global" | "admin" => "/room/global/local/".to_string(),
+        "faction" => format!("/room/faction/{}/", s.player.company),
+        "clan" if clan != 0 => format!("/room/clan/{clan}/"),
+        "group" => format!("/room/group/group_{}/", s.groups.squad(s.player.uid)?.0),
+        "whisper" => String::new(),
+        _ => return None,
+    };
+    let who = Voice {
+        uid: s.player.uid,
+        name: s.player.name.clone(),
+        company: s.player.company,
+        clan_tag: pilot["clanTag"].as_str().unwrap_or_default().to_string(),
+        admin: kind == "admin",
+    };
+    let text = text.to_string();
+    if kind == "whisper" {
+        let there = crowd.bots.iter();
+        let there = there
+            .filter(|b| b.online)
+            .any(|b| b.name().to_lowercase() == bot);
+        if there {
+            let at = Place::Whisper(bot);
+            crowd.hear(Heard { at, text, who });
+        }
+        return Some(json!([now, "heard", there]));
+    }
+    let until = crowd.mutes(now).get("captain").copied();
+    if let Some(until) = until.filter(|_| matches!(kind, "global" | "admin" | "faction")) {
+        return Some(json!([now, "muted", notice(Some("fr"), until - now)]));
+    }
+    let at = Place::Room(path);
+    crowd.hear(Heard { at, text, who });
+    None
 }
 
 #[test]
@@ -583,6 +697,8 @@ fn bots_group_like_openorbits() {
                     bots: Default::default(),
                 }
             },
+            sent: Vec::new(),
+            got: Vec::new(),
             now,
         })));
         let mut crowd = Crowd::load(
@@ -604,6 +720,11 @@ fn bots_group_like_openorbits() {
             shared.let_bots(true);
             o.stations = Some(shared);
         }
+        let talks = !pack["said"].is_null();
+        let mut lines = pack["said"].as_array().into_iter().flatten();
+        if talks {
+            crowd.open_chat();
+        }
         let mut auctions = pack["auctions"].as_array().unwrap().iter();
         crowd.logos = (1..41).map(|i| format!("clan_{i:03}")).collect();
         let mut rows = pack["rows"].as_array().unwrap().iter().peekable();
@@ -613,7 +734,17 @@ fn bots_group_like_openorbits() {
             server.0.lock().unwrap().now = now;
             let script = pack["script"].as_array().unwrap().iter();
             for row in script.filter(|s| s[0] == n) {
-                let x = row[2].as_i64().unwrap();
+                if row[1] == "say" {
+                    if let Some(own) = write(&mut crowd, &server, &row[2], now) {
+                        let at = format!("{name}, tick {n}, the chat server");
+                        check(&own, lines.next().unwrap(), &at);
+                    }
+                    continue;
+                }
+                let mut x = row[2].as_i64().unwrap();
+                if row[1] == "invite" {
+                    x = crowd.bots.get(x as usize).map_or(x, |b| b.uid());
+                }
                 let wings: Vec<Wingman> = crowd.bots.iter_mut().map(|b| b.wingman()).collect();
                 let squad = crowd.society.squad(me);
                 let ask = |name: &str, f: Value| {
@@ -621,6 +752,7 @@ fn bots_group_like_openorbits() {
                     s.with(&wings, me, |g, cx| g.handle(cx, me, name, &f));
                 };
                 match row[1].as_str().unwrap() {
+                    "cry" => crowd.call_for_help(x as usize),
                     "invite" => ask("GroupInvitationRequest", json!({"candidateId": x})),
                     "leave" => ask("LeaveGroupRequest", json!({})),
                     "kick" => {
@@ -687,7 +819,11 @@ fn bots_group_like_openorbits() {
                             b.memory.event(&other, kind, now, 3.0);
                         }
                     }
-                    "map" => server.0.lock().unwrap().player.map = x,
+                    "map" => {
+                        let mut s = server.0.lock().unwrap();
+                        s.player.map = x;
+                        s.clans.save.d["position"]["mapId"] = json!(x);
+                    }
                     _ => {
                         if let Some(squad) = squad {
                             crowd.set_time(now);
@@ -709,6 +845,12 @@ fn bots_group_like_openorbits() {
             }
             crowd.hear_news(now);
             crowd.tick(now);
+            for line in crowd.take_said().iter().filter(|_| talks) {
+                let own = said(&crowd, line, now);
+                let at = format!("{name}, tick {n}, a bot's line");
+                let expected = lines.next().unwrap_or(&Value::Null);
+                assert_eq!(&own, expected, "{at}");
+            }
             if rows.peek().is_some_and(|r| num(&r[0]) <= now) {
                 let row = rows.next().unwrap();
                 if let Some(clans) = row.get(2) {
@@ -733,6 +875,15 @@ fn bots_group_like_openorbits() {
             let clans = json!(s.clans.book.all());
             check(&clans, &pack["last"], &format!("{name}, the clans"));
             check(&s.yard(), &pack["yard"], &format!("{name}, the asteroids"));
+            assert!(lines.next().is_none(), "{name}: more lines");
+            let letters = if talks {
+                &pack["letters"]
+            } else {
+                &Value::Null
+            };
+            if talks {
+                check(&json!(s.got), letters, &format!("{name}, the letters"));
+            }
             for k in ["credits", "clanId", "clanTag"] {
                 let own = &s.clans.save.d["pilot"][k];
                 check(own, &pack["pilot"][k], &format!("{name}, the player's {k}"));

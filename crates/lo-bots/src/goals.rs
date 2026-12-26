@@ -243,6 +243,7 @@ impl Crowd {
                 b.level() >= if least == 0 { 1 } else { least }
                     && b.value().power >= 8.0
                     && b.has_laser()
+                    && !b.is_warned("pvp", now)
             }
             Goal::Selling => {
                 let b = &mut self.bots[i];
