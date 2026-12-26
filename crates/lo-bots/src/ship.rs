@@ -3,11 +3,12 @@
 //! The bot is on the map like a player: it sends the same orders, and the map's rules (vision, aliens, shots, boxes) are the same for both.
 //! This module only decides; the server's task carries out the `Act`s.
 //!
-//! Not ported yet: the active items, particle cannons, calls for help, escorts, the tactics of the team modes.
+//! Not ported yet: calls for help, escorts.
 
 pub mod ability;
 pub mod active;
 pub mod fight;
+pub mod tactics;
 mod work;
 
 use crate::bot::Bot;
@@ -78,6 +79,8 @@ pub struct View<'a> {
     pub grounds: &'a [Ground; 3],
     /// Where the aliens of a kind come back.
     pub lairs: &'a HashMap<String, Vec<Pos>>,
+    /// On a player's own map: the match played there, by the player's uid.
+    pub battle: Option<i64>,
 }
 
 impl View<'_> {
@@ -251,6 +254,7 @@ pub struct Body {
     quest_look: f64,
     ab: ability::Abilities,
     gadgets: active::Gadgets,
+    mind: tactics::Mind,
     /// What others put on the ship.
     effects: lo_core::status_effects::Effects,
     acts: Vec<Act>,
@@ -305,6 +309,7 @@ impl Body {
             quest_look: 0.0,
             ab: Default::default(),
             gadgets: Default::default(),
+            mind: Default::default(),
             effects: Default::default(),
             acts: Vec::new(),
             r,
@@ -474,6 +479,22 @@ impl Crowd {
             .collect()
     }
 
+    /// A drafted bot's ship, whole, where its match puts it.
+    pub fn embark(
+        &mut self,
+        i: usize,
+        at: (f64, f64),
+        ground: &[Ground; 3],
+        size: (f64, f64),
+        now: f64,
+    ) -> Entrance {
+        let b = &mut self.bots[i];
+        (b.k["x"], b.k["y"]) = (json!(at.0 as i64), json!(at.1 as i64));
+        b.carry = None;
+        b.in_place_repair = false;
+        self.embody(i, ground, size, now)
+    }
+
     fn embody(&mut self, i: usize, ground: &[Ground; 3], size: (f64, f64), now: f64) -> Entrance {
         let catalog = self.pack.catalog.clone();
         let b = &mut self.bots[i];
@@ -608,7 +629,16 @@ impl Crowd {
     pub fn look(&mut self, v: &View) -> Vec<(usize, Vec<Act>)> {
         self.set_time(v.now);
         self.taken.clear();
-        let here: Vec<usize> = self.bodies(v.map).collect();
+        let here: Vec<usize> = match v.battle {
+            Some(hero) => {
+                self.plan_battle(hero, v);
+                let pilots = self.battles.get(&hero).map(|b| b.pilots.clone());
+                let mut pilots = pilots.unwrap_or_default();
+                pilots.retain(|i| self.bots[*i].body.is_some());
+                pilots
+            }
+            None => self.bodies(v.map).collect(),
+        };
         let mut out = Vec::new();
         for i in here {
             let b = &mut self.bots[i];
@@ -768,6 +798,10 @@ impl Crowd {
     fn pursue(&mut self, i: usize, body: &mut Body, v: &View, calm: bool) -> bool {
         const NEAR_STATION: f64 = 600.0;
         let now = v.now;
+        if let Some(hero) = self.battle_of(i) {
+            self.deathmatch(i, body, v, hero);
+            return true;
+        }
         let b = &mut self.bots[i];
         let speed = b.value().speed;
         let on_way = !b.en_route.is_empty();

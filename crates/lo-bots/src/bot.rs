@@ -148,6 +148,10 @@ pub struct Bot {
     pub(crate) kept: crate::ship::ability::Kept,
     /// The ship must take the new equipment.
     pub refit: bool,
+    /// It plays in a player's match.
+    pub draft: Option<crate::drafts::Draft>,
+    /// Its last word to its team.
+    pub(crate) said: f64,
     /// What happened to it, at most `EVENTS`: read by its decisions.
     pub events: Vec<Value>,
     /// Credits won since the last clan tax.
@@ -284,6 +288,8 @@ impl Bot {
             events: Vec::new(),
             clan_income: 0,
             targeter_until: 0.0,
+            draft: None,
+            said: f64::NEG_INFINITY,
             next_assembly: 0.0,
             next_look: 0.0,
             candidates: None,

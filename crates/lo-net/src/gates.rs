@@ -334,7 +334,17 @@ impl Session {
 
     // ------------------------------------------------------------ death
     /// The pilot was destroyed on a gate map: a life less, and a death screen with the free repair at the base.
-    pub(crate) async fn gate_death(&mut self, killer: String, cause: i64, pos: Pos, now: f64) {
+    pub(crate) async fn gate_death(
+        &mut self,
+        by: Option<u64>,
+        killer: String,
+        cause: i64,
+        pos: Pos,
+        now: f64,
+    ) {
+        if let Some(ctx) = self.deathmatch_fell(by, pos, now) {
+            return self.show_death(&killer, cause, ctx);
+        }
         let game = self.game.clone();
         let Some(v) = &mut self.gate_visit else {
             // a mode's map: the visit is over; without one, a death like any other
@@ -407,7 +417,9 @@ impl Session {
         let Some(shown) = shown else {
             return;
         };
+        let duel = self.deathmatch_options(shown.pos, now);
         let ctx = match &self.mode_visit {
+            _ if duel.is_some() => duel.unwrap_or(shown),
             Some(_) => {
                 let free = self.free_repair();
                 death_ctx(&game, shown.pos, Vec::new(), Some((0, None)), free)

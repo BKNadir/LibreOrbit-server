@@ -92,7 +92,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 | `labyrinth.py` | 321 | à porter | étape `game_diff labyrinth_*` | `event_gate`, `galaxy_gates` |
 | `pve_common.py` | 156 | à porter | fixture + test | `galaxy_gates` |
 | `pve_modes.py` | 250 | à porter | étapes de mode | `arena`, `astral`, `echoes`, `event_gate` |
-| `team_deathmatch.py` | 920 | partiel (lobby) | étape `game_diff tdm_*` + bots | `bot/`, `map_links` |
+| `team_deathmatch.py` | 920 | fait | `deathmatch_run.rs`, `mode_diff/deathmatch_compare.py` | `bot/`, `map_links` |
 | `sector_control.py` | 854 | à porter | étape `game_diff sector_*` + bots | `team_deathmatch`, bots |
 | `title_hunt.py` | 376 | à porter | étape `rankings_events:3` réelle | `rankings`, monde |
 | `galactic_strife.py` | 510 | à porter | étape `game_diff strife_*` | `event_calendar`, `rankings` |
@@ -125,7 +125,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 
 | Module | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
-| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes, capacités et objets actifs faits ; tactiques d'équipe, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
+| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes, capacités et objets actifs faits ; tactiques de Team Deathmatch faites ; autres tactiques d'équipe, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
 | `pilot/` (26 fichiers) | 4 472 | **hors périmètre** (décision du 25/12/2026) : le mode auto sera fait dans LibreOrbit-client | — | — |
 
 Les bots sont des clients internes (mêmes messages que le réseau, sans socket) ; le LLM reste optionnel et

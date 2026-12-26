@@ -147,6 +147,8 @@ Pour garder l'interface identique dès le début, deux étapes, toutes deux en p
   vaisseaux de la carte (OpenOrbit a un monde par pilote, donc un seul « héros »), et une ligne de journal de la
   carte (`SessionMsg::Log`) est écrite par chaque session qui y est présente (autant de `gs.log` qu'en OpenOrbit).
 * Écart volontaire des bots : leur Backup Shields s'arrête au bouclier maximal du vaisseau, comme chez un joueur ; dans OpenOrbit il le dépasse.
+* Écart volontaire de Team Deathmatch : après la réparation gratuite, l'état du match part quand le client a rechargé la carte ; OpenOrbit
+  l'écrit déjà pendant le chargement.
 * Écart volontaire des bots : pendant le rattrapage d'une absence et le départ avancé d'un pack, tout lit l'heure simulée ; OpenOrbit lit
   parfois l'heure réelle.
 * Écart volontaire, en attendant le reste du monde : un alien hors du champ de vue ne fait pas partir de

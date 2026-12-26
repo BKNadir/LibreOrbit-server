@@ -4,18 +4,23 @@
 //! the socket is missing.
 
 use crate::Game;
+use crate::deathmatch::{Shared, open};
 use crate::multiplayer::Hub;
 use lo_bots::catalog::{Catalog, roamed};
 use lo_bots::crowd::{Crowd, Society};
+use lo_bots::drafts::Draft;
 use lo_bots::gear::power_score;
+use lo_bots::matches::Team;
 use lo_bots::particles::ELEMENTS;
 use lo_bots::ship::active::Shell;
 use lo_bots::ship::fight::Rival;
+use lo_bots::ship::tactics::Battle;
 use lo_bots::ship::{Act, Entrance, Exit, Ground, Haul, View, Watcher};
 use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
 use lo_core::{EntityId, Layout, PlayerId, pytime};
 use lo_data::GameData;
+use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
 use lo_game::shot::ship_lasers;
 use lo_world::scene::Scene;
@@ -36,8 +41,43 @@ const SAVE_SEC: f64 = 60.0;
 const LASER: i32 = 1;
 const ROCKET: i32 = 0;
 
-/// Asks the pack to save itself and to stop.
-pub(crate) type Stop = mpsc::Sender<oneshot::Sender<()>>;
+/// What the sessions ask of the pack.
+pub(crate) enum Order {
+    /// It saves itself and stops.
+    Stop(oneshot::Sender<()>),
+    /// The bots that wait for this match, for the player who joins it.
+    Take {
+        map: i64,
+        mid: i64,
+        reply: oneshot::Sender<Vec<Pilot>>,
+    },
+    /// One more pilot for each of these companies.
+    Pick {
+        companies: Vec<i64>,
+        levels: (i64, i64),
+        level: i64,
+        taken: Vec<i64>,
+        reply: oneshot::Sender<Vec<Pilot>>,
+    },
+    /// Its bots leave what they do for the match.
+    Draft(Shared),
+    /// The player of this match is on its own copy of the map.
+    Field { hero: i64, handle: MapHandle },
+}
+
+pub(crate) type Orders = mpsc::UnboundedSender<Order>;
+
+/// A player's match with its bots.
+struct Arena {
+    game: Shared,
+    map: i64,
+    pilots: Vec<usize>,
+}
+
+/// Among the maps of the bots' ships, that of a player's match.
+fn place_of(hero: i64) -> i64 {
+    -hero
+}
 
 type Rivals = Arc<Mutex<HashMap<i64, Rival>>>;
 
@@ -103,6 +143,8 @@ struct Fleet {
     /// Company and rank points of the players: the bots' ranks count them.
     ranked: Vec<(i64, f64)>,
     fields: HashMap<i64, Arc<Field>>,
+    /// The players' matches, by the player's uid.
+    arenas: HashMap<i64, Arena>,
     aboard: HashMap<usize, Aboard>,
     rockets: Vec<Flying>,
     mines: u64,
@@ -115,12 +157,12 @@ pub(crate) fn start(hub: &Arc<Hub>) {
     let Some(pack) = std::env::var_os("OO_BOT").filter(|p| !p.is_empty()) else {
         return;
     };
-    let (stop, stopped) = mpsc::channel(1);
-    *hub.bots.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop);
-    tokio::spawn(live(hub.clone(), PathBuf::from(pack), stopped));
+    let (orders, asked) = mpsc::unbounded_channel();
+    *hub.bots.lock().unwrap_or_else(|e| e.into_inner()) = Some(orders);
+    tokio::spawn(live(hub.clone(), PathBuf::from(pack), asked));
 }
 
-async fn live(hub: Arc<Hub>, pack: PathBuf, mut stop: mpsc::Receiver<oneshot::Sender<()>>) {
+async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<Order>) {
     let game = hub.main.clone();
     let start = Instant::now();
     let loading = tokio::task::spawn_blocking(move || Fleet::load(game, &pack));
@@ -142,17 +184,24 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut stop: mpsc::Receiver<oneshot::Se
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let (mut second, mut saved) = (0.0, pytime::now());
     loop {
-        let done = tokio::select! {
+        let order = tokio::select! {
             _ = clock.tick() => None,
-            done = stop.recv() => Some(done),
+            order = orders.recv() => Some(order),
         };
         let now = pytime::now();
-        if let Some(done) = done {
-            fleet.save(now);
-            if let Some(done) = done {
+        match order {
+            None => {}
+            Some(None) => return fleet.save(now),
+            Some(Some(Order::Stop(done))) => {
+                fleet.save(now);
                 let _ = done.send(());
+                return;
             }
-            return;
+            Some(Some(order)) => {
+                fleet.obey(order, now);
+                fleet.show_matches(&hub, now);
+                continue;
+            }
         }
         let whole = now - second >= 1.0;
         fleet.hear(now);
@@ -160,6 +209,7 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut stop: mpsc::Receiver<oneshot::Se
             second = now;
             fleet.watch(&hub);
             tokio::task::block_in_place(|| fleet.crowd.tick(now));
+            fleet.show_matches(&hub, now);
         }
         fleet.step(&hub, whole, now).await;
         if now - saved >= SAVE_SEC {
@@ -174,7 +224,7 @@ pub(crate) async fn stop(hub: &Hub) {
     let bots = hub.bots.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(bots) = bots else { return };
     let (tx, rx) = oneshot::channel();
-    if bots.send(tx).await.is_ok() {
+    if bots.send(Order::Stop(tx)).is_ok() {
         let _ = tokio::time::timeout(Duration::from_secs(5), rx).await;
     }
 }
@@ -232,6 +282,7 @@ impl Fleet {
             rivals,
             ranked: Vec::new(),
             fields: HashMap::new(),
+            arenas: HashMap::new(),
             aboard: HashMap::new(),
             rockets: Vec::new(),
             mines: 0,
@@ -298,8 +349,13 @@ impl Fleet {
     }
 
     async fn step(&mut self, hub: &Hub, whole: bool, now: f64) {
+        let mut heroes: Vec<i64> = self.arenas.keys().copied().collect();
+        heroes.sort_unstable();
+        for hero in heroes {
+            self.arena_step(hero, now).await;
+        }
         let mut maps = self.busy_maps(hub);
-        maps.extend(self.aboard.values().map(|a| a.map));
+        maps.extend(self.aboard.values().map(|a| a.map).filter(|m| *m > 0));
         maps.sort_unstable();
         maps.dedup();
         for map in maps {
@@ -339,6 +395,233 @@ impl Fleet {
             self.fly(map, &field, &scene, now).await;
         }
         self.rockets(now);
+    }
+
+    // ------------------------------------------------------------ the players' matches
+    fn show_matches(&self, hub: &Hub, now: f64) {
+        let rows = self.crowd.match_rows(Team::Deathmatch, now);
+        *hub.matches.lock().unwrap_or_else(|e| e.into_inner()) = rows;
+    }
+
+    fn obey(&mut self, order: Order, now: f64) {
+        match order {
+            Order::Stop(_) => {}
+            Order::Take { map, mid, reply } => {
+                let key = (Team::Deathmatch, map, mid);
+                let _ = reply.send(self.crowd.take_lobby(&key, now));
+            }
+            Order::Pick {
+                companies,
+                levels,
+                level,
+                mut taken,
+                reply,
+            } => {
+                let mut out = Vec::new();
+                for company in companies {
+                    let pick = self
+                        .crowd
+                        .pick_pilot_for(company, levels, level, &taken, now);
+                    if let Some(p) = pick {
+                        taken.push(p.uid);
+                        out.push(p);
+                    }
+                }
+                let _ = reply.send(out);
+            }
+            Order::Draft(game) => self.draft(game, now),
+            Order::Field { hero, handle } => {
+                let map = self.arenas.get(&hero).map(|a| a.map);
+                if let Some(map) = map {
+                    let field = Field::of(&self.game, map, handle);
+                    self.fields.insert(place_of(hero), Arc::new(field));
+                }
+            }
+        }
+    }
+
+    fn draft(&mut self, game: Shared, now: f64) {
+        let (hero, map, sides, player, bots, hold) = {
+            let g = open(&game);
+            let bots: Vec<(i64, i64, String)> = g
+                .bots
+                .iter()
+                .map(|(u, s)| (*u, s.company, s.name.clone()))
+                .collect();
+            let long = g.left(now) + 900.0;
+            (
+                g.hero,
+                g.map,
+                [g.own, g.opp],
+                g.player.name.clone(),
+                bots,
+                long,
+            )
+        };
+        self.disband(hero, now);
+        let mut pilots = Vec::new();
+        for (uid, company, _) in &bots {
+            let Some(i) = self.crowd.pilot_of(*uid as u64) else {
+                continue;
+            };
+            if let Some(from) = self.aboard.get(&i).map(|a| a.map) {
+                let field = self.field(from);
+                self.leave(i, &field);
+            }
+            let side = bots.iter().filter(|b| b.1 == *company && b.0 != *uid);
+            let mut mates: Vec<String> = side.map(|b| b.2.clone()).take(8).collect();
+            if *company == sides[0] {
+                mates.push(player.clone());
+            }
+            self.crowd.draft(i, map, hold, Draft { hero, mates }, now);
+            pilots.push(i);
+        }
+        let battle = {
+            let g = open(&game);
+            Battle {
+                map,
+                hero,
+                sides,
+                spawns: sides.map(|c| g.spawn(c)),
+                radius: g.start_radius(),
+                attack_at: f64::INFINITY,
+                pilots: pilots.clone(),
+                ..Battle::default()
+            }
+        };
+        self.crowd.battles.insert(hero, battle);
+        self.arenas.insert(hero, Arena { game, map, pilots });
+    }
+
+    /// The match is over: its bots go home (`release`).
+    fn disband(&mut self, hero: i64, now: f64) {
+        let Some(a) = self.arenas.remove(&hero) else {
+            return;
+        };
+        let place = place_of(hero);
+        if let Some(field) = self.fields.remove(&place) {
+            for i in self.on(place) {
+                self.leave(i, &field);
+            }
+        }
+        self.crowd.battles.remove(&hero);
+        for i in a.pilots {
+            let g = open(&a.game);
+            let score = g.bot(self.crowd.bots[i].uid()).cloned();
+            let winner = g.winner;
+            drop(g);
+            let score = score.unwrap_or_default();
+            let won = winner == Some(score.company);
+            let result =
+                json!({"kills": score.kills, "deaths": score.deaths, "won": won, "mode": "tdm"});
+            self.crowd.release(i, a.map, "tdm_done", result, now);
+        }
+    }
+
+    /// The ships of a match: those that come back, and what each does.
+    async fn arena_step(&mut self, hero: i64, now: f64) {
+        let Some(a) = self.arenas.get(&hero) else {
+            return;
+        };
+        // the session is gone, or it closed the match
+        let over = Arc::strong_count(&a.game) == 1 || open(&a.game).over;
+        if over {
+            return self.disband(hero, now);
+        }
+        let place = place_of(hero);
+        let Some(field) = self.fields.get(&place).cloned() else {
+            return;
+        };
+        let (reply, scene) = oneshot::channel();
+        if !field.handle.try_send(MapCmd::Scene { reply }) {
+            return;
+        }
+        let Ok(scene) = scene.await else { return };
+        let Some(a) = self.arenas.get(&hero) else {
+            return;
+        };
+        let (game, pilots) = (a.game.clone(), a.pilots.clone());
+        let online = pilots.iter().map(|i| &self.crowd.bots[*i]);
+        let online = online.filter(|b| b.online).map(|b| b.uid()).collect();
+        let mut new = Vec::new();
+        {
+            let mut g = open(&game);
+            g.online = online;
+            let roster = g.roster(now);
+            for i in &pilots {
+                let b = &self.crowd.bots[*i];
+                let uid = b.uid();
+                if roster.contains(&uid) && !self.aboard.contains_key(i) {
+                    let at = g.scattered(b.company(), None, &mut self.r);
+                    new.push((*i, at, g.protection(uid, now)));
+                }
+            }
+            if let Some(b) = self.crowd.battles.get_mut(&hero) {
+                (b.over, b.attack_at) = (g.over, g.attack_at);
+                let fell = |i: &&usize| {
+                    let score = g.bot(self.crowd.bots[**i].uid());
+                    score.is_some_and(|s| s.deaths > 0)
+                };
+                b.fell = pilots.iter().filter(fell).copied().collect();
+            }
+        }
+        for i in self.on(place) {
+            if !self.crowd.bots[i].online {
+                self.leave(i, &field);
+            }
+        }
+        for (i, at, sec) in new {
+            let grounds = &field.grounds;
+            let mut e = self.crowd.embark(i, at, grounds, scene.size, now);
+            (e.clan, e.protection) = (0, 0.0);
+            let player = PlayerId(e.uid as u64);
+            self.join(place, &field, e);
+            // unlike a pilot's repair, a shot does not end it
+            field.handle.try_send(MapCmd::Effect {
+                player: Some(player),
+                alien: None,
+                kind: "immune_until".to_string(),
+                sec,
+                value: json!(1),
+                source: Some("team_deathmatch".to_string()),
+            });
+        }
+        self.fly(place, &field, &scene, now).await;
+    }
+
+    /// A ship of a match hit another, or was destroyed.
+    fn arena_told(&mut self, i: usize, place: i64, msg: &SessionMsg, now: f64) -> bool {
+        let Some(game) = self.arenas.get(&-place).map(|a| a.game.clone()) else {
+            return false;
+        };
+        let me = self.crowd.bots[i].uid();
+        match msg {
+            SessionMsg::Packets(packets) => {
+                let mut g = open(&game);
+                for p in packets.iter().filter(|p| p.class == "AttackHitCommand") {
+                    let id = |k: &str| p.data[k].as_i64().unwrap_or(0);
+                    let (from, to) = (id("attackerId"), id("victimId"));
+                    // each hit once: told by its victim, the player's by who fired
+                    if to == me || from == me && to == g.hero {
+                        g.hit(from, to, id("damage"));
+                    }
+                }
+                false
+            }
+            SessionMsg::Died { killer, .. } => {
+                let by = killer.map(|k| k.0 as i64);
+                open(&game).bot_fell(me, by, &mut self.r, now);
+                self.crowd.drafted_fell(i, now);
+                let field = self.field(place);
+                self.leave(i, &field);
+                true
+            }
+            // no reward for a bot of the match
+            SessionMsg::PlayerKilled { victim_uid, .. } => {
+                self.crowd.pilot_of(*victim_uid).is_some()
+            }
+            _ => false,
+        }
     }
 
     // ------------------------------------------------------------ coming and going
@@ -550,6 +833,9 @@ impl Fleet {
         let Some((me, map)) = self.aboard.get(&i).map(|a| (a.player.0, a.map)) else {
             return;
         };
+        if map < 0 && self.arena_told(i, map, &msg, now) {
+            return;
+        }
         match msg {
             SessionMsg::Packets(packets) => {
                 for p in packets {
@@ -630,8 +916,11 @@ impl Fleet {
 
     // ------------------------------------------------------------ what the bots do
     async fn fly(&mut self, map: i64, field: &Field, scene: &Scene, now: f64) {
+        let battle = (map < 0).then_some(-map);
+        let real = battle.and_then(|h| self.arenas.get(&h)).map(|a| a.map);
         let view = View {
-            map,
+            map: real.unwrap_or(map),
+            battle,
             now,
             scene,
             grounds: &field.grounds,
@@ -705,7 +994,8 @@ impl Fleet {
         let Some(player) = self.aboard.get(&i).map(|a| a.player) else {
             return;
         };
-        let (map, now, scene) = (view.map, view.now, view.scene);
+        let map = view.battle.map_or(view.map, place_of);
+        let (now, scene) = (view.now, view.scene);
         let h = &field.handle;
         let uid = player.0;
         let show = |p: OutPacket| {
@@ -1106,6 +1396,11 @@ fn rival(p: &crate::Player) -> (i64, Rival) {
 
 impl Field {
     fn new(game: &Game, map: i64) -> Field {
+        let handle = game.maps.handle(map as i32, lo_core::Clock::system());
+        Field::of(game, map, handle)
+    }
+
+    fn of(game: &Game, map: i64, handle: MapHandle) -> Field {
         let contexts = [1, 2, 3].map(|company| {
             let gates = WorldGates::from_template(&game.links, map, Some(company)).gates;
             let (templates, links) = (&game.templates, &game.links);
@@ -1162,7 +1457,7 @@ impl Field {
             (tip, at)
         });
         Field {
-            handle: game.maps.handle(map as i32, lo_core::Clock::system()),
+            handle,
             grounds,
             zones,
             guarded,

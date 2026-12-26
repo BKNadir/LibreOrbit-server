@@ -65,6 +65,9 @@ impl Crowd {
         if s.protected && !chasing {
             return false;
         }
+        if self.battle_of(i).is_some() && s.faction == b.company() {
+            return false;
+        }
         if self.pilot_of(uid).is_some() {
             return s.faction != b.company() || tie == WAR;
         }

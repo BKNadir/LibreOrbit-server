@@ -128,6 +128,8 @@ pub struct Profile {
     pub event_mods: std::collections::HashMap<String, f64>,
     /// The clan's battle stations' boosters (`profile.cbs_mods`, refreshed every second; never written to the save).
     pub cbs_mods: Vec<(String, f64)>,
+    /// The pilot plays Team Deathmatch: its status window is there (never written to the save).
+    pub team_match: bool,
     /// The bonuses of the ship's status effects (`profile.world_mods`; never written to the save).
     pub world_mods: Map<String, Value>,
     /// On a friend server: the P.E.T.'s id in space is the pilot's own (never written to the save).
@@ -163,6 +165,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 cbs_mods: Vec::new(),
+                team_match: false,
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
@@ -180,6 +183,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             cbs_mods: Vec::new(),
+            team_match: false,
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,
@@ -211,6 +215,7 @@ impl Profile {
                 write_lock: Mutex::new(()),
                 event_mods: std::collections::HashMap::new(),
                 cbs_mods: Vec::new(),
+                team_match: false,
                 world_mods: Map::new(),
                 shared: false,
                 uridium_spent: false,
@@ -239,6 +244,7 @@ impl Profile {
             write_lock: Mutex::new(()),
             event_mods: std::collections::HashMap::new(),
             cbs_mods: Vec::new(),
+            team_match: false,
             world_mods: Map::new(),
             shared: false,
             uridium_spent: false,

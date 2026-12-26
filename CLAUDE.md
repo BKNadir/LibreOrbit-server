@@ -58,6 +58,10 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
   * Fiesta Gate and the old Invasion: `tools/mode_diff/fiesta_compare.py`, same arguments (the entry window, the coupons, a gate and its
     points; an Invasion gate over a lap and the scores; about 130 s, with short gates in a copy of the data); `--over` for the reward by
     company rank when the Invasion is over (about 25 s);
+  * Team Deathmatch: `tools/mode_diff/deathmatch_compare.py`, same arguments (the battlemaster, the lobby, a match refused, one played with a
+    pack of bots: start zone, own side, a death and the free repair, the time run out; a match left by its exit; about 3 minutes; who fires
+    at whom is random, so scores and names are left out; `MODE_DUMP=<file>` keeps what both sides received); lobbies and whole matches with
+    one seed in `crates/lo-game/tests/deathmatch_run.rs` (fixture from `gen_deathmatch_fixture.py`);
   * Mimesis Mutiny: `tools/mode_diff/mimesis_compare.py`, same arguments (the window, the portal without a key, an escort to the beacon, a box,
     the radiation, both repairs; about 100 s, with a short route in a copy of the data; `--effect=<name>` for what the box does: Revenge,
     Shield, Heal, "Heal Field", "Frost Field", Flux, Assimilate); whole escorts with one seed in `crates/lo-game/tests/mimesis_run.rs`
@@ -121,7 +125,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; Team Deathmatch tactics in `ship/tactics.rs`; the other team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

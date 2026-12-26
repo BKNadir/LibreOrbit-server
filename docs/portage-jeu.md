@@ -1475,9 +1475,9 @@ ebl_choose:1` et `version,login` — commande, indicateur, classement et journau
 (vagues, points, boosters, carte) est dans `ebl.rs`, `mode_run.rs` et `lo-net::modes`, comparé par `tools/mode_diff/ebl_compare.py` et
 `crates/lo-game/tests/ebl_run.rs`.
 
-## Team Deathmatch et Sector Control, réponses simples
+## Team Deathmatch et Sector Control, réponses sans match
 
-`match_modes.rs` porte les réponses sans match des deux modes d'équipe : un match inconnu (`matchId` hors des paires)
+Team Deathmatch est maintenant complet (voir « Team Deathmatch » plus bas) ; `match_modes.rs` ne garde que Sector Control. Les réponses sans match des deux modes d'équipe : un match inconnu (`matchId` hors des paires)
 répond `TeamDeathMatchErrorCommand` NO_MATCH ; une entrée avec un niveau hors des brackets répond
 `TeamDeathMatchErrorCommand`/`SectorControlErrorCommand` ERR_LEVEL ; sans file ni match, la confirmation de draft et
 la sortie ne répondent rien ; le détail d'un match inconnu de Sector Control ne répond rien non plus. L'aperçu du
@@ -1766,7 +1766,7 @@ position était calculée à l'instant 0).
 
 Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
 
-Restent à porter : `tactics.py`, escortes, appels à l'aide, compagnons de
+Restent à porter : le reste de `tactics.py` (Sector Control, Capture the Beacon, Spaceball), escortes, appels à l'aide, compagnons de
 porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
 Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
 vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
@@ -1808,3 +1808,24 @@ bots, pas un autre joueur ; les briseurs et les lentilles des bots comptent (`De
 Vérification : `tools/shot_diff/particle_compare.py` (mêmes tirs et mêmes champs avec la même graine) et `tools/shot_diff/particle_flight_compare.py`
 (en jeu sur les deux serveurs : messages, refus, recharges, fin des effets). La première a révélé un bug plus ancien, corrigé : le bonus de vaisseau
 d'un Strike Resonator neuf n'était pas tiré comme `random.randrange` avec un pas.
+
+## Team Deathmatch (`team_deathmatch.py`)
+
+`lo-game::deathmatch` tient les règles : période et scores de l'événement, matchs des autres dans le lobby, file, match (`Match` : vies, points,
+zone de départ, phase d'attaque, réapparition, réparation gratuite, fin), récompenses et bonus de compagnie de 24 h. `lo-net::deathmatch` est le
+côté du joueur : maître de bataille sur les X-1, file, confirmation, saut sur sa propre copie de la carte 81 ou 82, points de sortie, radiation
+hors de la zone pendant la phase de départ, écran de mort avec l'option 8, résultat et retour.
+
+Les autres pilotes sont des bots. La session et la tâche des bots (`lo-net::bots`) partagent le `Match` ; la session lui envoie des ordres
+(`Order` : prendre un lobby, choisir un pilote, enrôler, donner la carte). `lo-bots::drafts` enrôle et libère les bots, `lo-bots::ship::tactics`
+les fait jouer en équipe : plan de chaque camp une fois par seconde, rôles, cible commune, aide à un allié, regroupement, recul. Si la session
+disparaît, le match est fermé et ses bots rentrent.
+
+Les bonus de compagnie d'un jour (Team Deathmatch, Spaceball) et l'heure de Capture the Beacon comptent maintenant dans les statistiques du
+vaisseau (`stats::company_bonuses`) ; ils manquaient.
+
+Vérification : `crates/lo-game/tests/deathmatch_run.rs` (12 lobbys et 12 matchs entiers avec la même graine), `crates/lo-bots/tests/ship.rs`
+(phase de départ, tir, pas de tir ami) et `tools/mode_diff/deathmatch_compare.py` (en jeu sur les deux serveurs, avec un pack de bots).
+
+Limites : `sector_control.py` et le reste de `tactics.py` restent à porter ; le tchat des équipes attend la vie sociale des bots. Les victoires au
+score et à la fin du temps sont vérifiées par le test à graine, pas par la comparaison en jeu.

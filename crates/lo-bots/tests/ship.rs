@@ -5,8 +5,10 @@ mod common;
 use common::World;
 use lo_bots::catalog::Catalog;
 use lo_bots::crowd::{Alone, Crowd, Society};
+use lo_bots::drafts::Draft;
 use lo_bots::goals::Goal;
 use lo_bots::ship::fight::Rival;
+use lo_bots::ship::tactics::Battle;
 use lo_bots::ship::{Act, Exit, Ground, Haul, View, Watcher};
 use lo_core::pyrandom::Random;
 use lo_core::{EntityId, PlayerId};
@@ -76,6 +78,7 @@ struct Stage {
     grounds: [Ground; 3],
     scene: Scene,
     now: f64,
+    battle: Option<i64>,
 }
 
 impl Stage {
@@ -120,6 +123,7 @@ impl Stage {
             grounds,
             scene,
             now,
+            battle: None,
         }
     }
 
@@ -129,6 +133,7 @@ impl Stage {
         for _ in 0..(seconds / 0.2) as usize {
             self.now += 0.2;
             let view = View {
+                battle: self.battle,
                 map: MAP,
                 now: self.now,
                 scene: &self.scene,
@@ -673,4 +678,42 @@ fn a_chain_impulse_empties_the_shields_of_a_pack() {
     taken.sort_unstable();
     assert_eq!(taken, [0, 4000, 8000, 10_000]);
     assert_eq!(Stage::lines(&acts, "0|n|ECI|1|"), 1);
+}
+
+#[test]
+fn in_a_match_it_waits_for_the_attack_phase_then_fires_at_the_others() {
+    let mut s = Stage::new(Box::new(Weakling));
+    let attack_at = s.now + 10.0;
+    let battle = Battle {
+        map: MAP,
+        hero: PLAYER,
+        sides: [3, 2],
+        spawns: [(12000.0, 6000.0), (10000.0, 6000.0)],
+        radius: 1200.0,
+        attack_at,
+        pilots: vec![s.i],
+        ..Battle::default()
+    };
+    s.crowd.battles.insert(PLAYER, battle);
+    s.battle = Some(PLAYER);
+    let (hero, mates) = (PLAYER, Vec::new());
+    s.crowd.bots[s.i].draft = Some(Draft { hero, mates });
+    // the player of the other side, within reach
+    let at = Pos::new(10500.0, 6000.0);
+    s.scene
+        .ships
+        .push(ship(PLAYER, "hero", at, 3, (200_000, 0)));
+    let early = s.play(9.0);
+    assert_eq!(shots(&early), (0, 0, 0), "it fires in the start phase");
+    let own = s.scene.ships[0].at;
+    let far = own.distance(Pos::new(10000.0, 6000.0));
+    assert!(far <= 1200.0, "it left the start zone: {far} {own:?}");
+    let late = s.play(20.0);
+    assert!(shots(&late).0 > 5, "it does not fire: {:?}", shots(&late));
+
+    // of the same company: never
+    s.scene.ships[1].faction = 2;
+    s.crowd.battles.get_mut(&PLAYER).unwrap().sides = [2, 3];
+    s.play(3.0);
+    assert_eq!(shots(&s.play(8.0)), (0, 0, 0), "it fires at its own side");
 }

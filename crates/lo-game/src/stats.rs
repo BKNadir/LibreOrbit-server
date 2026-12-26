@@ -309,6 +309,9 @@ pub fn mods(
     for (k, v) in event_mods {
         add(&mut out, &k, v);
     }
+    for (k, v) in company_bonuses(&items.events, p, now) {
+        add(&mut out, k, v);
+    }
     // the clan's battle stations
     for (k, v) in p.cbs_mods.clone() {
         add(&mut out, &k, v);
@@ -354,6 +357,34 @@ pub fn mods(
             let _ = v;
             out.insert(k.to_string(), json_num(cap));
         }
+    }
+    out
+}
+
+/// `company_mods`: what the pilot's company won in Team Deathmatch, Spaceball (a day) and Capture the Beacon (an hour).
+fn company_bonuses(events: &Value, p: &Profile, now: f64) -> Vec<(&'static str, f64)> {
+    let until = |v: &Value| num(v).is_some_and(|t| now < t);
+    let mut out = Vec::new();
+    for (mode, saved, prize, usual) in [
+        ("team_deathmatch", "tdm", "company_reward", [0.1, 0.1, 0.1]),
+        ("spaceball", "spaceball", "company_bonus", [0.1, 0.05, 0.02]),
+    ] {
+        if until(&p.d[saved]["bonus_until"]) {
+            let r = &events[mode][prize];
+            let keys = [
+                ("ep", "ep"),
+                ("ore_price", "ore_price"),
+                ("bonus_box_extra", "bonus_box"),
+            ];
+            let rows = keys.into_iter().zip(usual);
+            out.extend(rows.map(|((k, name), v)| (k, num(&r[name]).unwrap_or(v))));
+        }
+    }
+    let ctb = &p.d["ctb"];
+    let own = p.d["pilot"]["factionId"].as_i64();
+    if until(&ctb["prize_until"]) && ctb["winner"].as_i64() == own && own.is_some() {
+        let r = &events["capture_the_beacon"]["prize"];
+        out.extend(["ep", "honor"].map(|k| (k, num(&r[k]).unwrap_or(0.0))));
     }
     out
 }

@@ -18,6 +18,7 @@ HASH = re.search(r'CLIENT_HASH: &str = "(\w+)"', open(os.path.join(F.LO_ROOT, 'c
 FILE = os.path.abspath(__file__)      # another comparison (group_diff) replaces this, SCRIPT, FIELDS and SHOWN
 SHOWN = re.compile(r'Clan|^Apply|UserMessage|HallOf|CompanyHier|InternalPilotBio')
 TEXT = re.compile(r'^0\|(A\|C|A\|STM|LM\|ST\|CRE)\|')
+HIDDEN = 'AssetCreate'
 LOGGED = r'clan|diplomacy|mail|company changed|panic|Traceback|error'
 RANDOM = ('clanId', 'applyId', 'clanApplyId', 'cdrId', 'cdiId', 'diploId', 'toClanId', 'fromClanId', 'id', 'userId', 'who', 'clan',
           'from_clan', 'to', 'uid', 'recipientIds', 'recipient_ids', 'removeUserID', 'newLeaderId', 'clanLeaderId', 'sendUserId', 'balanceUserId', 'senderId')
@@ -51,7 +52,7 @@ class Client:
                 elif name == 'ShipRemoveCommand':
                     self.ships.pop(f.get('userId'), None)
                 if SHOWN.search(name) or (name == 'LegacyModule' and TEXT.search(f.get('message', ''))):
-                    if 'AssetCreate' not in name and not self.keep(name, f):
+                    if not (HIDDEN and HIDDEN in name) and not self.keep(name, f):
                         self.got.append((name, f))
                         new = True
         return new

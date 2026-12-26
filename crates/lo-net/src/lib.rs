@@ -7,6 +7,7 @@ mod abilities;
 mod boss;
 mod bots;
 mod clans;
+mod deathmatch;
 mod emperor;
 mod escort;
 mod event_gates;
@@ -193,6 +194,7 @@ pub struct Game {
     pub mimesis: Arc<lo_game::mimesis::Mimesis>,
     /// Team Deathmatch and Sector Control (`team_deathmatch.py`, `sector_control.py`).
     pub match_modes: match_modes::MatchModes,
+    pub deathmatch: lo_game::deathmatch::Deathmatch,
     /// Deep Space Echoes (`echoes.py`), the first refusals.
     pub expedition: Arc<expedition::Expedition>,
     /// The Skylab (`skylab.py`), the module page.
@@ -332,6 +334,7 @@ impl Game {
         let mode_passes = mode_passes::ModePasses::load(&data)?;
         let expedition = Arc::new(expedition::Expedition::load(&data)?);
         let match_modes = match_modes::MatchModes::load(&data)?;
+        let deathmatch = lo_game::deathmatch::Deathmatch::load(&data)?;
         let season = season::Season::load(&data)?;
         let skylab = skylab::Skylab::load(&data)?;
         let arena = arena::Arena::load(&data)?;
@@ -416,6 +419,7 @@ impl Game {
             mode_passes,
             expedition,
             match_modes,
+            deathmatch,
             season,
             skylab,
             arena,
@@ -989,8 +993,10 @@ impl Player {
     ) -> Vec<Msg> {
         let returnee = self.shop.stores.returnee_active(p, now);
         let pass = self.battle_pass.running(&self.cal, &self.settings, p, now);
+        let duel = p.team_match;
         let hook = |id: &str| match id {
-            "diminish_quests" | "tdm" | "sectorcontrol" => Some(false),
+            "tdm" => Some(duel),
+            "diminish_quests" | "sectorcontrol" => Some(false),
             "returnee_login" => Some(returnee),
             "battle_pass" => Some(pass),
             _ => None,
@@ -1582,6 +1588,8 @@ struct Session {
     encounter: Option<experiment::Encounter>,
     /// A PvE mode: its waves here, what they do first, the entry window.
     mode_visit: Option<modes::ModeVisit>,
+    /// Team Deathmatch: the queue and the match.
+    duty: deathmatch::Duty,
     mode_todo: Vec<lo_game::mode_run::Act>,
     mode_entry: modes::Entry,
     mutiny: escort::Mutiny,
@@ -1654,8 +1662,8 @@ enum FromMap {
     Group(Vec<Msg>),
     /// The ship was destroyed.
     Fell,
-    /// Destroyed on a gate map: the killer's name, the cause and the place.
-    GateFell(String, i64, lo_world::Pos),
+    /// Destroyed on a gate map: the killer and its name, the cause and the place.
+    GateFell(Option<u64>, String, i64, lo_world::Pos),
     /// Hades: the time to come back is over.
     RaidOver,
     /// The calendar's events on this map.
@@ -1819,6 +1827,7 @@ impl Session {
             gate_todo: Vec::new(),
             encounter: None,
             mode_visit: None,
+            duty: Default::default(),
             mode_todo: Vec::new(),
             mode_entry: modes::Entry::default(),
             mutiny: escort::Mutiny::default(),
@@ -2561,6 +2570,7 @@ impl Session {
                     self.map_events_tick(now);
                     self.gate_tick(now).await;
                     self.mode_tick(now).await;
+                    self.deathmatch_tick(now).await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -2614,6 +2624,8 @@ impl Session {
                             self.uncloak("msg_uncloaked", now);
                         }
                         FromMap::Saved(last_stand) => self.saved(last_stand).await,
+                        // the match counts its own
+                        FromMap::Killed(_) if self.in_deathmatch() => {}
                         FromMap::Killed(v) => self.player_kill(v).await,
                         FromMap::Clan(n) => self.clan_notice(n).await,
                         FromMap::Mail(m) => self.mail_arrived(m).await,
@@ -2626,8 +2638,9 @@ impl Session {
                         FromMap::Station { msgs, gain } => self.station_news(msgs, gain),
                         FromMap::StationHit(asset, msgs) => self.station_watched(asset, msgs),
                         FromMap::Heal(h) => self.healed(h),
-                        FromMap::GateFell(killer, cause, pos) => {
-                            self.gate_death(killer, cause, pos, lo_core::pytime::now()).await;
+                        FromMap::GateFell(by, killer, cause, pos) => {
+                            let now = lo_core::pytime::now();
+                            self.gate_death(by, killer, cause, pos, now).await;
                         }
                         FromMap::Panel(ask) => {
                             if let Err(e) = self.panel_asks(*ask).await {
@@ -4244,6 +4257,13 @@ impl Session {
                 if !attach.is_empty() {
                     let _ = self.write(self.game.encode_msgs(attach));
                 }
+                let duel = if had_map {
+                    self.deathmatch_again(map_id, recorded_tail)
+                } else {
+                    self.deathmatch_attach(map_id, recorded_tail, lo_core::pytime::now())
+                };
+                self.reply(duel);
+                self.deathmatch_ready(lo_core::pytime::now());
                 if let Some(m) = self.experiment_attach(lo_core::pytime::now()) {
                     self.reply(vec![m]);
                 }
@@ -5153,14 +5173,21 @@ impl Session {
                     }
                 }
             }
+            _ if name.starts_with("TeamDeathMatch") => {
+                let f = d.msg.to_json(true);
+                let msgs = self.deathmatch_asks(name, &f, lo_core::pytime::now()).await;
+                if msgs.is_empty() {
+                    return Ok(());
+                }
+                self.send_bundle(msgs, &format!("event: {name}")).await
+            }
             _ if match_modes::MatchModes::handles(name) => {
                 let kind = name.to_string();
                 let msgs = {
                     let game = self.game.clone();
                     let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
                     let now = lo_core::pytime::now();
-                    game.match_modes.handle(&kind, &game.cal, &mut p, &f, now)
+                    game.match_modes.handle(&kind, &game.cal, &mut p, now)
                 };
                 match msgs {
                     Some(msgs) if !msgs.is_empty() => {
@@ -7172,7 +7199,10 @@ impl Session {
                 let Some(price) = offers.iter().find(|(k, _)| *k == kind).map(|(_, p)| *p) else {
                     self.game
                         .log(&format!("   no repair: option {kind}, price None"));
-                    if self.gate_visit.is_some() || self.mode_visit.is_some() {
+                    if self.gate_visit.is_some()
+                        || self.mode_visit.is_some()
+                        || self.in_deathmatch()
+                    {
                         self.death_again(now);
                         return Ok(());
                     }
@@ -7280,7 +7310,22 @@ impl Session {
                     }
                     _ => None,
                 };
+                let spawn = match kind {
+                    lo_game::deathmatch::REPAIR => match self.deathmatch_repair(now) {
+                        Some(s) => Some(s),
+                        None => {
+                            // too late
+                            self.death_again(now);
+                            return Ok(());
+                        }
+                    },
+                    _ => None,
+                };
                 let (hp, shield, x, y, protection) = match kind {
+                    lo_game::deathmatch::REPAIR => {
+                        let (at, protection) = spawn.unwrap_or((ctx.pos, 0.0));
+                        (hp_max, shield_max, at.x, at.y, protection)
+                    }
                     1 => {
                         let (x, y) = station.unwrap_or((ctx.pos.x, ctx.pos.y));
                         (hp_max, shield_max, x, y, 0.0)
@@ -7356,6 +7401,7 @@ impl Session {
                     2 => "at_portal",
                     gates::REPAIR_RAID_GATE => "run option 7",
                     gates::REPAIR_SESSION => "run option 13",
+                    lo_game::deathmatch::REPAIR => "run option 8",
                     _ => "in_place",
                 };
                 self.game.log(&format!(
@@ -9213,7 +9259,8 @@ impl Session {
         // Radiation outside the map boundary (`world.radiation_tick`).
         let (w, h) = self.map_size;
         let outside = !(0.0 <= pos.x && pos.x <= w as f64 && 0.0 <= pos.y && pos.y <= h as f64)
-            || self.mode_visit.as_ref().is_some_and(|v| !v.safe(pos));
+            || self.mode_visit.as_ref().is_some_and(|v| !v.safe(pos))
+            || !dead && !self.deathmatch_safe(pos, now);
         let mut radiation_warning = false;
         if dead {
             self.radiation_since = None;
@@ -10002,6 +10049,7 @@ impl Session {
                             }
                         }
                         lo_world::SessionMsg::Died {
+                            killer,
                             killer_name,
                             cause,
                             pos,
@@ -10014,10 +10062,12 @@ impl Session {
                                 || game2.ebl.on_map(map_id)
                                 || game2.expedition.on_map(map_id)
                                 || game2.astral.on_map(map_id)
+                                || game2.deathmatch.on_map(map_id)
                                 || escorting.load(std::sync::atomic::Ordering::SeqCst)
                             {
-                                let fell = FromMap::GateFell(killer_name, i64::from(cause), pos);
-                                let _ = events2.send(fell);
+                                let (by, cause) = (killer.map(|k| k.0), i64::from(cause));
+                                let _ =
+                                    events2.send(FromMap::GateFell(by, killer_name, cause, pos));
                                 continue;
                             }
                             let ctx = death_ctx(&game2, pos, gates.clone(), None, None);
@@ -11126,6 +11176,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.harvest_clear();
+        self.close_match();
         if let Some(link) = &self.map {
             *self.game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {

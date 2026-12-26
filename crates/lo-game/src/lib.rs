@@ -30,6 +30,7 @@ pub mod combat_items;
 pub mod contacts;
 pub mod ctb;
 pub mod daily_rewards;
+pub mod deathmatch;
 pub mod dispatch;
 pub mod ebl;
 pub mod echoes;

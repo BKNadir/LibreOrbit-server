@@ -162,7 +162,9 @@ pub struct Hub {
     /// Address -> (wrong passwords, end of the lock).
     failed: Mutex<HashMap<String, (u32, f64)>>,
     /// The bots' task, when a pack plays.
-    pub(crate) bots: Mutex<Option<crate::bots::Stop>>,
+    pub(crate) bots: Mutex<Option<crate::bots::Orders>>,
+    /// The bots' own matches in Team Deathmatch, for the players' lobbies.
+    pub(crate) matches: Mutex<lo_game::deathmatch::Rows>,
 }
 
 impl Hub {
@@ -176,6 +178,7 @@ impl Hub {
             rovers: Mutex::default(),
             failed: Mutex::default(),
             bots: Mutex::default(),
+            matches: Mutex::default(),
         }
     }
 

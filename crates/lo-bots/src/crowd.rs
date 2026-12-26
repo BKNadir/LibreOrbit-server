@@ -108,6 +108,8 @@ pub struct Crowd {
     pub(crate) uids: std::collections::HashMap<i64, usize>,
     /// Map -> the next call for help against an invader.
     pub(crate) defenses: std::collections::HashMap<i64, f64>,
+    /// The players' matches with drafted bots, by the player's uid.
+    pub battles: std::collections::HashMap<i64, crate::ship::tactics::Battle>,
     /// What the particle weapons left on bots and aliens.
     pub(crate) marks: std::collections::HashMap<u64, crate::ship::active::Mark>,
     /// The boxes taken during this look.
@@ -166,6 +168,7 @@ impl Crowd {
             names: Default::default(),
             uids: Default::default(),
             defenses: Default::default(),
+            battles: Default::default(),
             marks: Default::default(),
             taken: Default::default(),
             sign_ups: Vec::new(),

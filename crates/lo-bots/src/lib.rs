@@ -8,6 +8,7 @@ pub mod brain;
 pub mod builds;
 pub mod catalog;
 pub mod crowd;
+pub mod drafts;
 pub mod events;
 pub mod extras;
 pub mod fights;

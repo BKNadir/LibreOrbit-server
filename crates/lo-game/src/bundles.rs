@@ -271,10 +271,12 @@ fn generate(w: &World, p: &mut Profile, marker: &str, station: Option<Station>) 
     // the session's window hooks (game.py): no match and no urgent quest on this server
     let returnee = w.shop.stores.returnee_active(p, w.now);
     let pass = w.battle_pass.running(w.cal, w.settings, p, w.now);
+    let duel = p.team_match;
     let hook = |id: &str| match id {
+        "tdm" => Some(duel),
         "returnee_login" => Some(returnee),
         "battle_pass" => Some(pass),
-        "diminish_quests" | "tdm" | "sectorcontrol" => Some(false),
+        "diminish_quests" | "sectorcontrol" => Some(false),
         _ => None,
     };
     let (name, f) = match marker {

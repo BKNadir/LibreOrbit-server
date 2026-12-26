@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **66 complets**, 38 partiels,
-  21 à faire.
+- Modules Python : **67 complets**, 39 partiels,
+  20 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -422,12 +422,12 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.37 `team_deathmatch.py` (6)
 
-- [x] `TeamDeathMatchDetailRequest` — `tools/game_diff` tdm_detail:999 (match inconnu : `TeamDeathMatchErrorCommand` NO_MATCH, identique) ; matchs réels à porter
-- [x] `TeamDeathMatchDraftConfirmationRequest` — `tools/game_diff` tdm_draft (sans file : aucune réponse, comme le fork)
-- [x] `TeamDeathMatchExitRequest` — `tools/game_diff` tdm_exit (sans match : aucune réponse, comme le fork)
-- [x] `TeamDeathMatchJoinRequest` — `tools/game_diff` tdm_join:1 (niveau hors bracket : `TeamDeathMatchErrorCommand` ERR_LEVEL, identique) ; file et matchs à porter
-- [x] `TeamDeathMatchLeaveQueueRequest` — `tools/game_diff` tdm_leave (sans file : la fenêtre du lobby, identique octet pour octet) ; file et bots à porter
-- [x] `TeamDeathMatchOverviewInitRequest` — `tools/game_diff` tdm_overview (lobby sans bots : `TeamDeathMatchOverviewInitCommand` + `TeamDeathMatchOverviewCommand`, deux matchs de la compagnie, identiques octet pour octet) ; les lignes des bots (`bot/`) restent à porter
+- [x] `TeamDeathMatchDetailRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : détail des matchs, match inconnu
+- [x] `TeamDeathMatchDraftConfirmationRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : confirmation, refus, match joué
+- [x] `TeamDeathMatchExitRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : sortie du match
+- [x] `TeamDeathMatchJoinRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : file, niveau hors bracket, refus
+- [x] `TeamDeathMatchLeaveQueueRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : sortie de la file
+- [x] `TeamDeathMatchOverviewInitRequest` — `tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : lobby avec les matchs des bots
 
 ### 1.38 `title_hunt.py` (1)
 
@@ -576,7 +576,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `status_effects.py` | 131 | lo-game::status_effects (`crates/lo-game/tests/status_effects.rs`, fixture de `tools/status_diff/gen_fixture.py` : effets, valeurs combinées, poison, expiration, retraits, bonus) |
 | [ ] | `stores.py` | 505 | à porter |
 | [x] | `synthesis.py` | 201 | lo-game::synthesis (listes, inventaire, onglet Assembly, recettes de canons/drives, Star Up : objets et ressources dépensés, remboursement 50 %, nouvelle instance par `particle.py`, listes et journal ; `tools/game_diff` synthesis_*) |
-| [ ] | `team_deathmatch.py` | 920 | à porter |
+| [x] | `team_deathmatch.py` | 920 | lo-game::deathmatch, lo-net::deathmatch, lo-bots::drafts et ship::tactics (`tools/mode_diff/deathmatch_compare.py`, `tests/deathmatch_run.rs`) |
 | [x] | `technology.py` | 379 | lo-game::technology et lo-net::tech (13 objets, minuteries, fin à la destruction, charges de Burning Trail, NPC Nuke) ; `tools/game_diff --ammo=tech_*:n` |
 | [x] | `tips.py` | 118 | lo-game::tips (`crates/lo-game/tests/tips.rs`, fixture de `tools/tips_diff/gen_fixture.py` : fenêtres uniques, invitations par niveau, fonctions déjà utilisées, notifications d'événement) ; les appels par le niveau et la session (event_maps) restent à brancher |
 | [ ] | `title_hunt.py` | 376 | à porter |
@@ -588,7 +588,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `world.py` | 4823 | aliens, boîtes, minerais, déplacement, `check_gates` (balise, zones de paix, `EquipReady`), `check_assets` (objets de station et donneur de quêtes), portails extras, changement de carte (assets retirés, bundle d'entrée) et start/resend ; combat, radiation et le reste à faire |
 | [x] | `world_boss.py` | 871 | lo-game::world_boss, lo-game::world_boss_run, lo-net::boss (`tools/mode_diff/boss_compare.py`, `tests/boss_run.rs`) |
 | [ ] | `bot/__init__.py` | 11 | à porter |
-| [~] | `bot/abilities.py` | 1223 | lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les ordres des tactiques d'équipe et la Protection d'un joueur |
+| [~] | `bot/abilities.py` | 1223 | lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste la Protection d'un joueur |
 | [ ] | `bot/abstract_sim.py` | 329 | à porter |
 | [~] | `bot/active_items.py` | 289 | lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) |
 | [ ] | `bot/admin_warnings.py` | 170 | à porter |
@@ -652,7 +652,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/society.py` | 988 | à porter |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
-| [ ] | `bot/tactics.py` | 1048 | à porter |
+| [~] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics : Team Deathmatch (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`) ; restent Sector Control, Capture the Beacon et Spaceball |
 | [ ] | `bot/talk/__init__.py` | 3 | à porter |
 | [ ] | `bot/talk/dialog.py` | 1133 | à porter |
 | [ ] | `bot/talk/facts.py` | 498 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **120 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 66 modules complets sur 125)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **118 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 67 modules complets sur 126)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

@@ -242,7 +242,7 @@ impl Catalog {
         &self.ability_items[item]
     }
 
-    fn abilities_of(&self, gear: &Value) -> Vec<String> {
+    pub(super) fn abilities_of(&self, gear: &Value) -> Vec<String> {
         list(&self.ability_row(gear)["skills"])
             .iter()
             .filter_map(Value::as_str)
@@ -460,6 +460,9 @@ impl Crowd {
         let uid = s.player.0 as i64;
         if uid == b.uid() || !s.alive || s.gone {
             return false;
+        }
+        if self.battle_of(i).is_some() {
+            return s.faction == b.company();
         }
         let grouped = || self.group_of(i).is_some_and(|g| g.contains(&uid));
         match self.pilot_of(s.player.0) {
@@ -1431,11 +1434,41 @@ impl Crowd {
         }
     }
 
-    /// A healer flies to an ally in need out of its reach (`support`) -> it does.
-    pub(super) fn support(&mut self, i: usize, body: &mut Body, v: &View, ratio: f64) -> bool {
-        let b = &self.bots[i];
-        if !b.en_route.is_empty() || ratio < SUPPORT_MIN || !self.may("abilities") {
+    /// `request`: the team wants an ability of this kind now, at `target` or at its own.
+    pub(super) fn request(
+        &mut self,
+        i: usize,
+        body: &mut Body,
+        v: &View,
+        kind: &str,
+        target: Option<u64>,
+    ) -> bool {
+        if !self.may("abilities") {
             return false;
+        }
+        let catalog = self.pack.catalog.clone();
+        for item in catalog.abilities_of(self.bots[i].gear()) {
+            let ready = v.now >= self.bots[i].kept.ready_at(&item) && !body.runs(&item);
+            if !kinds(&item).contains(&kind) || !ready {
+                continue;
+            }
+            let targeted = truthy(&catalog.ability(&item)["targeted"]);
+            let wish = match target.or(body.target).filter(|_| targeted) {
+                None if targeted => continue,
+                target => Wish { target, ally: None },
+            };
+            if self.cast(i, body, v, &item, wish) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `support_wish`: the ally most in need of what this ship can give soon -> its place, and how near it must be.
+    pub(super) fn in_need(&self, i: usize, body: &Body, v: &View) -> Option<(Pos, f64)> {
+        let b = &self.bots[i];
+        if !self.may("abilities") {
+            return None;
         }
         let items = b.catalog().abilities_of(b.gear());
         let soon = |kind: &str| {
@@ -1449,21 +1482,28 @@ impl Crowd {
             ("shield_ally", true, SHIELD_AT, true),
             ("taunt", false, 0.8, true),
         ];
-        let mut found = rows.into_iter().filter(|r| soon(r.0));
-        let found = found.find_map(|(_, shield, below, hit)| {
+        let mut rows = rows.into_iter().filter(|r| soon(r.0));
+        let found = rows.find_map(|(_, shield, below, hit)| {
             self.needy(i, body, v, SUPPORT_REACH, shield, below, hit)
         });
-        let reach = GROUP_RANGE * 0.8;
-        let Some(o) = found.filter(|o| o.at.distance(body.at) > reach) else {
+        found.map(|o| (o.at, GROUP_RANGE * 0.8))
+    }
+
+    /// A healer flies to an ally in need out of its reach (`support`) -> it does.
+    pub(super) fn support(&mut self, i: usize, body: &mut Body, v: &View, ratio: f64) -> bool {
+        let b = &self.bots[i];
+        if !b.en_route.is_empty() || ratio < SUPPORT_MIN {
+            return false;
+        }
+        let Some((at, reach)) = self.in_need(i, body, v) else {
             return false;
         };
-        let a = (body.at.y - o.at.y).atan2(body.at.x - o.at.x) + body.r.uniform(-0.4, 0.4);
+        if at.distance(body.at) <= reach {
+            return false;
+        }
+        let a = (body.at.y - at.y).atan2(body.at.x - at.x) + body.r.uniform(-0.4, 0.4);
         let d = reach * 0.5;
-        body.fly(
-            v,
-            Pos::new(o.at.x + a.cos() * d, o.at.y + a.sin() * d),
-            150.0,
-        );
+        body.fly(v, Pos::new(at.x + a.cos() * d, at.y + a.sin() * d), 150.0);
         true
     }
 }
@@ -1600,7 +1640,7 @@ impl Bot {
     }
 
     /// The ship leaves the map: what runs ends, the next uses come sooner -> the pods it leaves behind.
-    pub(super) fn drop_abilities(&mut self, body: &mut Body, now: f64) {
+    pub(crate) fn drop_abilities(&mut self, body: &mut Body, now: f64) {
         for s in std::mem::take(&mut body.ab.running) {
             if now < s.end && s.end.is_finite() {
                 *self.kept.ready.entry(s.item).or_default() -= s.end - now;

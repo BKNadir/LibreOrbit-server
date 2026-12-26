@@ -1,8 +1,6 @@
 //! The team matches the bots play among themselves (`bot/modes.py`): Team Deathmatch and Sector Control, with the player's brackets, sides,
 //! end rules and rewards. A pilot waits in a queue while it hunts; a match is played out when it starts, its pilots stay on its map until the
-//! end.
-//!
-//! Not ported yet: the player's lobby and the matches the bots are drafted into.
+//! end. The matches of the players, which draft bots, are in `drafts.rs`.
 
 use crate::bot::{Bot, Gain};
 use crate::catalog::{Catalog, home, roamed};
@@ -63,7 +61,7 @@ impl Team {
         }
     }
 
-    fn data(self, c: &Catalog) -> &Value {
+    pub(crate) fn data(self, c: &Catalog) -> &Value {
         &c.extra[self.event()]
     }
 
@@ -249,7 +247,7 @@ impl Crowd {
     }
 
     /// The team matches played in the last hour.
-    fn recent_matches(&self, i: usize, now: f64) -> f64 {
+    pub(crate) fn recent_matches(&self, i: usize, now: f64) -> f64 {
         let all = list(&self.bots[i].k["matches"]).iter();
         all.filter(|m| now - number(&m["t"]) < 3600.0).count() as f64
     }
@@ -719,7 +717,7 @@ impl Bot {
             let [kills, deaths] = ["kills", "deaths"].map(|k| e[k].as_i64().unwrap_or(0));
             let won = &e["won"];
             let t = e["t"].as_f64().unwrap_or(now).round_ties_even() as i64;
-            let row = json!({"t": t, "mode": mode, "won": won, "k": kills, "d": deaths, "drafted": false});
+            let row = json!({"t": t, "mode": mode, "won": won, "k": kills, "d": deaths, "drafted": truthy(&e["drafted"])});
             if !self.k["matches"].is_array() {
                 self.k["matches"] = json!([]);
             }
