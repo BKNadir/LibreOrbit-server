@@ -1,7 +1,5 @@
 //! The decisions of the bots (`bot/brain.py`): at irregular moments each one weighs what it could do, from its character, its mood and what it
 //! was doing, and picks with some chance.
-//!
-//! Not ported yet: the orders of a player's group.
 
 use crate::blacklight::PIRATE_MAPS;
 use crate::bot::Bot;
@@ -252,6 +250,9 @@ impl Crowd {
         let duration = now - b.goal_start;
         let run = current.is_some_and(Goal::is_run) && !b.plan.finished;
         let commit = current.map_or(0.0, |g| b.plan.min.unwrap_or(g.min_sec()));
+        if self.obey(i, run, c) {
+            return;
+        }
         if let Some(goal) = current
             && !self.finished(i, goal, c)
             && (run || duration < commit && !asked)

@@ -63,9 +63,14 @@ pub struct World {
     ranks: Value,
 }
 
+#[allow(dead_code)]
 impl World {
+    pub fn layout() -> Layout {
+        Layout::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    }
+
     pub fn load() -> World {
-        let layout = Layout::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        let layout = World::layout();
         let data = GameData::new(layout.data.clone(), None);
         let settings = Arc::new(Settings::unbound());
         let links = Arc::new(MapLinks::load(&data).unwrap());

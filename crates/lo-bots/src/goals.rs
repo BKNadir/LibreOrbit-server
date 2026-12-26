@@ -1,8 +1,9 @@
 //! What a bot can decide to do (`bot/goals/`): when it is possible, how much it wants it, how it starts, what it does without a ship on a map
 //! and when it is over. The choice itself is in `brain.rs`.
 //!
-//! Not ported yet: `group`, `duel` and `station`, which need the other pilots of the server, and what a goal does with a ship.
+//! Not ported yet: `station`, which needs the bots' clans.
 
+mod group;
 mod pvp;
 mod quest;
 mod raid;
@@ -22,7 +23,11 @@ use serde_json::{Value, json};
 pub enum Goal {
     Shopping,
     Resting,
+    /// Against a player who challenged it.
+    Duel,
     Quest,
+    /// Beside the leader of its group.
+    Group,
     Gate,
     Grinding,
     Exploring,
@@ -62,6 +67,9 @@ pub struct Plan {
     pub raid: Option<Raid>,
     pub queue: Option<Queue>,
     pub in_match: Option<LobbyKey>,
+    /// The pilot it follows, and since when the order it carries out holds.
+    pub leader: Option<i64>,
+    pub order: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -89,10 +97,12 @@ const HOUR: f64 = 3600.0;
 
 impl Goal {
     /// In the order they are weighed.
-    pub const ALL: [Goal; 15] = [
+    pub const ALL: [Goal; 17] = [
         Goal::Shopping,
         Goal::Resting,
+        Goal::Duel,
         Goal::Quest,
+        Goal::Group,
         Goal::Gate,
         Goal::Grinding,
         Goal::Exploring,
@@ -113,6 +123,8 @@ impl Goal {
             Goal::Shopping => ("shopping", Some("shop"), 5.0),
             Goal::Resting => ("resting", None, HOUR),
             Goal::Quest => ("quest", Some("quest"), 600.0),
+            Goal::Duel => ("duel", Some("pvp"), 300.0),
+            Goal::Group => ("group", Some("group"), 300.0),
             Goal::Gate => ("gate", Some("gate"), 3.0 * HOUR),
             Goal::Grinding => ("grinding", None, 900.0),
             Goal::Exploring => ("exploring", None, 60.0),
@@ -194,6 +206,10 @@ impl Crowd {
         match goal {
             Goal::Shopping => self.shopping(i, c).now.is_some(),
             Goal::Resting | Goal::Simple => true,
+            Goal::Duel => self
+                .asked(i, goal)
+                .is_some_and(|p| lo_save::truthy(&p["name"])),
+            Goal::Group => self.leader(i).is_some() && self.bots[i].social.break_until <= now,
             Goal::Quest => self.quest_eligible(i, now),
             Goal::Gate => self.bots[i].level() >= 10 && self.bots[i].ready_gate().is_some(),
             Goal::Grinding => !self.hunting_maps(i, c).is_empty(),
@@ -291,6 +307,8 @@ impl Crowd {
                 }
                 p * (1.0 - 0.5 * tired) * (1.0 - 0.3 * bored)
             }
+            Goal::Duel => 0.5 + 0.4 * o("rivalry"),
+            Goal::Group => 0.5 + 0.4 * o("sociability") + 0.3 * o("loyalty"),
             Goal::Exploring => 0.12 + 0.25 * (1.0 - o("patience")) + 0.15 * o("ambition"),
             Goal::Mode => {
                 0.7 + 0.5 * o("ambition") + 0.3 * o("rivalry") - 0.5 * mood(Emotion::Fatigue)
@@ -337,6 +355,8 @@ impl Crowd {
                     self.go(i, base, now);
                 }
             }
+            Goal::Duel => self.duel_start(i, now),
+            Goal::Group => self.group_start(i, now),
             Goal::Quest => self.quest_start(i, now),
             Goal::Gate => self.gate_start(i, now),
             Goal::Grinding => {
@@ -417,6 +437,8 @@ impl Crowd {
                     mood.push(Emotion::Morale, dt / 3600.0 * 0.2);
                 }
             }
+            Goal::Duel => self.duel_step(i, dt, now),
+            Goal::Group => self.group_step(i, dt, now),
             Goal::Quest => self.quest_step(i, dt),
             Goal::Gate => self.gate_step(i),
             Goal::Grinding => {
@@ -493,8 +515,12 @@ impl Crowd {
 
     pub(crate) fn finished(&mut self, i: usize, goal: Goal, c: &mut Context) -> bool {
         let now = c.now;
+        if goal == Goal::Group {
+            return self.group_over(i);
+        }
         let b = &mut self.bots[i];
         match goal {
+            Goal::Duel => b.plan.finished || b.k["intent"]["target"] != goal.name(),
             Goal::Resting => now >= b.plan.until,
             Goal::Simple => false,
             Goal::Quest => b.plan.finished || b.k["quest"].is_null() && b.plan.condition.is_some(),
@@ -524,7 +550,7 @@ impl Crowd {
         }
     }
 
-    fn has_aliens(&self, i: usize) -> bool {
+    pub(crate) fn has_aliens(&self, i: usize) -> bool {
         let b = &self.bots[i];
         !b.catalog().map_aliens(b.map()).is_empty()
     }

@@ -274,14 +274,17 @@ impl Session {
 
     /// Those who escort the player fire at their target.
     pub(crate) fn share_aim(&mut self) {
-        let new = *self.selected.lock().unwrap_or_else(|e| e.into_inner());
+        let id = *self.selected.lock().unwrap_or_else(|e| e.into_inner());
+        let new = (id, id.is_some() && id == self.attacking());
         let Some(link) = self.map.as_ref().filter(|_| new != self.aim_told) else {
             return;
         };
         self.aim_told = new;
-        let target = new.and_then(|id| u64::try_from(id).ok()).map(EntityId);
-        let player = link.player;
-        let _ = link.handle.try_send(MapCmd::Selects { player, target });
+        let _ = link.handle.try_send(MapCmd::Selects {
+            player: link.player,
+            target: id.and_then(|id| u64::try_from(id).ok()).map(EntityId),
+            firing: new.1,
+        });
     }
 
     /// The bots of 4-4 learn where the ball is and whom it heads for.

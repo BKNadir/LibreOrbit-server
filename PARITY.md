@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **71 complets**, 36 partiels,
+- Modules Python : **73 complets**, 39 partiels,
   19 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -597,7 +597,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/appearance.py` | 213 | à porter |
 | [ ] | `bot/blacklight.py` | 104 | à porter |
 | [ ] | `bot/brain.py` | 337 | à porter |
-| [ ] | `bot/builds.py` | 225 | à porter |
+| [x] | `bot/builds.py` | 225 | lo-bots::builds (hangar, vaisseaux de rôle, achats ; `economy.rs`) et lo-bots::society::groups (profils d'équipe, rôles, recrutement ; `crates/lo-bots/tests/society.rs`) |
 | [ ] | `bot/catalog.py` | 337 | à porter |
 | [ ] | `bot/chat_engine.py` | 761 | à porter |
 | [ ] | `bot/clan_management.py` | 575 | à porter |
@@ -612,11 +612,11 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/goals/__init__.py` | 9 | à porter |
 | [ ] | `bot/goals/assist.py` | 48 | à porter |
 | [ ] | `bot/goals/bl_raid.py` | 112 | à porter |
-| [ ] | `bot/goals/duel.py` | 67 | à porter |
+| [~] | `bot/goals/duel.py` | 67 | lo-bots::goals::group : rejoindre et attaquer son rival ; reste le défi écrit dans le tchat |
 | [ ] | `bot/goals/exploration.py` | 43 | à porter |
 | [ ] | `bot/goals/gate_run.py` | 53 | à porter |
 | [ ] | `bot/goals/grinding.py` | 45 | à porter |
-| [ ] | `bot/goals/group.py` | 129 | à porter |
+| [x] | `bot/goals/group.py` | 129 | lo-bots::goals::group et lo-bots::ship::mates (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/group_compare.py`) |
 | [ ] | `bot/goals/mode_run.py` | 71 | à porter |
 | [ ] | `bot/goals/palladium_trade.py` | 63 | à porter |
 | [ ] | `bot/goals/pvp.py` | 167 | à porter |
@@ -626,7 +626,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/goals/selling.py` | 88 | à porter |
 | [ ] | `bot/goals/shopping.py` | 388 | à porter |
 | [ ] | `bot/goals/station.py` | 86 | à porter |
-| [ ] | `bot/group_orders.py` | 427 | à porter |
+| [~] | `bot/group_orders.py` | 427 | lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat |
 | [ ] | `bot/interaction.py` | 296 | à porter |
 | [ ] | `bot/lab.py` | 128 | à porter |
 | [ ] | `bot/language_data.py` | 38 | à porter |
@@ -646,10 +646,10 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/pet.py` | 148 | à porter |
 | [ ] | `bot/playstyle.py` | 578 | à porter |
 | [ ] | `bot/progression.py` | 154 | à porter |
-| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les escortes et appels à l'aide |
+| [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les appels à l'aide et les compagnons de porte |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
-| [ ] | `bot/society.py` | 988 | à porter |
+| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions (`crates/lo-bots/tests/society.rs`) ; reste amis, clans, enchères, courrier |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
 | [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **117 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 71 modules complets sur 126)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **112 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 73 modules complets sur 131)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

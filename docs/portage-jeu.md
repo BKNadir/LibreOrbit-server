@@ -1717,8 +1717,6 @@ Munitions et réapprovisionnement, extras et CPU, modules de vaisseau, noyaux qu
 compétences, améliorations, raffinage et laboratoire, Skylab, technologies, lance-roquettes, coffres à clé, assemblage, hangar et vaisseau
 souhaité, apparence, P.E.T., choix des achats. Les tirages qu'OpenOrbit fait avec le générateur global se font ici avec celui du pilote.
 
-Restent à porter de ces fichiers : l'usage en combat sur la carte (`particles.fire`, capacités), les plans de groupe de `builds`, les raids
-Black Light et le Palladium.
 
 Vérification : `crates/lo-bots/tests/economy.rs`, 48 pilotes sur 60 étapes chacun, réponses et fiches identiques.
 
@@ -1765,11 +1763,7 @@ position était calculée à l'instant 0).
 
 Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
 
-Restent à porter : les appels à l'aide, escortes, appels à l'aide, compagnons de
-porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
-Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
-vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
-les vétérans : des Citadel côté OpenOrbit).
+Restent à porter : les appels à l'aide et les compagnons de porte. Le clan d'un bot n'est pas montré tant que ses clans ne sont pas portés.
 
 #### Capacités de vaisseau (`bot/abilities.py`)
 
@@ -1794,6 +1788,24 @@ dépasse pas le bouclier maximal du vaisseau.
 
 Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies, soin, défense, poison, renvoi de dégâts, chaque objet actif, chaque canon) et `tools/bots_diff/ships_compare.py` (même pack
 et même état sur les deux serveurs, un joueur regarde : apparences comparées, messages comptés ; les tirages diffèrent, donc les nombres aussi).
+
+### Groupes des bots (`bot/society.py`, `bot/group_orders.py`, plans de groupe de `bot/builds.py`, `goals/group.py`, `goals/duel.py`)
+
+`lo-bots::society` : rencontres entre chasseurs, invitations acceptées ou refusées selon le caractère, groupes entre bots, consignes du chef,
+membre imprudent prévenu puis exclu, rôles et vaisseau de chacun, recrutement d'un rôle manquant. Seul, un bot reprend le vaisseau de son
+hangar qui vaut le plus. `society::orders` tient les ordres d'un joueur (suivre, chasser tel alien sur telle carte, libre), `goals/group.rs`
+les objectifs groupe et duel, `ship/mates.rs` ce qu'un bot fait sur la carte à côté du joueur : tirer sur sa cible, chasser les aliens de
+l'ordre près de lui, rester à portée. `speech.rs` écrit leurs phrases, envoyées dans le salon du groupe.
+
+Les bots utilisent les mêmes groupes que les joueurs (`lo-game::group`), par le trait `Society` ; `Hub::wings` donne leur état à la fenêtre
+de groupe. Une récompense n'est partagée que si un joueur du groupe est sur la carte, comme dans OpenOrbit. Les réparations de groupe d'un
+joueur soignent aussi ses bots.
+
+Reste avec le tchat : comprendre les ordres et les défis écrits par un joueur, les promesses (« invite-moi »).
+
+Vérification : `crates/lo-bots/tests/society.rs` (deux packs et un joueur qui invite, ordonne, change de carte, exclut et part, avec les mêmes
+graines : 70 bots, 4 400 pas, identiques) et `tools/bots_diff/group_compare.py` (un vrai joueur invite des bots et combat avec eux sur les
+deux serveurs : fenêtre du groupe identique ; les tirages diffèrent, donc le reste est compté).
 
 ### Canons à particules et Singularity Drive du joueur (`particle.py`, classe `Shot`)
 

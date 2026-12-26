@@ -588,6 +588,7 @@ dependencies = [
  "lo-game",
  "lo-save",
  "lo-world",
+ "regex",
  "serde_json",
  "unicode-normalization",
 ]

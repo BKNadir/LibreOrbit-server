@@ -14,9 +14,11 @@ use crate::number;
 use crate::personality::{Emotion, habit, online_tendency, session_min};
 use crate::quests::QuestKind;
 use crate::rules::Profile;
+use crate::society::{Ask, News, Order, Person, Squad};
 use lo_core::pyjson;
 use lo_core::pyrandom::Random;
 use lo_core::pytime;
+use lo_game::group::Wingman;
 use lo_save::truthy;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
@@ -51,12 +53,43 @@ pub enum Kind {
 
 /// What the bots need of the groups and the clans of the server.
 pub trait Society: Send {
+    /// The bots take part in the social life of a server.
+    fn open(&self) -> bool {
+        false
+    }
+
     /// The members of a pilot's group.
-    fn group(&self, _uid: i64) -> Option<Vec<i64>> {
+    fn group(&self, uid: i64) -> Option<Vec<i64>> {
+        self.squad(uid).map(|s| s.members)
+    }
+
+    fn squad(&self, _uid: i64) -> Option<Squad> {
         None
     }
 
-    /// The leader invites the others, who come at once.
+    /// What a bot asks of the groups; `wings`: the bots it is about.
+    fn ask(&mut self, _uid: i64, _ask: Ask, _wings: &[Wingman]) {}
+
+    /// What the bots were told since the last time, with their uids.
+    fn news(&mut self) -> Vec<(i64, News)> {
+        Vec::new()
+    }
+
+    /// How many times a pilot was destroyed in the last seconds.
+    fn recent_deaths(&self, _uid: i64, _sec: f64, _now: f64) -> usize {
+        0
+    }
+
+    /// A player of the server.
+    fn person(&self, _uid: i64) -> Option<Person> {
+        None
+    }
+
+    fn person_named(&self, _name: &str) -> Option<Person> {
+        None
+    }
+
+    /// The leader invites the others, who come at once; only for bots on their own.
     fn gather(&mut self, _leader: i64, _members: &[i64]) {}
 
     fn leave_group(&mut self, _uid: i64) {}
@@ -95,6 +128,12 @@ pub struct Crowd {
     pub now: f64,
     pub society: Box<dyn Society>,
     pub cues: Vec<Cue>,
+    /// What the bots are going to write.
+    pub lines: Vec<crate::society::Line>,
+    /// A group -> what its player told it to do.
+    pub orders: std::collections::HashMap<i64, Order>,
+    /// The last look at the invitations.
+    pub(crate) social_at: f64,
     pub(crate) pack: Pack,
     /// Map -> the bots there, in the order they came.
     pub(crate) on_map: Vec<(i64, Vec<usize>)>,
@@ -160,6 +199,9 @@ impl Crowd {
             now,
             society,
             cues: Vec::new(),
+            lines: Vec::new(),
+            orders: Default::default(),
+            social_at: 0.0,
             pack,
             on_map: Vec::new(),
             lobbies: Vec::new(),
@@ -330,19 +372,27 @@ impl Crowd {
     }
 
     pub(crate) fn leave_group(&mut self, i: usize) {
-        self.society.leave_group(self.bots[i].uid());
+        if self.society.open() {
+            self.ask_group(i, Ask::Leave, self.now);
+        } else {
+            self.society.leave_group(self.bots[i].uid());
+        }
     }
 
     pub(crate) fn gather(&mut self, leader: usize, members: &[usize], until: f64) {
-        let uids: Vec<i64> = members.iter().map(|i| self.bots[*i].uid()).collect();
-        self.society.gather(self.bots[leader].uid(), &uids);
+        if self.society.open() {
+            self.form_group(leader, members);
+        } else {
+            let uids: Vec<i64> = members.iter().map(|i| self.bots[*i].uid()).collect();
+            self.society.gather(self.bots[leader].uid(), &uids);
+        }
         for i in members {
             self.bots[*i].party_until = Some(until);
         }
     }
 
     // ------------------------------------------------------------ the life of the pack
-    pub(crate) fn set_time(&mut self, now: f64) {
+    pub fn set_time(&mut self, now: f64) {
         self.now = now;
         self.pack.clock.set(now);
     }
@@ -382,6 +432,9 @@ impl Crowd {
         if now - self.fights_at >= FIGHT_SEC {
             self.fights_at = now;
             self.fight_round(now);
+        }
+        if self.society.open() {
+            self.social_tick(now);
         }
     }
 

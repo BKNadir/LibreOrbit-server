@@ -181,6 +181,7 @@ fn ship(uid: i64, name: &str, at: Pos, faction: i64, (hp, shield): (i64, i64)) -
         evasion: 0.0,
         effects: Default::default(),
         aim: None,
+        firing: false,
     }
 }
 

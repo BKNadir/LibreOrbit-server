@@ -27,15 +27,30 @@ impl Body {
 }
 
 impl Crowd {
-    fn leader<'a>(&self, body: &Body, v: &View<'a>) -> Option<&'a SeenShip> {
+    fn escorted<'a>(&self, body: &Body, v: &View<'a>) -> Option<&'a SeenShip> {
         let ship = v.scene.ship(PlayerId(body.escorts(v.now)?));
         ship.filter(|s| s.alive)
+    }
+
+    /// The player whose target it helps with: the one it escorts, or of its group (`is_helping`).
+    pub(super) fn help(&self, i: usize, body: &mut Body, v: &View) {
+        let player = |uid: &u64| self.pilot_of(*uid).is_none();
+        let led = body.escorts(v.now).filter(player);
+        let whom = led.or_else(|| {
+            let group = self.group_of(i)?;
+            let mut mates = v.scene.ships.iter().map(|s| s.player.0);
+            mates.find(|u| player(u) && group.contains(&(*u as i64)))
+        });
+        if whom != body.helps {
+            body.helps = whom;
+            body.acts.push(Act::Help(whom));
+        }
     }
 
     /// Without anything to hunt, now and then: a player near, by its temper and what it thinks of them, or a friend -> it joined one.
     pub(super) fn start_escort(&mut self, i: usize, body: &mut Body, v: &View) -> bool {
         let now = v.now;
-        if self.leader(body, v).is_some() {
+        if self.escorted(body, v).is_some() {
             return true;
         }
         if now < body.escort_look {
@@ -84,17 +99,14 @@ impl Crowd {
             self.bots[i]
                 .memory
                 .event(&name, "hunted_together", now, 1.0);
-            body.acts.push(Act::Help(Some(leader)));
         }
         true
     }
 
     /// Its leader's target when it is strong enough, else a place beside them -> did it take care of the ship?
     pub(super) fn escort(&mut self, i: usize, body: &mut Body, v: &View) -> bool {
-        let Some(s) = self.leader(body, v) else {
-            if body.escort.take().is_some() {
-                body.acts.push(Act::Help(None));
-            }
+        let Some(s) = self.escorted(body, v) else {
+            body.escort = None;
             return false;
         };
         if body.target.is_some() {

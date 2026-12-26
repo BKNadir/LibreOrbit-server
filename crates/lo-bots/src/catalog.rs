@@ -319,6 +319,15 @@ impl Catalog {
         self.aliens.get(&map).map_or(&[], Vec::as_slice)
     }
 
+    /// Does this alien live there, always or at its hours?
+    pub fn lives_on(&self, tip: &str, map: i64) -> bool {
+        let row = &self.npc["maps"][map.to_string()];
+        let all = ["npc", "scheduled"]
+            .iter()
+            .flat_map(|k| crate::gear::list(&row[*k]));
+        all.into_iter().any(|a| a["tip"] == tip)
+    }
+
     /// A ship of this strength hunting on the map; `courage`: how dangerous an alien it takes on. As in OpenOrbit, ships of nearly the same
     /// strength share the answer of the first one.
     pub fn evaluate_map(&self, map: i64, dps: f64, ehp: f64, courage: f64) -> Arc<MapValue> {

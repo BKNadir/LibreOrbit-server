@@ -6,7 +6,7 @@ use crate::items::ItemData;
 use crate::map_links::MapLinks;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_COUNT: usize = 8;
 const INVITE_SEC: f64 = 120.0;
@@ -15,6 +15,10 @@ const INVITE_MAX: usize = 10;
 /// How long a member shows as fighting after the last hit given or taken.
 pub const COMBAT_SEC: f64 = 10.0;
 const PING_SEC: f64 = 1.0;
+/// How long a death is remembered.
+const DEATH_KEEP: f64 = 3600.0;
+/// The ids of the bots.
+const BOTS: std::ops::Range<i64> = 1_800_000_000..1_900_000_000;
 /// A member who moved less than this is not sent again.
 const NEAR: i64 = 50;
 
@@ -185,6 +189,27 @@ pub struct Doing {
     pub target: Value,
 }
 
+/// A bot, as the group window shows it.
+#[derive(Clone, Debug)]
+pub struct Wingman {
+    pub uid: i64,
+    pub name: String,
+    pub online: bool,
+    pub level: i64,
+    pub company: i64,
+    pub clan: i64,
+    pub tag: String,
+    pub ship: String,
+    /// Hull and shield, with their maximums.
+    pub health: [i64; 4],
+    pub map: i64,
+    pub at: (i64, i64),
+}
+
+pub fn is_bot(uid: i64) -> bool {
+    BOTS.contains(&uid)
+}
+
 /// A pilot on the server.
 #[derive(Clone)]
 pub struct Mate {
@@ -201,6 +226,39 @@ pub struct Mate {
 }
 
 impl Mate {
+    /// A bot has no client: it shows neither what it fights nor what it aims at.
+    pub fn bot(icons: &Icons, w: &Wingman) -> Mate {
+        let icon = icons.ship(&w.ship);
+        let [hp, hp_max, shield, shield_max] = w.health;
+        let off = || json!({"active": false});
+        let parts = [
+            off(),
+            json!({"clanTag": w.tag, "clanId": w.clan}),
+            off(),
+            json!({"faction": w.company}),
+            off(),
+            health([hp, hp_max, shield, shield_max, 0, 0]),
+            off(),
+            json!({"level": w.level}),
+            json!({"mapId": w.map, "x": w.at.0, "y": w.at.1}),
+            json!({"loggedOut": !w.online}),
+            json!({"gameStage": 0, "isInGate": false}),
+            json!({"shipIcon": icon}),
+            no_target(),
+        ];
+        Mate {
+            uid: w.uid,
+            name: w.name.clone(),
+            online: w.online,
+            flying: false,
+            blocked: false,
+            icon,
+            map: w.map,
+            at: w.at,
+            state: state(parts),
+        }
+    }
+
     pub fn new(icons: &Icons, p: &Profile, d: Doing) -> Mate {
         let pilot = |k: &str| lo_save::hangar::num(&p.d["pilot"][k]).unwrap_or(0.0) as i64;
         let icon = icons.ship(p.ship(None)["lootId"].as_str().unwrap_or(""));
@@ -225,11 +283,6 @@ impl Mate {
             json!({"shipIcon": icon}),
             d.target,
         ];
-        let mut state = Map::new();
-        for ((name, _), mut m) in PARTS.iter().zip(parts) {
-            m["_"] = json!(name);
-            state.insert((*name).to_string(), m);
-        }
         Mate {
             uid: p.user_id().unwrap_or(0),
             name: p.d["pilot"]["userName"].as_str().unwrap_or("").to_string(),
@@ -239,7 +292,7 @@ impl Mate {
             icon,
             map,
             at: d.at,
-            state,
+            state: state(parts),
         }
     }
 
@@ -261,6 +314,15 @@ impl Mate {
         }
         m
     }
+}
+
+fn state(parts: [Value; 13]) -> Map<String, Value> {
+    let mut out = Map::new();
+    for ((name, _), mut m) in PARTS.iter().zip(parts) {
+        m["_"] = json!(name);
+        out.insert((*name).to_string(), m);
+    }
+    out
 }
 
 struct Group {
@@ -289,6 +351,8 @@ pub struct Groups {
     groups: Vec<Group>,
     invites: Vec<Invitation>,
     seq: i64,
+    /// Who was destroyed lately, and when.
+    deaths: HashMap<i64, Vec<f64>>,
 }
 
 /// What a request or a step reads.
@@ -367,6 +431,30 @@ impl Groups {
     pub fn members(&self, uid: i64) -> Vec<i64> {
         let all = self.of(uid).map_or(&[][..], |g| &g.members);
         all.iter().copied().filter(|m| *m != uid).collect()
+    }
+
+    /// The leader and the members of the pilot's group, in the order they came.
+    pub fn squad(&self, uid: i64) -> Option<(i64, i64, Vec<i64>)> {
+        self.of(uid).map(|g| (g.id, g.leader, g.members.clone()))
+    }
+
+    /// The pilots in a group or invited to one.
+    pub fn concerned(&self) -> HashSet<i64> {
+        let members = self.groups.iter().flat_map(|g| g.members.iter().copied());
+        let invited = self.invites.iter().flat_map(|i| [i.from, i.to]);
+        members.chain(invited).collect()
+    }
+
+    /// `note_death`: a pilot was destroyed; the leader of a group minds a reckless member.
+    pub fn note_death(&mut self, uid: i64, now: f64) {
+        let all = self.deaths.entry(uid).or_default();
+        all.retain(|t| now - t < DEATH_KEEP);
+        all.push(now);
+    }
+
+    pub fn recent_deaths(&self, uid: i64, sec: f64, now: f64) -> usize {
+        let all = self.deaths.get(&uid).into_iter().flatten();
+        all.filter(|t| now - **t < sec).count()
     }
 
     /// Nobody is in a group or invited: there is nothing to update.
@@ -555,6 +643,14 @@ impl Groups {
         let Some(g) = self.of_mut(from) else { return };
         let old = g.members.clone();
         g.members.push(to);
+        // a bot keeps leading its group when a player joins it; the player may invite then
+        if is_bot(g.leader) && !is_bot(to) && g.mode != MODE_EVERYONE {
+            g.mode = MODE_EVERYONE;
+            for x in &old {
+                let mode = json!({"mode": g.mode});
+                send(out, *x, [cmd("InvitationModeModule", mode)]);
+            }
+        }
         let init = g.window(cx);
         let welcome = cx.line("msg_grp_new_member", &[("%name%", &b.name)]);
         send(out, to, [init.clone()]);
@@ -595,7 +691,9 @@ impl Groups {
                     send(out, *x, [line.clone()]);
                 }
             } else if !g.members.contains(&g.leader) {
-                g.leader = g.members[0];
+                // a player before a bot
+                let player = g.members.iter().find(|m| !is_bot(**m));
+                g.leader = *player.unwrap_or(&g.members[0]);
                 g.tell(out, "LeaderChangeCommand", json!({"leaderId": g.leader}));
             }
         }
@@ -713,7 +811,8 @@ impl Groups {
     }
 
     /// `died`: a member was shot down.
-    pub fn died(&self, cx: &Cx, uid: i64, name: &str) -> Out {
+    pub fn died(&mut self, cx: &Cx, uid: i64, name: &str) -> Out {
+        self.note_death(uid, cx.now);
         let mut out = Out::new();
         for x in self.members(uid) {
             let line = cx.line("msg_grp_member_killed", &[("%name%", name)]);

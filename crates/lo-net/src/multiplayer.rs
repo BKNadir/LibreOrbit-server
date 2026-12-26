@@ -169,6 +169,10 @@ pub struct Hub {
     pub(crate) sectors: Mutex<lo_game::deathmatch::Rows>,
     /// The bots of each company that could steal a beacon now; `None` without bots.
     pub(crate) thieves: Mutex<Option<[i64; 3]>>,
+    /// The bots as the groups show them, refreshed every second.
+    pub(crate) wings: Mutex<Arc<Vec<lo_game::group::Wingman>>>,
+    /// What the groups told the bots.
+    pub(crate) bot_news: Mutex<Vec<(i64, lo_bots::society::News)>>,
 }
 
 impl Hub {
@@ -185,6 +189,8 @@ impl Hub {
             matches: Mutex::default(),
             sectors: Mutex::default(),
             thieves: Mutex::default(),
+            wings: Mutex::default(),
+            bot_news: Mutex::default(),
         }
     }
 

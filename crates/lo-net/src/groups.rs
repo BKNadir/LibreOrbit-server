@@ -4,8 +4,10 @@
 use crate::multiplayer::Hub;
 use crate::player::Player;
 use crate::{FromMap, Session};
+use lo_bots::society::{Ask, News};
 use lo_game::bundles::Msg;
-use lo_game::group::{self, Cx, Doing, Groups, Mate, Out};
+use lo_game::group::{self, Cx, Doing, Groups, Mate, Out, Wingman, is_bot};
+use lo_world::{Around, MapCmd};
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -83,13 +85,41 @@ impl Player {
                 }
             }
         }
+        self.doing(now, now - last < group::COMBAT_SEC, at, target, online)
+    }
+
+    /// Without asking its map: the next look, a second later, shows the rest.
+    fn quick_mate(&self) -> Mate {
+        let link = self.map.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let online = inbox.is_some();
+        drop(inbox);
+        let mut m = self.doing(
+            lo_core::pytime::now(),
+            false,
+            None,
+            group::no_target(),
+            online,
+        );
+        m.flying = online && link;
+        m
+    }
+
+    fn doing(
+        &self,
+        now: f64,
+        fighting: bool,
+        at: Option<lo_world::Pos>,
+        target: Value,
+        online: bool,
+    ) -> Mate {
         let p = self.lock();
         let stored = |k: &str| p.d["position"][k].as_f64().unwrap_or(0.0) as i64;
         let doing = Doing {
             online,
             flying: at.is_some(),
             cloaked: lo_game::ship_ability::cloaked(&self.items, &p, now),
-            fighting: now - last < group::COMBAT_SEC,
+            fighting,
             at: at.map_or_else(|| (stored("x"), stored("y")), |a| (a.x as i64, a.y as i64)),
             target,
         };
@@ -100,6 +130,23 @@ impl Player {
 impl Hub {
     pub(crate) fn groups(&self) -> MutexGuard<'_, Groups> {
         self.groups.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The bots a request may be about: those of groups, invited, or named by it.
+    fn bot_mates(&self, about: &Value) -> Vec<Mate> {
+        let wings = self.wings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if wings.is_empty() {
+            return Vec::new();
+        }
+        let mut ids = self.groups().concerned();
+        let named = ["candidateId", "inviterId", "memberId"].iter();
+        ids.extend(named.filter_map(|k| about[*k].as_i64()));
+        let name = about["name"].as_str().unwrap_or("").trim().to_lowercase();
+        let wanted = |w: &&Wingman| {
+            ids.contains(&w.uid) || !name.is_empty() && w.name.to_lowercase() == name
+        };
+        let all = wings.iter().filter(wanted);
+        all.map(|w| Mate::bot(&self.main.icons, w)).collect()
     }
 
     async fn mates(&self) -> Vec<Mate> {
@@ -124,9 +171,11 @@ impl Hub {
     async fn with_groups<R>(
         &self,
         own: i64,
+        about: &Value,
         f: impl FnOnce(&mut Groups, &Cx) -> (R, Out),
     ) -> (R, Vec<Msg>) {
-        let mates = self.mates().await;
+        let mut mates = self.mates().await;
+        mates.extend(self.bot_mates(about));
         let cx = Cx {
             items: &self.main.items,
             links: &self.main.links,
@@ -136,6 +185,12 @@ impl Hub {
         let mut groups = self.groups();
         let (r, mut out) = f(&mut groups, &cx);
         let mine = out.remove(&own).unwrap_or_default();
+        self.hand_out(&groups, out);
+        (r, mine)
+    }
+
+    /// Each player gets the messages; a bot only what they mean to it.
+    fn hand_out(&self, groups: &Groups, mut out: Out) {
         for x in self.everyone() {
             let uid = x.uid();
             x.group.store(groups.id(uid), SeqCst);
@@ -143,7 +198,31 @@ impl Hub {
                 let _ = x.tell(FromMap::Group(msgs));
             }
         }
-        (r, mine)
+        let mut told = Vec::new();
+        for (uid, msgs) in out.into_iter().filter(|o| is_bot(o.0)) {
+            let news = msgs.iter().filter_map(|(n, f)| News::of(uid, n, f));
+            told.extend(news.map(|n| (uid, n)));
+        }
+        let mut news = self.bot_news.lock().unwrap_or_else(|e| e.into_inner());
+        news.extend(told);
+    }
+
+    /// What a bot asks of its group; `wings`: the bots it is about.
+    pub(crate) fn bot_asks(&self, uid: i64, ask: Ask, wings: &[Wingman]) {
+        let (name, f) = ask.request();
+        let bots = wings.iter().map(|w| Mate::bot(&self.main.icons, w));
+        let players = self.everyone();
+        let mates: Vec<Mate> = players.iter().map(|x| x.quick_mate()).chain(bots).collect();
+        let cx = Cx {
+            items: &self.main.items,
+            links: &self.main.links,
+            mates: &mates,
+            now: lo_core::pytime::now(),
+        };
+        let mut groups = self.groups();
+        let mut out = groups.handle(&cx, uid, name, &f);
+        out.remove(&uid);
+        self.hand_out(&groups, out);
     }
 
     /// Once a second: invitations that lapsed and the members' state.
@@ -151,7 +230,8 @@ impl Hub {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             if !self.groups().idle() {
-                self.with_groups(0, |g, cx| ((), g.update(cx))).await;
+                self.with_groups(0, &Value::Null, |g, cx| ((), g.update(cx)))
+                    .await;
             }
         }
     }
@@ -161,7 +241,7 @@ impl Session {
     pub(crate) async fn group_request(&mut self, name: &str, f: &Value) -> std::io::Result<()> {
         let (uid, hub) = (self.game.uid(), self.hub.clone());
         let ((), msgs) = hub
-            .with_groups(uid, |g, cx| ((), g.handle(cx, uid, name, f)))
+            .with_groups(uid, f, |g, cx| ((), g.handle(cx, uid, name, f)))
             .await;
         self.group_changed().await;
         if msgs.is_empty() {
@@ -200,7 +280,9 @@ impl Session {
     pub(crate) async fn group_login(&mut self) -> std::io::Result<()> {
         let (uid, hub) = (self.game.uid(), self.hub.clone());
         let (msgs, _) = hub
-            .with_groups(uid, |g, cx| (g.login_msgs(cx, uid), Out::new()))
+            .with_groups(uid, &Value::Null, |g, cx| {
+                (g.login_msgs(cx, uid), Out::new())
+            })
             .await;
         self.group_room = self.game.group_room();
         if msgs.is_empty() {
@@ -211,11 +293,12 @@ impl Session {
 
     /// The ship was destroyed: the others in the group read it.
     pub(crate) async fn group_death(&mut self) {
+        let (uid, name, hub) = (self.game.uid(), self.game.name(), self.hub.clone());
         if self.game.group.load(SeqCst) == 0 {
+            hub.groups().note_death(uid, lo_core::pytime::now());
             return;
         }
-        let (uid, name, hub) = (self.game.uid(), self.game.name(), self.hub.clone());
-        hub.with_groups(uid, |g, cx| ((), g.died(cx, uid, &name)))
+        hub.with_groups(uid, &Value::Null, |g, cx| ((), g.died(cx, uid, &name)))
             .await;
     }
 
@@ -274,10 +357,44 @@ impl Session {
         }
     }
 
-    pub(crate) fn heal_mates(&self, mates: &[i64], heal: Heal) {
+    pub(crate) fn heal_mates(&self, near: &Around, mates: &[i64], heal: Heal) {
+        self.heal_bots(near, mates, heal);
         let all = self.hub.everyone();
         for x in all.iter().filter(|x| mates.contains(&x.uid())) {
             let _ = x.tell(FromMap::Heal(heal));
+        }
+    }
+
+    /// A bot has no session: the map repairs its ship, and the player reads how much.
+    fn heal_bots(&self, near: &Around, mates: &[i64], heal: Heal) {
+        let Some(link) = &self.map else { return };
+        let id = |s: &lo_world::NearShip| s.id.0 as i64;
+        let bots = near.ships.iter();
+        for s in bots.filter(|s| is_bot(id(s)) && mates.contains(&id(s))) {
+            let [hp, max_hp, shield, max_shield] = s.health;
+            let (kind, old, max, n) = match heal {
+                Heal::Hull(n) => ("HPT", hp, max_hp, n),
+                Heal::Share(k) => ("HPT", hp, max_hp, max_hp as f64 * k),
+                Heal::Shield(n) => ("SHD", shield, max_shield, n),
+            };
+            let new = (old + n as i64).min(max);
+            if new <= old {
+                continue;
+            }
+            let hull = kind == "HPT";
+            let gain = |x: bool| if x { new - old } else { 0 };
+            let _ = link.handle.try_send(MapCmd::Refill {
+                player: s.player,
+                hp: gain(hull),
+                shield: gain(!hull),
+            });
+            let line = format!(
+                "0|A|HL|{}|{}|{kind}|{new}|{}",
+                self.game.uid(),
+                id(s),
+                new - old
+            );
+            self.reply(vec![self.legacy(&line)]);
         }
     }
 

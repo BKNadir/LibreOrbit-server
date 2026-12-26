@@ -1614,7 +1614,7 @@ struct Session {
     ball_hits: beacons::Hits,
     beacons: beacons::Beacons,
     /// What the map knows the player has selected.
-    aim_told: Option<i64>,
+    aim_told: (Option<i64>, bool),
     /// When the player last hit the ball.
     ball_shot: Arc<Mutex<f64>>,
     ball_goals: std::collections::BTreeMap<i64, (f64, f64, i64)>,
@@ -1839,7 +1839,7 @@ impl Session {
             duty: Default::default(),
             sector: Default::default(),
             beacons: Default::default(),
-            aim_told: None,
+            aim_told: (None, false),
             ball_shot: Default::default(),
             mode_todo: Vec::new(),
             mode_entry: modes::Entry::default(),
@@ -9758,7 +9758,7 @@ impl Session {
             game.links.company(map_id),
             fac,
         ));
-        self.aim_told = None;
+        self.aim_told = (None, false);
         // `spaceball.attach`: a new world; the ball is spawned one second later by the tick.
         self.spaceball = lo_game::spaceball::Spaceball::new();
         *self.ball_id.lock().unwrap_or_else(|e| e.into_inner()) = None;

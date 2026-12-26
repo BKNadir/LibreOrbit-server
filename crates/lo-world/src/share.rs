@@ -33,7 +33,7 @@ impl MapState {
         let split = self.share.split;
         // `is_helping`: the tag, the reward and the box are the helped player's
         let helped = self.helps.get(&player).copied();
-        let helped = helped.filter(|h| self.aims.get(h) == Some(&target));
+        let helped = helped.filter(|h| self.aims.get(h).is_some_and(|a| a.0 == target));
         let player = helped.unwrap_or(player);
         let Some(a) = self.aliens.get_mut(&target) else {
             return;
@@ -280,7 +280,7 @@ mod tests {
         };
         let (mut state, alien, mut out) = map(rules, json!({}));
         state.helps.insert(PlayerId(3), PlayerId(1));
-        state.aims.insert(PlayerId(1), alien);
+        state.aims.insert(PlayerId(1), (alien, true));
         shoot(&mut state, 3, alien, 2000, 1.0);
         let got = parts(&mut out);
         assert!(got[0].is_some_and(|p| p.own) && got[2].is_none(), "{got:?}");

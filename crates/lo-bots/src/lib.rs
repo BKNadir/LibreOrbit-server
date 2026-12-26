@@ -37,6 +37,8 @@ pub mod ship;
 pub mod shopping;
 pub mod simple;
 pub mod skylab;
+pub mod society;
+pub mod speech;
 pub mod stock;
 pub mod technology;
 

@@ -410,9 +410,13 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Afflict { player, alien, kind, sec, value, source, extra }) => {
                     state.afflict(player, alien, &kind, sec, value, &source, extra, clock.now());
                 }
-                Some(MapCmd::Selects { player, target }) => {
+                Some(MapCmd::Selects {
+                    player,
+                    target,
+                    firing,
+                }) => {
                     match target {
-                        Some(t) => state.aims.insert(player, t),
+                        Some(t) => state.aims.insert(player, (t, firing)),
                         None => state.aims.remove(&player),
                     };
                 }

@@ -60,6 +60,8 @@ pub struct NearShip {
     pub id: EntityId,
     pub player: PlayerId,
     pub at: crate::Pos,
+    /// Hull and shield, with their maximums.
+    pub health: [i64; 4],
 }
 
 /// What an area effect chooses from.
@@ -689,6 +691,7 @@ impl MapState {
             id: s.id,
             player: s.player,
             at: s.pos(now),
+            health: [s.hp, s.max_hp, s.shield, s.max_shield],
         });
         Around {
             ship,

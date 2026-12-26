@@ -357,7 +357,8 @@ impl Chat {
     }
 
     /// `broadcast`: the message to those listening to the room (the sender included).
-    async fn broadcast(&self, path: &str, msg: &str, ep: &str, user: &Value) -> usize {
+    /// A line from a pilot (or a bot) to everyone in the room.
+    pub async fn broadcast(&self, path: &str, msg: &str, ep: &str, user: &Value) -> usize {
         let out = json!({
             "t": T_MESSAGE,
             "path": path,

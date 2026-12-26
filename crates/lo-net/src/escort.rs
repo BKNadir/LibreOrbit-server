@@ -204,7 +204,7 @@ impl Session {
                 if self.game.group.load(SeqCst) != 0 {
                     let near = self.around().await;
                     let mates = self.mates_within(&near, of("radius"));
-                    self.heal_mates(&mates, Heal::Hull(of("hp")));
+                    self.heal_mates(&near, &mates, Heal::Hull(of("hp")));
                 }
                 self.chest_heal(of("hp"), 0.0)
             }

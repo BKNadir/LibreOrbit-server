@@ -533,6 +533,7 @@ pub enum MapCmd {
     Selects {
         player: PlayerId,
         target: Option<EntityId>,
+        firing: bool,
     },
     /// A bot helps this player, or nobody any more.
     Help {

@@ -18,12 +18,14 @@ use lo_bots::ship::fight::Rival;
 use lo_bots::ship::tactics::Battle;
 use lo_bots::ship::tactics::beacon::{Ball, RaidNews, RaidPlan, deliverers};
 use lo_bots::ship::{Act, Entrance, Exit, Ground, Haul, View, Watcher};
+use lo_bots::society::{Ask, News, Person, Squad};
 use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
 use lo_core::{EntityId, Layout, PlayerId, pytime};
 use lo_data::GameData;
 use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
+use lo_game::group::{Wingman, is_bot};
 use lo_game::shot::ship_lasers;
 use lo_game::team_match::TeamMatch;
 use lo_world::scene::Scene;
@@ -110,11 +112,72 @@ type Rivals = Arc<Mutex<HashMap<i64, Rival>>>;
 
 /// What the server knows about its players, for the bots.
 struct Server {
+    hub: Arc<Hub>,
     game: Arc<crate::Player>,
     rivals: Rivals,
 }
 
+impl Server {
+    fn known(p: &crate::Player) -> Person {
+        let online = p.connected();
+        let d = p.lock();
+        let whole = |v: &Value| num(v) as i64;
+        let pilot = &d.d["pilot"];
+        Person {
+            uid: d.user_id().unwrap_or(0),
+            name: pilot["userName"].as_str().unwrap_or("").to_string(),
+            level: whole(&pilot["level"]),
+            company: whole(&pilot["factionId"]),
+            clan: whole(&pilot["clanId"]),
+            map: whole(&d.d["position"]["mapId"]),
+            online,
+        }
+    }
+}
+
 impl Society for Server {
+    fn open(&self) -> bool {
+        true
+    }
+
+    fn squad(&self, uid: i64) -> Option<Squad> {
+        let (id, leader, members) = self.hub.groups().squad(uid)?;
+        Some(Squad {
+            id,
+            leader,
+            members,
+        })
+    }
+
+    fn ask(&mut self, uid: i64, ask: Ask, wings: &[Wingman]) {
+        self.hub.bot_asks(uid, ask, wings);
+    }
+
+    fn news(&mut self) -> Vec<(i64, News)> {
+        let mut news = self.hub.bot_news.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *news)
+    }
+
+    fn died(&mut self, uid: i64, now: f64) {
+        self.hub.groups().note_death(uid, now);
+    }
+
+    fn recent_deaths(&self, uid: i64, sec: f64, now: f64) -> usize {
+        self.hub.groups().recent_deaths(uid, sec, now)
+    }
+
+    fn person(&self, uid: i64) -> Option<Person> {
+        let all = self.hub.everyone();
+        all.iter().find(|p| p.uid() == uid).map(|p| Self::known(p))
+    }
+
+    fn person_named(&self, name: &str) -> Option<Person> {
+        let name = name.trim().to_lowercase();
+        let all = self.hub.everyone();
+        let found = all.iter().find(|p| p.name().to_lowercase() == name);
+        found.map(|p| Self::known(p))
+    }
+
     fn relation(&self, clan: i64, other: i64) -> i64 {
         if clan == 0 || other == 0 {
             return 0;
@@ -148,6 +211,8 @@ struct Aboard {
     clan: i64,
     company: usize,
     cloaked: bool,
+    /// The group it shares its kills with.
+    group: i64,
 }
 
 /// A rocket on its way.
@@ -164,6 +229,7 @@ struct Flying {
 }
 
 struct Fleet {
+    hub: Arc<Hub>,
     game: Arc<crate::Player>,
     crowd: Crowd,
     rivals: Rivals,
@@ -193,9 +259,9 @@ pub(crate) fn start(hub: &Arc<Hub>) {
 }
 
 async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<Order>) {
-    let game = hub.main.clone();
+    let own = hub.clone();
     let start = Instant::now();
-    let loading = tokio::task::spawn_blocking(move || Fleet::load(game, &pack));
+    let loading = tokio::task::spawn_blocking(move || Fleet::load(own, &pack));
     let mut fleet = match loading.await {
         Ok(Ok(f)) => f,
         Ok(Err(e)) => return hub.main.log(&format!("   bots: {e}")),
@@ -238,7 +304,11 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<
         if whole {
             second = now;
             fleet.watch(&hub);
-            tokio::task::block_in_place(|| fleet.crowd.tick(now));
+            tokio::task::block_in_place(|| {
+                fleet.crowd.tick(now);
+                fleet.roll_call();
+            });
+            fleet.talk(now).await;
             fleet.show_matches(&hub, now);
             fleet.contests(&hub, now);
         }
@@ -270,7 +340,8 @@ fn num(v: &Value) -> f64 {
 }
 
 impl Fleet {
-    fn load(game: Arc<crate::Player>, pack: &Path) -> Result<Fleet, String> {
+    fn load(hub: Arc<Hub>, pack: &Path) -> Result<Fleet, String> {
+        let game = hub.main.clone();
         let package =
             read(pack).map_err(|e| format!("could not read pack ({}): {e}", pack.display()))?;
         // The state is next to the pack, in a folder of its name.
@@ -295,6 +366,7 @@ impl Fleet {
         let catalog = Catalog::load(&layout, &data, links, settings, Arc::new(calendar))?;
         let rivals = Rivals::default();
         let society = Box::new(Server {
+            hub: hub.clone(),
             game: game.clone(),
             rivals: rivals.clone(),
         });
@@ -308,6 +380,7 @@ impl Fleet {
             now,
         );
         Ok(Fleet {
+            hub,
             game,
             crowd,
             rivals,
@@ -357,6 +430,41 @@ impl Fleet {
             }
         }
         *self.rivals.lock().unwrap_or_else(|e| e.into_inner()) = all;
+    }
+
+    /// The bots as the group windows show them.
+    fn roll_call(&mut self) {
+        let bots = self.crowd.bots.iter_mut().filter(|b| b.registered());
+        let wings: Vec<Wingman> = bots.map(|b| b.wingman()).collect();
+        *self.hub.wings.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(wings);
+    }
+
+    /// The lines whose time has come go to their chat room.
+    async fn talk(&mut self, now: f64) {
+        let lines = self.crowd.due_lines(now);
+        if lines.is_empty() {
+            return;
+        }
+        let chat = {
+            let chat = self.game.chat.lock();
+            chat.unwrap_or_else(|e| e.into_inner()).clone()
+        };
+        let Some(chat) = chat else { return };
+        for (i, room, text) in lines {
+            let b = &self.crowd.bots[i];
+            let (uid, name) = (b.uid().to_string(), b.name());
+            let user = json!({"userId": name, "id": uid, "globalId": uid, "role": "chatter", "clanTag": "",
+                              "factionId": b.company().to_string(), "instanceId": "1"});
+            let from = format!("bot{uid}");
+            chat.broadcast(&room, &text, &from, &user).await;
+        }
+    }
+
+    /// The group whose kills it shares: only one with a player on this map.
+    fn tie(&self, i: usize, scene: &Scene) -> i64 {
+        let squad = self.hub.groups().squad(self.crowd.bots[i].uid());
+        let here = |u: &i64| !is_bot(*u) && scene.ship(PlayerId(*u as u64)).is_some();
+        squad.filter(|s| s.2.iter().any(here)).map_or(0, |s| s.0)
     }
 
     fn field(&mut self, map: i64) -> Arc<Field> {
@@ -817,7 +925,7 @@ impl Fleet {
         let (out, inbox) = mpsc::unbounded_channel();
         let h = &field.handle;
         // First its look: those near must not see a ship without one.
-        self.dress(field, &e);
+        self.dress(field, &e, 0);
         h.try_send(MapCmd::Join {
             ship: lo_world::ShipSnapshot {
                 player,
@@ -853,6 +961,7 @@ impl Fleet {
             clan: e.clan,
             company: (e.company - 1).clamp(0, 2) as usize,
             cloaked: false,
+            group: 0,
         };
         self.aboard.insert(e.bot, ship);
     }
@@ -884,7 +993,7 @@ impl Fleet {
     }
 
     /// How the others see it.
-    fn dress(&self, field: &Field, e: &Entrance) {
+    fn dress(&self, field: &Field, e: &Entrance, group: i64) {
         let player = PlayerId(e.uid as u64);
         let relations = if e.clan == 0 {
             Vec::new()
@@ -899,7 +1008,7 @@ impl Fleet {
             ties: lo_world::Ties {
                 clan: e.clan,
                 relations,
-                group: 0,
+                group,
             },
             share: lo_world::share::ShareRules {
                 tag: settings.switch("tag"),
@@ -1074,12 +1183,13 @@ impl Fleet {
     fn rewarded(&mut self, i: usize, map: i64, d: lo_world::RewardDelta, now: f64) {
         let Some((_, alien)) = d.alien else { return };
         let tip = alien["tip"].as_str().unwrap_or_default().to_string();
-        if d.part.own {
-            let share = d.part.share as f64 / d.part.ratio.max(1e-9);
-            self.crowd
-                .alien_killed(i, &tip, &alien["reward"], share, now);
-        }
-        let Some(at) = d.at.filter(|_| d.part.own && d.part.cargo) else {
+        let (part, reward) = (d.part, &alien["reward"]);
+        let share = part.share as f64 / part.ratio.max(1e-9);
+        self.crowd
+            .alien_killed(i, &tip, reward, share, part.own, now);
+        // by damage the box goes to who dealt the most, in a group to who destroyed it
+        let box_too = part.cargo && (part.own || part.ratio < 1.0);
+        let Some(at) = d.at.filter(|_| box_too) else {
             return;
         };
         let cargo = self.crowd.cargo_of(i, &tip);
@@ -1152,10 +1262,12 @@ impl Fleet {
     fn stand(&mut self, i: usize, field: &Field, scene: &Scene, now: f64) {
         let fighting = self.crowd.in_fight(i, now);
         let cloaked = self.crowd.is_cloaked(i);
-        if self.aboard.get(&i).is_some_and(|a| a.cloaked != cloaked) {
+        let group = self.tie(i, scene);
+        let same = |a: &Aboard| a.cloaked == cloaked && a.group == group;
+        if self.aboard.get(&i).is_some_and(|a| !same(a)) {
             let mut e = self.crowd.outfitted(i);
             e.clan = 0;
-            self.dress(field, &e);
+            self.dress(field, &e, group);
         }
         let Some(a) = self.aboard.get_mut(&i) else {
             return;
@@ -1163,7 +1275,7 @@ impl Fleet {
         let Some(ship) = scene.ship(a.player) else {
             return;
         };
-        a.cloaked = cloaked;
+        (a.cloaked, a.group) = (cloaked, group);
         let zones = field.zones[a.company].iter();
         let stance = Stance {
             peace: zones

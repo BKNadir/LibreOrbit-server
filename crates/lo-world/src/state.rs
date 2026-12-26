@@ -179,8 +179,8 @@ pub struct MapState {
     pub box_drop: f64,
     pub(crate) ships: HashMap<EntityId, ShipEntity>,
     pub(crate) by_player: HashMap<PlayerId, EntityId>,
-    /// What a player has selected.
-    pub(crate) aims: HashMap<PlayerId, EntityId>,
+    /// What a player has selected, and whether they fire at it.
+    pub(crate) aims: HashMap<PlayerId, (EntityId, bool)>,
     /// A bot, and the player it helps: its hits on their target count for them.
     pub(crate) helps: HashMap<PlayerId, PlayerId>,
     /// The aliens on the map.

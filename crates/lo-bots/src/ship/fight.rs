@@ -340,10 +340,12 @@ impl Crowd {
         let own = self.bots[i].value().power.max(0.5);
         let b = &self.bots[i];
         let at_home = catalog.links.company(v.map) == Some(b.company());
-        let hunts = matches!(b.goal, Some(Goal::Pvp | Goal::Assist));
+        let hunts = matches!(b.goal, Some(Goal::Pvp | Goal::Assist | Goal::Duel));
         let [aggression, rivalry, risk] = ["aggression", "rivalry", "risk"].map(|t| b.trait_of(t));
         let (confidence, clan) = (b.mood.get(Emotion::Confidence), b.int("clan"));
         let (company, me) = (b.company(), b.uid() as u64);
+        let rival = b.plan.name.as_ref().filter(|_| b.goal == Some(Goal::Duel));
+        let rival = rival.map(|n| n.to_lowercase());
         let near = |s: &&SeenShip| s.player.0 != me && s.at.distance(body.at) <= sight;
         let mut best: Option<(u64, f64)> = None;
         for s in v.scene.ships.iter().filter(near) {
@@ -354,6 +356,9 @@ impl Crowd {
             }
             if !self.may_attack(i, body, v, s) {
                 continue;
+            }
+            if rival.as_ref() == Some(&s.name.to_lowercase()) {
+                return Some(uid);
             }
             let ratio = self.power_of(uid) / own;
             let memory = &self.bots[i].memory;
@@ -402,7 +407,7 @@ impl Crowd {
             let b = &self.bots[o];
             let busy = b
                 .goal
-                .is_some_and(|g| matches!(g, Goal::Gate | Goal::Mode | Goal::Match));
+                .is_some_and(|g| g.is_run() || matches!(g, Goal::Duel | Goal::Group));
             let Some(theirs) = b
                 .body
                 .as_ref()
@@ -505,7 +510,15 @@ impl Crowd {
     }
 
     /// Its part of an alien's reward (`npc_reward`); `share`: among how many it is divided.
-    pub fn alien_killed(&mut self, i: usize, tip: &str, reward: &Value, share: f64, now: f64) {
+    pub fn alien_killed(
+        &mut self,
+        i: usize,
+        tip: &str,
+        reward: &Value,
+        share: f64,
+        own: bool,
+        now: f64,
+    ) {
         self.set_time(now);
         let catalog = self.pack.catalog.clone();
         let b = &mut self.bots[i];
@@ -532,7 +545,7 @@ impl Crowd {
         );
         b.aliens_destroyed(tip, 1);
         let pause = number(&b.k["personality"]["reaction_sec"]);
-        if let Some(body) = &mut b.body {
+        if own && let Some(body) = &mut b.body {
             // It looks at what is left of it.
             body.target = None;
             body.next_think = now + body.r.uniform(0.8, 2.5) * pause;

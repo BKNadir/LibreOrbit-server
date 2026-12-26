@@ -136,6 +136,7 @@ pub struct Bot {
     pub(crate) no_quest_until: f64,
     /// A group of bots breaks up then.
     pub party_until: Option<f64>,
+    pub(crate) social: crate::society::Social,
     pub(crate) next_team: f64,
     /// Its reputation in Galactic Strife.
     pub strife: Value,
@@ -278,6 +279,7 @@ impl Bot {
             mode: None,
             no_quest_until: 0.0,
             party_until: None,
+            social: Default::default(),
             next_team: 0.0,
             strife: Value::Null,
             embodied: false,

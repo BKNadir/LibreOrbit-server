@@ -464,7 +464,7 @@ impl Session {
                 (num(&p.d["ship"]["hitMax"]), num(share) * factor)
             };
             msgs.extend(self.heal(max * share, 0.0));
-            self.heal_mates(&mates, crate::groups::Heal::Share(share));
+            self.heal_mates(&near, &mates, crate::groups::Heal::Share(share));
         }
         if let Some(t) = &target {
             msgs.extend(self.ability_on_target(item, &e, t, sec, now).await);
@@ -1065,9 +1065,9 @@ impl Session {
             } else {
                 num(hp)
             };
-            let mates = self.around().await;
-            let mates = self.mates_near(&mates);
-            self.heal_mates(&mates, crate::groups::Heal::Hull(given / sec));
+            let near = self.around().await;
+            let mates = self.mates_near(&near);
+            self.heal_mates(&near, &mates, crate::groups::Heal::Hull(given / sec));
         }
         if let Some(share) = e.get("shield_melt").filter(|_| !dead) {
             let max = num(&game.lock().d["ship"]["shieldMax"]);
@@ -1095,9 +1095,9 @@ impl Session {
             } else {
                 num(sh)
             };
-            let mates = self.around().await;
-            let mates = self.mates_near(&mates);
-            self.heal_mates(&mates, crate::groups::Heal::Shield(given / sec));
+            let near = self.around().await;
+            let mates = self.mates_near(&near);
+            self.heal_mates(&near, &mates, crate::groups::Heal::Shield(given / sec));
         }
     }
 

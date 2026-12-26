@@ -9,6 +9,7 @@ pub mod ability;
 pub mod active;
 mod escort;
 pub mod fight;
+mod mates;
 pub mod tactics;
 mod work;
 
@@ -256,6 +257,8 @@ pub struct Body {
     opening: Option<(String, f64)>,
     quest_look: f64,
     escort: Option<escort::Escort>,
+    /// The player its hits on their target count for.
+    helps: Option<u64>,
     /// When it may look for someone to accompany.
     escort_look: f64,
     ab: ability::Abilities,
@@ -314,6 +317,7 @@ impl Body {
             opening: None,
             quest_look: 0.0,
             escort: None,
+            helps: None,
             escort_look: 0.0,
             ab: Default::default(),
             gadgets: Default::default(),
@@ -713,6 +717,7 @@ impl Crowd {
         if b.exit_request.is_some() && attackers.is_empty() {
             return self.go_logout(i, body, v);
         }
+        self.help(i, body, v);
         self.use_abilities(i, body, v);
         let most = (d.hp.trunc() + d.shield.trunc()).max(1.0);
         let mut ratio = (body.hp + body.shield) / most;
@@ -861,6 +866,8 @@ impl Crowd {
                 self.quest_go(i, now);
                 !self.bots[i].en_route.is_empty()
             }
+            Some(Goal::Group) if !on_way => self.beside_leader(i, body, v),
+            Some(Goal::Duel) if !on_way && body.target.is_none() => self.beside_rival(i, body, v),
             Some(Goal::Assist | Goal::Pvp) if !on_way && calm && body.target.is_none() => {
                 let Some(name) = b.plan.name.as_ref().map(|n| n.to_lowercase()) else {
                     return false;
