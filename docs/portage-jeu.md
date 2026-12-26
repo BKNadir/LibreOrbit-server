@@ -1831,6 +1831,16 @@ Vérification : `crates/lo-bots/tests/society.rs` (45 bots et un joueur qui fond
 identique, aussi avec cinq autres tirages) et `tools/bots_diff/clan_compare.py` (un vrai joueur entre dans un clan de bots et en repart sur les deux
 serveurs : listes, sigles et grades identiques ; les tirages diffèrent, donc le reste est compté).
 
+### Enchères des bots (`auction`, `lot_importance` et `settle_bot` de `bot/society.py`)
+
+`lo-bots::society::auction` : l'intérêt de chaque lot pour le bot, son plafond, la défense d'une enchère dépassée et le résultat à la fin de la
+période. `lo-game::auction` garde ce que tout le monde a misé (`post`, `best`) : les mises des autres joueurs et des bots comptent maintenant
+dans la fenêtre, la mise minimale, le remboursement, le gagnant d'une période (décidé une seule fois) et l'historique. Quand les bots
+enchérissent, il n'y a pas de rival virtuel, comme dans OpenOrbit.
+
+Vérification : `crates/lo-bots/tests/society.rs` (30 bots et un joueur qui enchérit ; sa fenêtre est comparée à chaque visite, aussi avec quatre
+autres tirages, sur des périodes d'une heure, d'un jour et d'une semaine). Pas comparé avec un vrai client sur les deux serveurs.
+
 ### Canons à particules et Singularity Drive du joueur (`particle.py`, classe `Shot`)
 
 `lo-net::particles` : choix et tir d'un slug ou d'un GSP depuis la barre, refus notés dans le journal, recharges des groupes 60 et 61, tir

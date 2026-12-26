@@ -17,7 +17,7 @@ import event_gate, fiesta, invasion      # the last two add their gates to the f
 import community as TP, contacts as CT, group as GR, player_profile as PF
 import bot.manager as MGR, bot.brain as B, bot.catalog as K, bot.modes as MD, bot.personality as PS, bot.society as SO
 import bot.events as EV, bot.loot as LT, bot.talk as TALK, bot.weapons as WP, bot.group_orders as GO, bot.clan_stations as CBA
-import clan as KL, bot.clan_management as CMG
+import clan as KL, bot.clan_management as CMG, auction as MZ
 import game_data as DATA
 
 FULL = '--full' in sys.argv
@@ -128,7 +128,7 @@ def lists(c):
 def record(b):
     out = copy.deepcopy(b.save())
     out['contacts'] = lists(out.get('contacts'))
-    for k in ('rank', 'rank_history', 'auction', 'mailer'):      # made by the profile the other modules read
+    for k in ('rank', 'rank_history', 'mailer'):      # made by the profile the other modules read
         out.pop(k, None)
     return out
 
@@ -154,6 +154,7 @@ def saved(rows, now, low, high):
     return dict(version=1, t=now, bots=bots)
 
 
+BIDS = ('lot', 'lot', 'lot', 'look')
 KINDS = ('found', 'apply', 'apply', 'accept', 'accept', 'decline', 'offer', 'offer', 'offer', 'treaties', 'leave_clan', 'help')
 ORDERS = [dict(type='follow', map=None, aliens=[]), dict(type='farm', map=3, aliens=['71']), dict(type='farm', map=2, aliens=[]), dict(type='farm', map=None, aliens=['84', '2']),
           dict(type='free', map=None, aliens=[]), dict(type='farm', map=9, aliens=[])]
@@ -176,6 +177,18 @@ def clans(bots, now, s):
 
 
 def packs():
+    x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=SEED + ' auction', count=30))]
+    s = random.Random(SEED + ' auction')
+    for p in x:
+        p['personality']['traits'].update(ambition=s.uniform(0.3, 1), rivalry=s.random())
+        p['personality']['archetype'] = s.choice(('trader', 'hunter', p['personality']['archetype']))
+    steps, t = 4000, day(2026, 10, 3, 9)
+    start = saved(x, t, 8, 16)
+    for b in start['bots'].values():
+        b.update(credits=s.choice((60000, 700000, 30 * 10 ** 6, 200 * 10 ** 6)), uridium=20000)
+    script = [[i, s.choice(BIDS), s.randint(0, 400)] for i in range(20, steps, 20)]
+    settings = {'online_ratio': 6.0, 'permissions': {'clan': False, 'chat': False, 'group': False}}
+    yield 'auction', dict(mode='normal', roster=x, settings=settings), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, []
     calm = {'clan': False, 'auction': False, 'chat': False}
     for name, n, levels, steps, seed in (('friends', 40, (9, 14), 2600, 3), ('warriors', 30, (14, 22), 1800, 4)):
         x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=name, count=n))]
@@ -216,6 +229,19 @@ def packs():
     yield 'clans', dict(mode='normal', roster=x, settings=settings, clan_tags=['TAG', 'LongTag', '[x]']), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, clans(start['bots'], t, s)
 
 
+def auction_act(me, what, x, now):
+    m = MZ.Auction(me, log=lambda *a: None)
+    lots = [l for l in MZ.LOTS.values() if not l['loot'].startswith(('ship_', 'drone_'))]
+    m.settle(now)
+    if what == 'lot':
+        lot = lots[x % len(lots)]
+        m.answer('AuctionBidRequest', {'type': lot['type'], 'lootId': lot['loot'], 'price': m.next_bid(lot, now) + 7 * x}, now)
+    f = m.list_cmd(now)[1]                                  # the lots somebody bid on, and the last of the history
+    lots = [[l[k] for k in ('id', 'type', 'highestBid', 'highestBidderId', 'highestBidderName', 'myBid')] for l in f['auctionList'] if l['highestBid']]
+    return [now, me.d['pilot']['credits'], len(f['auctionList']), len(f['myBidList']), lots, len(f['historyList']),
+            [[h[k] for k in ('winnerId', 'currendBid', 'lootId', 'auctionStartTime')] for h in f['historyList'][:10]]]
+
+
 def clan_act(y, me, what, x, now):
     kl = KL.Clan(me, log=lambda *a: None)
     k, all_ = kl.k, list(KL.CLANS.values())
@@ -240,6 +266,8 @@ def clan_act(y, me, what, x, now):
 
 
 def act(y, me, what, x, now):
+    if what in BIDS:
+        return SEEN.append(auction_act(me, what, x, now))
     if what in KINDS:
         return clan_act(y, me, what, x, now)
     k = TP.find(uid=me.user_id)
@@ -261,13 +289,14 @@ def act(y, me, what, x, now):
         GO.apply(y, g, dict(ORDERS[x], labels=[]), 'Captain', now)
 
 
-out = []
+out, SEEN = [], []
 for name, package, state, now, steps, every, player, script, records in packs():
     if ONLY and name != ONLY:
         continue
     steps = steps[:TICKS]
     first = copy.deepcopy([package, state, records])
     REAL[0] = bool(records)
+    MZ.RESULT.clear(); SEEN.clear()
     KL.random.seed('book')
     KL.CLANS.clear(); KL.DELETED.clear(); KL.CLANS.update((k['id'], k) for k in records)
     me = Player(*player)
@@ -296,7 +325,7 @@ for name, package, state, now, steps, every, player, script, records in packs():
         y.tick(now)
         for b in y.bots:
             for e in b.events:
-                if 'group' in e['type'] or 'clan' in e['type'] or e['type'].startswith(('appl', 'diplo', 'resign')):
+                if 'group' in e['type'] or 'auction' in e['type'] or 'clan' in e['type'] or e['type'].startswith(('appl', 'diplo', 'resign')):
                     seen[id(e), e['type'], e['t']] = e
         if FULL and i >= FROM or (i + 1) % every == 0:
             rows.append([now, [digest(b) for b in y.bots]] + ([copy.deepcopy(list(KL.CLANS.values()))] if FULL else []))
@@ -304,5 +333,5 @@ for name, package, state, now, steps, every, player, script, records in packs():
     for _, kind, _ in seen:
         count[kind] = count.get(kind, 0) + 1
     print(name, count, len(GR.GROUPS), 'groups', file=sys.stderr)
-    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot']))
+    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot'], auctions=copy.deepcopy(SEEN)))
 print(json.dumps(out, separators=(',', ':')))

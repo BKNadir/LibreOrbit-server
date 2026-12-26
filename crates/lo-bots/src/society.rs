@@ -1,7 +1,8 @@
 //! The bots among the pilots of the server (`bot/society.py`): who they meet, their groups and what a group's leader says.
 //!
-//! Not ported yet: auction and mail.
+//! Not ported yet: mail.
 
+mod auction;
 mod clan_management;
 pub mod clans;
 mod friends;
@@ -171,6 +172,9 @@ impl Crowd {
             }
             if self.may("clan") {
                 self.clan_round(i, now);
+            }
+            if self.may("auction") {
+                self.bid(i, now);
             }
         }
     }

@@ -437,6 +437,7 @@ impl Fleet {
             logos.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".webp")?.to_string()));
         crowd.logos = logos.collect();
         crowd.logos.sort();
+        crowd.open_auction(game.auction.clone());
         Ok(Fleet {
             hub,
             game,

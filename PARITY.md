@@ -649,7 +649,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les appels à l'aide et les compagnons de porte |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
-| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste enchères, courrier |
+| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; enchères ; reste courrier |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
 | [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |

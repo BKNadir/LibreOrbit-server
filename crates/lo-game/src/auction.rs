@@ -9,13 +9,54 @@ use lo_data::GameData;
 use lo_save::Profile;
 use lo_save::hangar::num;
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, MutexGuard};
 
 /// The confirmation mail closure: `(profile, loot, type, amount, msgType) -> messages`.
 pub type Mail<'a> = dyn FnMut(&mut Profile, &str, &str, i64, i64) -> Vec<Msg> + 'a;
 
+/// A lot: loot, group, type, count, instant buy, price.
+pub type Lot = (String, String, String, i64, bool, i64);
+
+/// A pilot's bid.
+#[derive(Clone, Debug)]
+pub struct Offer {
+    pub bid: i64,
+    pub time: i64,
+    pub name: String,
+    pub uid: i64,
+}
+
+#[derive(Default)]
+struct Bidder {
+    name: String,
+    /// By `type|loot`: the bid, its period's end, its time.
+    bids: HashMap<String, (i64, i64, i64)>,
+    won: Vec<Value>,
+}
+
+/// What everybody on the server bids.
+#[derive(Default)]
+struct Hall {
+    bidders: BTreeMap<i64, Bidder>,
+    /// The best pilot of an ended period, decided once.
+    results: HashMap<(String, i64), Offer>,
+    bots: bool,
+}
+
+/// How long a period lasts.
+pub fn span(kind: &str) -> i64 {
+    match kind {
+        "hour" => 3600,
+        "day" => 86400,
+        _ => 7 * 86400,
+    }
+}
+
 pub struct Auction {
     /// `social.json` `auction`: lots, periods, minimum bid, increase.
     pub d: Value,
+    hall: Mutex<Hall>,
 }
 
 impl Auction {
@@ -25,10 +66,68 @@ impl Auction {
             .map_err(|e| format!("social.json: {e}"))?;
         Ok(Auction {
             d: social["auction"].clone(),
+            hall: Mutex::default(),
         })
     }
 
-    fn lots(&self) -> Vec<(String, String, String, i64, bool, i64)> {
+    fn hall(&self) -> MutexGuard<'_, Hall> {
+        self.hall.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// While the world's bots bid there is no virtual rival.
+    pub fn bots_bid(&self, yes: bool) {
+        self.hall().bots = yes;
+    }
+
+    /// A pilot's `auction` record, for the others to see.
+    pub fn post(&self, uid: i64, name: &str, record: &Value) {
+        let n = |b: &Value, k: &str| b[k].as_i64().unwrap_or(0);
+        let bids = record["bids"].as_object().into_iter().flatten();
+        let bids = bids.map(|(k, b)| (k.clone(), (n(b, "bid"), n(b, "end_time"), n(b, "time"))));
+        let won = record["history"].as_array().into_iter().flatten();
+        let own = Bidder {
+            name: name.to_string(),
+            bids: bids.collect(),
+            won: won.filter(|h| h["who"] == uid).cloned().collect(),
+        };
+        self.hall().bidders.insert(uid, own);
+    }
+
+    fn post_player(&self, p: &Profile) {
+        let name = p.d["pilot"]["userName"].as_str().unwrap_or("");
+        self.post(p.user_id().unwrap_or(0), name, &p.d["auction"]);
+    }
+
+    /// The best bid of this period, but for this pilot's; on a tie the first one.
+    pub fn best(&self, lot: &Lot, end: i64, skip: i64) -> Option<Offer> {
+        let key = format!("{}|{}", lot.2, lot.0);
+        let hall = self.hall();
+        let mut best: Option<Offer> = None;
+        for (uid, x) in hall.bidders.iter().filter(|(uid, _)| **uid != skip) {
+            let Some(&(bid, _, time)) = x.bids.get(&key).filter(|b| b.1 == end) else {
+                continue;
+            };
+            if best
+                .as_ref()
+                .is_none_or(|o| (bid, -time) > (o.bid, -o.time))
+            {
+                let name = x.name.clone();
+                best = Some(Offer {
+                    bid,
+                    time,
+                    name,
+                    uid: *uid,
+                });
+            }
+        }
+        best
+    }
+
+    pub fn lot(&self, kind: &str, loot: &str) -> Option<Lot> {
+        self.lots().into_iter().find(|l| l.2 == kind && l.0 == loot)
+    }
+
+    pub fn lots(&self) -> Vec<Lot> {
         // loot, group, type, count, instant, price
         self.d["lots"]
             .as_array()
@@ -77,18 +176,16 @@ impl Auction {
     }
 
     /// `unit_price`: the instant-buy price (a drone's rises with the ones owned).
-    /// `rival_level`: the level of the virtual rivals (the panel's `auction_rivals`; no bots on this server).
-    pub fn rival_level(settings: &lo_core::settings::Settings) -> i64 {
+    /// `rival_level`: the level of the virtual rivals (the panel's `auction_rivals`), 0 when the bots bid.
+    pub fn rival_level(&self, settings: &lo_core::settings::Settings) -> i64 {
+        if self.hall().bots {
+            return 0;
+        }
         settings.get("auction_rivals").as_f64().unwrap_or(0.0) as i64
     }
 
     /// `plan`: the virtual rival's plan for this period (`None` when there is none).
-    pub fn plan(
-        &self,
-        lot: &(String, String, String, i64, bool, i64),
-        end: i64,
-        level: i64,
-    ) -> Option<Plan> {
+    pub fn plan(&self, lot: &Lot, end: i64, level: i64) -> Option<Plan> {
         let cfg = self.d["rivals"]["levels"].get(level.to_string())?;
         let (loot, _, kind, _, instant, price) = lot;
         let seed = format!("{kind}|{loot}|{end}|{level}");
@@ -179,7 +276,7 @@ impl Auction {
     /// `rival`: the rival's bid at `now` -> `(bid, name, id)`; `(0, "", 0)` without a rival.
     pub fn rival(
         &self,
-        lot: &(String, String, String, i64, bool, i64),
+        lot: &Lot,
         end: i64,
         now: f64,
         bid: Option<(i64, i64)>,
@@ -266,14 +363,22 @@ impl Auction {
         items: &ItemData,
         settings: &lo_core::settings::Settings,
         p: &Profile,
-        lot: &(String, String, String, i64, bool, i64),
+        lot: &Lot,
         now: f64,
     ) -> Value {
         let (loot, group, kind, count, instant, price) = lot;
         let rec = self.bid_time(p, kind, loot, now);
         let mine = rec.map_or(0, |r| r.0);
         let end = self.period_end(kind, now);
-        let (riv, rname, rid) = self.rival(lot, end, now, rec, Self::rival_level(settings));
+        let (mut riv, mut rname, mut rid) =
+            self.rival(lot, end, now, rec, self.rival_level(settings));
+        let other = self.best(lot, end, p.user_id().unwrap_or(0));
+        if let Some(o) = other
+            && o.bid > riv
+            && (o.bid > mine || o.bid == mine && rec.is_some_and(|r| o.time < r.1))
+        {
+            (riv, rname, rid) = (o.bid, o.name, o.uid);
+        }
         let lead = mine > 0 && mine > riv;
         let name = if lead {
             p.d["pilot"].get("userName").cloned().unwrap_or(json!(""))
@@ -367,6 +472,7 @@ impl Auction {
                 b.shift_remove(&format!("{kind}|{loot}"));
                 p.mark_dirty();
             }
+            self.post_player(p);
             crate::ranks::gain_currency(p, "credits", old.0, Some("auction_bookMoneyBack"), loot);
         }
         let mut msgs: Vec<Msg> = vec![(
@@ -438,9 +544,11 @@ impl Auction {
         let increase = self.d["increase"].as_i64().unwrap_or(0);
         let end = self.period_end(kind, now);
         let top = mine.max(
-            self.rival(&lot, end, now, rec, Self::rival_level(settings))
+            self.rival(&lot, end, now, rec, self.rival_level(settings))
                 .0,
         );
+        let other = self.best(&lot, end, p.user_id().unwrap_or(0));
+        let top = top.max(other.map_or(0, |o| o.bid));
         if price < min_bid || price <= top || (mine > 0 && price < mine + increase) {
             let shown = thousands(increase);
             let stack = shop.stack_msg_args(
@@ -464,6 +572,7 @@ impl Auction {
                 "bid": price, "end_time": self.period_end(kind, now), "time": now as i64,
             });
             p.mark_dirty();
+            self.post_player(p);
         }
         log(&format!("   auction bid: {kind} {loot} {price} credits"));
         let cur = self.data(shop, items, settings, p, &lot, now);
@@ -494,7 +603,16 @@ impl Auction {
                 ))
             })
             .collect();
-        let level = Self::rival_level(settings);
+        let me = p.user_id().unwrap_or(0);
+        for (_, x) in self.hall().bidders.iter().filter(|(uid, _)| **uid != me) {
+            for h in &x.won {
+                let text = |k: &str| h[k].as_str().unwrap_or("").to_string();
+                if seen.insert((text("type"), text("loot"), text("date"))) {
+                    out.push(h.clone());
+                }
+            }
+        }
+        let level = self.rival_level(settings);
         if level > 0 {
             for (kind, span) in [("hour", 3600_i64), ("day", 86400), ("week", 7 * 86400)] {
                 let end = self.period_end(kind, now) - span;
@@ -556,15 +674,15 @@ impl Auction {
         &self,
         settings: &lo_core::settings::Settings,
         p: &Profile,
-        lot: &(String, String, String, i64, bool, i64),
+        lot: &Lot,
         now: f64,
     ) -> (i64, bool) {
         let rec = self.bid_time(p, &lot.2, &lot.0, now);
         let mine = rec.map_or(0, |r| r.0);
         let end = self.period_end(&lot.2, now);
-        let other = self
-            .rival(lot, end, now, rec, Self::rival_level(settings))
-            .0;
+        let other = self.rival(lot, end, now, rec, self.rival_level(settings)).0;
+        let best = self.best(lot, end, p.user_id().unwrap_or(0));
+        let other = other.max(best.map_or(0, |o| o.bid));
         (mine.max(other), mine > 0 && mine > other)
     }
 
@@ -573,7 +691,7 @@ impl Auction {
         &self,
         settings: &lo_core::settings::Settings,
         p: &Profile,
-        lot: &(String, String, String, i64, bool, i64),
+        lot: &Lot,
         now: f64,
     ) -> i64 {
         let rec = self.bid_time(p, &lot.2, &lot.0, now);
@@ -593,7 +711,7 @@ impl Auction {
         &self,
         p: &mut Profile,
         tip: &str,
-        lot: &(String, String, String, i64, bool, i64),
+        lot: &Lot,
         screen: bool,
         mut extra: serde_json::Map<String, Value>,
         lang: &str,
@@ -746,6 +864,7 @@ impl Auction {
         log: &dyn Fn(&str),
     ) -> (Vec<Msg>, bool) {
         Self::ensure(p);
+        let me = p.user_id().unwrap_or(0);
         let mut msgs = Vec::new();
         let mut back = false;
         let bids = p.d["auction"]["bids"]
@@ -769,10 +888,12 @@ impl Auction {
                     end_time,
                     now,
                     Some((bid, time)),
-                    Self::rival_level(settings),
+                    self.rival_level(settings),
                 )
                 .0;
-            if riv <= bid {
+            let other = self.best(&lot, end_time, me);
+            let first = other.is_some_and(|o| o.bid > bid || o.bid == bid && o.time < time);
+            if riv <= bid && !first {
                 continue;
             }
             p.d["auction"]["bids"]
@@ -819,7 +940,9 @@ impl Auction {
         lang: &str,
         log: &dyn Fn(&str),
     ) -> Vec<Msg> {
+        self.post_player(p);
         let (mut msgs, back) = self.outbid(settings, p, now, gain, mail, lang, log);
+        let me = p.user_id().unwrap_or(0);
         let bids = p.d["auction"]["bids"]
             .as_object()
             .cloned()
@@ -842,19 +965,36 @@ impl Auction {
                 gain(p, "credits", bid);
                 continue;
             };
-            let span = match kind {
-                "hour" => 3600,
-                "day" => 86400,
-                _ => 7 * 86400,
-            };
-            let (riv, rname, rid) = self.rival(
+            let span = span(kind);
+            let (mut riv, mut rname, mut rid) = self.rival(
                 &lot,
                 end_time,
                 end_time as f64,
                 Some((bid, time)),
-                Self::rival_level(settings),
+                self.rival_level(settings),
             );
-            if bid <= riv {
+            // the best pilot, once per period
+            let won = self.hall().results.get(&(key.clone(), end_time)).cloned();
+            let won = won.unwrap_or_else(|| {
+                let name = p.d["pilot"]["userName"].as_str().unwrap_or("").to_string();
+                let own = Offer {
+                    bid,
+                    time,
+                    name,
+                    uid: me,
+                };
+                let other = self.best(&lot, end_time, me);
+                let first = other
+                    .filter(|o| (o.bid, -o.time) >= (bid, -time))
+                    .unwrap_or(own);
+                let mut hall = self.hall();
+                hall.results.insert((key.clone(), end_time), first.clone());
+                first
+            });
+            if won.uid != me && won.bid > riv {
+                (riv, rname, rid) = (won.bid, won.name, won.uid);
+            }
+            if bid <= riv || won.uid != me {
                 gain(p, "credits", bid);
                 let date = stamp(end_time - span);
                 if let Some(h) = p.d["auction"]["history"].as_array_mut() {
@@ -919,6 +1059,7 @@ impl Auction {
             msgs.extend(self.event(p, "won", &lot, false, extra, lang, now));
         }
         if !msgs.is_empty() || back {
+            self.post_player(p);
             msgs.extend(money(p));
         }
         msgs
@@ -1009,7 +1150,7 @@ impl Auction {
             "increase": self.d["increase"], "min_value": self.d["min_bid"],
             "history": self.history(settings, p, now).into_iter().take(30).collect::<Vec<_>>(),
             "events": events.map(|e| &e[..e.len().min(30)]).unwrap_or_default(),
-            "rival": Self::rival_level(settings), "uid": p.user_id(),
+            "rival": self.rival_level(settings), "uid": p.user_id(),
         })
     }
 
@@ -1115,7 +1256,7 @@ fn round4(v: f64) -> i64 {
 }
 
 /// `stamp`: the UTC time text of the history (`time.gmtime`).
-fn stamp(t: i64) -> String {
+pub fn stamp(t: i64) -> String {
     chrono::DateTime::from_timestamp(t, 0)
         .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
         .unwrap_or_default()

@@ -156,6 +156,7 @@ pub struct Crowd {
     pub lines: Vec<crate::society::Line>,
     /// A group -> what its player told it to do.
     pub orders: std::collections::HashMap<i64, Order>,
+    pub(crate) auction: Option<Arc<lo_game::auction::Auction>>,
     /// The real clans' tags the pack knows.
     pub(crate) clan_tags: Vec<Value>,
     /// The clan logos to choose from.
@@ -233,6 +234,7 @@ impl Crowd {
             cues: Vec::new(),
             lines: Vec::new(),
             orders: Default::default(),
+            auction: None,
             clan_tags: crate::gear::list(&package["clan_tags"]).to_vec(),
             logos: Vec::new(),
             ranks: Vec::new(),

@@ -161,7 +161,7 @@ pub struct Game {
     /// The pilot skill tree's login state (`skill_tree.py`).
     pub skill_tree: skill_tree::SkillTree,
     /// The auction (`auction.py`).
-    pub auction: auction::Auction,
+    pub auction: Arc<auction::Auction>,
     /// The autopilot's settings data (`autopilot.py`).
     pub autopilot: autopilot::Autopilot,
     /// The Galaxy Gates' data (`galaxy_gates.py`).
@@ -355,7 +355,7 @@ impl Game {
         let cbs = cbs::Cbs::load(&data, &cbs_assets, &templates, &links, settings.clone())?;
         let cbs = Arc::new(cbs);
         shop.cbs = Some(cbs.clone());
-        let auction = auction::Auction::load(&data)?;
+        let auction = Arc::new(auction::Auction::load(&data)?);
         let autopilot = autopilot::Autopilot::load(&data)?;
         let gates = lo_game::gates::Gates::load(&data)?;
         let bank = bank::Bank::load(&data, settings.clone())?;

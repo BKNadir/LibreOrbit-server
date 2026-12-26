@@ -9,6 +9,7 @@ use lo_bots::society::{Ask, News, Order, Person, Squad, Task};
 use lo_core::pyrandom::Random;
 use lo_core::settings::Settings;
 use lo_data::GameData;
+use lo_game::auction::{Auction, Lot};
 use lo_game::cbs_assets::CbsAssets;
 use lo_game::clan::{self, Book, Notice};
 use lo_game::contacts::{self, Step};
@@ -67,6 +68,66 @@ impl Server {
             log: &|_| {},
         };
         f(&mut o.book, &cx, &mut o.save)
+    }
+
+    /// The player at the auction, bidding or only looking -> what the window shows.
+    fn auction_act(&mut self, auction: &Auction, what: &str, x: i64) -> Value {
+        let o = &mut self.clans;
+        let (shop, items, settings, p) = (&o.shop, &self.items, &o.settings, &mut o.save);
+        let mut gain = |p: &mut Profile, _: &str, n: i64| {
+            p.d["pilot"]["credits"] = json!(p.d["pilot"]["credits"].as_i64().unwrap() + n);
+        };
+        auction.settle(
+            shop,
+            items,
+            settings,
+            p,
+            self.now,
+            &mut |_, _, _| Vec::new(),
+            &mut gain,
+            &mut |_| Vec::new(),
+            &mut |_, _, _, _, _| Vec::new(),
+            "",
+            &|_| {},
+        );
+        if what == "lot" {
+            let lots = auction.lots();
+            let other = |l: &&Lot| !l.0.starts_with("ship_") && !l.0.starts_with("drone_");
+            let lots: Vec<&Lot> = lots.iter().filter(other).collect();
+            let lot = lots[x as usize % lots.len()];
+            let price = auction.next_bid(settings, p, lot, self.now) + 7 * x;
+            let f = json!({"type": lot.2, "lootId": lot.0, "price": price});
+            auction.bid(shop, items, settings, p, &f, self.now, &|_| {});
+        }
+        let list = auction.list_cmd(shop, items, settings, p, self.now);
+        let of = |k: &str| list[0].1[k].as_array().unwrap();
+        let pick = |x: &Value, keys: &[&str]| -> Vec<Value> {
+            keys.iter().map(|k| x[*k].clone()).collect()
+        };
+        let (all, history) = (of("auctionList"), of("historyList"));
+        let seen = [
+            "id",
+            "type",
+            "highestBid",
+            "highestBidderId",
+            "highestBidderName",
+            "myBid",
+        ];
+        let lots = all
+            .iter()
+            .filter(|l| l["highestBid"] != 0)
+            .map(|l| pick(l, &seen));
+        let last = ["winnerId", "currendBid", "lootId", "auctionStartTime"];
+        let last = history.iter().take(10).map(|h| pick(h, &last));
+        json!([
+            self.now,
+            p.d["pilot"]["credits"],
+            all.len(),
+            of("myBidList").len(),
+            lots.collect::<Vec<_>>(),
+            history.len(),
+            last.collect::<Vec<_>>()
+        ])
     }
 
     /// The player in the clan window.
@@ -395,6 +456,9 @@ fn bots_group_like_openorbits() {
             Random::from_str_seed("crowd"),
             now,
         );
+        let auction = Arc::new(Auction::load(&data).unwrap());
+        crowd.open_auction(auction.clone());
+        let mut auctions = pack["auctions"].as_array().unwrap().iter();
         crowd.logos = (1..41).map(|i| format!("clan_{i:03}")).collect();
         let mut rows = pack["rows"].as_array().unwrap().iter().peekable();
         compare(&mut crowd, rows.next().unwrap(), &format!("{name}, start"));
@@ -453,6 +517,14 @@ fn bots_group_like_openorbits() {
                         let mut s = server.0.lock().unwrap();
                         s.clans.bots = bots;
                         s.clan_act(what, x);
+                    }
+                    what @ ("lot" | "look") => {
+                        let own = server.0.lock().unwrap().auction_act(&auction, what, x);
+                        check(
+                            &own,
+                            auctions.next().unwrap(),
+                            &format!("{name}, tick {n}, the auction"),
+                        );
                     }
                     "help" => {
                         let other = crowd.bots[x as usize].name().to_string();
