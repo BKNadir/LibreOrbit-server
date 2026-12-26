@@ -35,6 +35,8 @@ pub struct SeenShip {
     pub laser_taken: f64,
     pub evasion: f64,
     pub effects: Effects,
+    /// What a player has selected.
+    pub aim: Option<EntityId>,
 }
 
 /// A living alien.
@@ -120,6 +122,7 @@ impl MapState {
             laser_taken: s.defense.laser_taken,
             evasion: s.defense.evasion,
             effects: s.effects.clone(),
+            aim: self.aims.get(&s.player).copied(),
         });
         let living = self.aliens.values().filter(|a| a.hp > 0);
         let aliens = living.map(|a| SeenAlien {

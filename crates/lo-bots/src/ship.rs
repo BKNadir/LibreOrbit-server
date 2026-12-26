@@ -7,6 +7,7 @@
 
 pub mod ability;
 pub mod active;
+mod escort;
 pub mod fight;
 pub mod tactics;
 mod work;
@@ -161,6 +162,8 @@ pub enum Act {
         value: Value,
         source: String,
     },
+    /// It helps this player (`None`: nobody any more): what it does to their target counts for them.
+    Help(Option<u64>),
     /// The aliens around turn on it.
     Draw(f64),
     /// At once somewhere else.
@@ -252,6 +255,9 @@ pub struct Body {
     boxes: HashMap<String, (bool, f64)>,
     opening: Option<(String, f64)>,
     quest_look: f64,
+    escort: Option<escort::Escort>,
+    /// When it may look for someone to accompany.
+    escort_look: f64,
     ab: ability::Abilities,
     gadgets: active::Gadgets,
     mind: tactics::Mind,
@@ -307,6 +313,8 @@ impl Body {
             boxes: HashMap::new(),
             opening: None,
             quest_look: 0.0,
+            escort: None,
+            escort_look: 0.0,
             ab: Default::default(),
             gadgets: Default::default(),
             mind: Default::default(),
@@ -776,6 +784,9 @@ impl Crowd {
             && let Some(t) = self.pick_pilot(i, body, v)
         {
             body.target = Some(t);
+        }
+        if self.escort(i, body, v) {
+            return;
         }
         // 5) To its target.
         if let Some(t) = body.target {

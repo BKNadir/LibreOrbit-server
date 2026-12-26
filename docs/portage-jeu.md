@@ -1765,7 +1765,7 @@ position était calculée à l'instant 0).
 
 Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
 
-Restent à porter : les escortes et les appels à l'aide, escortes, appels à l'aide, compagnons de
+Restent à porter : les appels à l'aide, escortes, appels à l'aide, compagnons de
 porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
 Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
 vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
@@ -1867,3 +1867,12 @@ Vérification : `crates/lo-bots/tests/ship.rs`, tests de `lo-game` (`ctb.rs`, `s
 Limites : à la mort du porteur, l'écran de destruction arrive avant le retour de la balise (l'inverse dans OpenOrbit, sans effet visible) ; la
 protection d'arrivée d'un joueur ne tombe pas quand il prend une balise ; avec plusieurs joueurs sur 4-4, chacun compte ses propres buts ; les
 boîtes « Mayhem » se voient aussi chez les autres joueurs, qui ne peuvent pas les prendre.
+
+## Escortes des bots (`ship.start_escort`, `ship.escort`)
+
+Un bot sans rien à chasser accompagne parfois, une à trois minutes, un joueur de sa compagnie tout proche ou un ami bot (`lo-bots::ship::escort`).
+Il vole à côté et tire sur la cible de son meneur. La session dit à la carte ce que le joueur vise (`MapCmd::Selects`) et le bot qui il aide
+(`MapCmd::Help`) : ses coups sur cette cible comptent pour le joueur (marque, récompense, boîte), comme `is_helping`. L'escorte rend aussi les
+deux vaisseaux alliés pour les soins et les protections.
+
+Vérification : `crates/lo-bots/tests/ship.rs`, `crates/lo-world/src/share.rs`. Une escorte est un tirage rare : elle n'est pas comparée en jeu.

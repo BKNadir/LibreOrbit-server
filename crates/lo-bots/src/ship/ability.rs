@@ -454,8 +454,8 @@ impl Body {
 }
 
 impl Crowd {
-    /// Is this ship on the bot's side: its group, its clan?
-    fn is_ally(&self, i: usize, s: &SeenShip) -> bool {
+    /// Is this ship on the bot's side: its group, its clan, whom it escorts or who escorts it?
+    fn is_ally(&self, i: usize, body: &Body, s: &SeenShip, now: f64) -> bool {
         let b = &self.bots[i];
         let uid = s.player.0 as i64;
         if uid == b.uid() || !s.alive || s.gone {
@@ -464,12 +464,15 @@ impl Crowd {
         if self.battle_of(i).is_some() {
             return s.faction == b.company();
         }
-        let grouped = || self.group_of(i).is_some_and(|g| g.contains(&uid));
+        let led = body.escorts(now) == Some(s.player.0);
+        let grouped = || led || self.group_of(i).is_some_and(|g| g.contains(&uid));
         match self.pilot_of(s.player.0) {
             Some(o) => {
                 let o = &self.bots[o];
                 let clan = b.in_clan() && b.int("clan") == o.int("clan");
-                o.company() == b.company() && (clan || grouped())
+                let follows = |x: &Body| x.escorts(now) == Some(b.uid() as u64);
+                let follows = o.body.as_deref().is_some_and(follows);
+                o.company() == b.company() && (clan || follows || grouped())
             }
             None => b.in_clan() && b.int("clan") == s.clan || grouped(),
         }
@@ -505,7 +508,7 @@ impl Crowd {
         let ships = v.scene.ships.iter();
         ships
             .filter(|s| s.at.distance(body.at) <= reach && share(s) < below)
-            .filter(|s| self.is_ally(i, s) && (!hit || under_fire(s)))
+            .filter(|s| self.is_ally(i, body, s, v.now) && (!hit || under_fire(s)))
             .min_by(|a, b| share(a).total_cmp(&share(b)))
     }
 
@@ -559,7 +562,7 @@ impl Crowd {
                 let o = self.pilot_of(s.player.0);
                 o.is_some_and(|o| {
                     let covers = self.bots[o].body.as_ref();
-                    covers.is_some_and(|b| b.runs(PROTECTION)) && self.is_ally(o, own)
+                    covers.is_some_and(|b| b.runs(PROTECTION) && self.is_ally(o, b, own, now))
                 })
             })
         });
@@ -732,7 +735,7 @@ impl Crowd {
                 let at = s.pod.map_or(body.at, |p| p.1);
                 let near = v.scene.ships.iter().filter(|o| {
                     let chosen = s.pod.is_some() || s.ally == Some(o.player.0);
-                    chosen && o.at.distance(at) <= GROUP_RANGE && self.is_ally(i, o)
+                    chosen && o.at.distance(at) <= GROUP_RANGE && self.is_ally(i, body, o, now)
                 });
                 let near: Vec<&SeenShip> = near.collect();
                 for o in near {
@@ -907,7 +910,8 @@ impl Crowd {
                 shield: 0,
             });
             let near = v.scene.ships.iter();
-            let near = near.filter(|o| o.at.distance(body.at) <= GROUP_RANGE && self.is_ally(i, o));
+            let near = near
+                .filter(|o| o.at.distance(body.at) <= GROUP_RANGE && self.is_ally(i, body, o, now));
             let near: Vec<&SeenShip> = near.collect();
             for o in near {
                 if o.hp < o.max_hp {
@@ -1279,7 +1283,12 @@ impl Crowd {
             let melts = has("target_shield_damage") || has("target_shield_off");
             let helped = || {
                 let mut n = 0;
-                for s in v.scene.ships.iter().filter(|s| self.is_ally(i, s)) {
+                for s in v
+                    .scene
+                    .ships
+                    .iter()
+                    .filter(|s| self.is_ally(i, body, s, v.now))
+                {
                     let o = self.pilot_of(s.player.0);
                     let o = o.and_then(|o| self.bots[o].body.as_ref());
                     n += usize::from(o.is_some_and(|o| o.target == target));

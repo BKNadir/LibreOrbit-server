@@ -31,6 +31,10 @@ impl MapState {
     /// A pilot, or their P.E.T., hits an alien (`tag_alien`, `record_damage`).
     pub(crate) fn mark_alien(&mut self, target: EntityId, player: PlayerId, damage: i64, now: f64) {
         let split = self.share.split;
+        // `is_helping`: the tag, the reward and the box are the helped player's
+        let helped = self.helps.get(&player).copied();
+        let helped = helped.filter(|h| self.aims.get(h) == Some(&target));
+        let player = helped.unwrap_or(player);
         let Some(a) = self.aliens.get_mut(&target) else {
             return;
         };
@@ -265,6 +269,25 @@ mod tests {
         let (mut state, alien, mut out) = map(rules, json!({}));
         shoot(&mut state, 1, alien, 10, 1.0);
         shoot(&mut state, 3, alien, 2000, 20.0);
+        assert_eq!(parts(&mut out), [None, None, Some(Part::default())]);
+    }
+
+    #[test]
+    fn an_escort_fires_for_the_pilot_it_helps() {
+        let rules = ShareRules {
+            tag: true,
+            split: false,
+        };
+        let (mut state, alien, mut out) = map(rules, json!({}));
+        state.helps.insert(PlayerId(3), PlayerId(1));
+        state.aims.insert(PlayerId(1), alien);
+        shoot(&mut state, 3, alien, 2000, 1.0);
+        let got = parts(&mut out);
+        assert!(got[0].is_some_and(|p| p.own) && got[2].is_none(), "{got:?}");
+        // another alien than the player's target is its own
+        let (mut state, alien, mut out) = map(rules, json!({}));
+        state.helps.insert(PlayerId(3), PlayerId(1));
+        shoot(&mut state, 3, alien, 2000, 1.0);
         assert_eq!(parts(&mut out), [None, None, Some(Part::default())]);
     }
 

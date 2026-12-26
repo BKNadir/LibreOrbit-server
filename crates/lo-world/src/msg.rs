@@ -529,6 +529,16 @@ pub enum MapCmd {
     NpcNames {
         reply: tokio::sync::oneshot::Sender<Vec<String>>,
     },
+    /// What the player has selected.
+    Selects {
+        player: PlayerId,
+        target: Option<EntityId>,
+    },
+    /// A bot helps this player, or nobody any more.
+    Help {
+        player: PlayerId,
+        whom: Option<PlayerId>,
+    },
     /// A ship's position (`close_session` saves it).
     PositionOf {
         player: PlayerId,

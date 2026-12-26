@@ -179,6 +179,10 @@ pub struct MapState {
     pub box_drop: f64,
     pub(crate) ships: HashMap<EntityId, ShipEntity>,
     pub(crate) by_player: HashMap<PlayerId, EntityId>,
+    /// What a player has selected.
+    pub(crate) aims: HashMap<PlayerId, EntityId>,
+    /// A bot, and the player it helps: its hits on their target count for them.
+    pub(crate) helps: HashMap<PlayerId, PlayerId>,
     /// The aliens on the map.
     pub(crate) aliens: HashMap<EntityId, AlienEntity>,
     /// The boxes to collect.
@@ -262,6 +266,8 @@ impl MapState {
             box_drop: 0.0,
             ships: HashMap::new(),
             by_player: HashMap::new(),
+            aims: HashMap::new(),
+            helps: HashMap::new(),
             aliens: HashMap::new(),
             boxes: HashMap::new(),
             ores: HashMap::new(),
@@ -578,6 +584,8 @@ impl MapState {
             return;
         };
         self.drop_mines_of(player);
+        self.aims.remove(&player);
+        self.helps.remove(&player);
         self.ships.remove(&id);
         self.pets.remove(&id);
         self.visible.retain(|(a, b)| *a != id && *b != id);

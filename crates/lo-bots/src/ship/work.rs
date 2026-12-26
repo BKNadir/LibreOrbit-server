@@ -282,6 +282,9 @@ impl Crowd {
             body.patrol = None;
             return body.travel(v, at, speed, 300.0);
         }
+        if self.start_escort(i, body, v) {
+            return;
+        }
         self.patrol(i, body, v, speed);
     }
 
@@ -471,7 +474,7 @@ impl Bot {
     }
 
     /// An alien that does not belong to the map: is it strong enough?
-    fn can_kill(&self, a: &SeenAlien, v: &Values) -> bool {
+    pub(super) fn can_kill(&self, a: &SeenAlien, v: &Values) -> bool {
         let combat = self.catalog().combat();
         let hits = a.damage as f64 * number(&combat["npc_hit_chance"])
             / number(&combat["npc_attack_interval_sec"]).max(0.1);

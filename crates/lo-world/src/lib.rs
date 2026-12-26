@@ -410,6 +410,18 @@ pub async fn run_map(map_id: MapId, clock: Clock, mut rx: mpsc::Receiver<MapCmd>
                 Some(MapCmd::Afflict { player, alien, kind, sec, value, source, extra }) => {
                     state.afflict(player, alien, &kind, sec, value, &source, extra, clock.now());
                 }
+                Some(MapCmd::Selects { player, target }) => {
+                    match target {
+                        Some(t) => state.aims.insert(player, t),
+                        None => state.aims.remove(&player),
+                    };
+                }
+                Some(MapCmd::Help { player, whom }) => {
+                    match whom {
+                        Some(w) => state.helps.insert(player, w),
+                        None => state.helps.remove(&player),
+                    };
+                }
                 Some(MapCmd::Cure { alien, source }) => state.cure(alien, &source),
                 Some(MapCmd::ShieldOff { alien, share, reply }) => {
                     let _ = reply.send(state.shield_off(alien, share));

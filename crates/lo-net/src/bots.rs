@@ -1368,6 +1368,10 @@ impl Fleet {
                     },
                 });
             }
+            Act::Help(whom) => {
+                let whom = whom.map(PlayerId);
+                h.try_send(MapCmd::Help { player, whom });
+            }
             Act::Draw(radius) => {
                 h.try_send(MapCmd::DrawFire { player, radius });
             }

@@ -180,6 +180,7 @@ fn ship(uid: i64, name: &str, at: Pos, faction: i64, (hp, shield): (i64, i64)) -
         laser_taken: 0.0,
         evasion: 0.0,
         effects: Default::default(),
+        aim: None,
     }
 }
 
@@ -863,4 +864,42 @@ fn some_play_for_the_ball_for_a_while() {
         .iter()
         .filter(|a| matches!(a, Act::Laser { target, .. } if *target == id));
     assert!(shots.count() > 50);
+}
+
+#[test]
+fn an_idle_bot_accompanies_a_pilot_it_likes_and_fires_at_their_target() {
+    let mut s = Stage::new(Box::new(Alone));
+    s.enemy(Pos::new(10600.0, 6000.0), (900_000, 0));
+    s.scene.ships[1].faction = 2;
+    let (i, now) = (s.i, s.now);
+    let hero = s.scene.ships[1].name.clone();
+    for _ in 0..20 {
+        s.crowd.bots[i].memory.event(&hero, "gift", now, 1.0);
+    }
+    let helps = |a: &Act| *a == Act::Help(Some(PLAYER as u64));
+    let mut joined = false;
+    for _ in 0..200 {
+        // the player stays near while it looks around
+        let own = s.scene.ships[0].at;
+        s.scene.ships[1].at = Pos::new(own.x + 600.0, own.y);
+        if s.play(5.0).iter().any(helps) {
+            joined = true;
+            break;
+        }
+    }
+    assert!(joined, "it never joined the player");
+    s.play(5.0);
+    let away = s.scene.ships[0].at.distance(s.scene.ships[1].at);
+    assert!((200.0..500.0).contains(&away), "{away}");
+
+    let at = Pos::new(s.scene.ships[1].at.x + 300.0, s.scene.ships[1].at.y);
+    s.scene.aliens = vec![alien(9, "npc_x", at, 3000)];
+    s.scene.aliens[0].tag = Some(PlayerId(PLAYER as u64));
+    assert_eq!(shots(&s.play(5.0)).0, 0, "not its target yet");
+    s.scene.ships[1].aim = Some(EntityId(9));
+    assert!(shots(&s.play(6.0)).0 > 2);
+    // the time is over
+    s.scene.aliens.clear();
+    let acts = s.play(200.0);
+    assert!(acts.contains(&Act::Help(None)));
 }
