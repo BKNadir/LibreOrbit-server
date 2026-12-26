@@ -345,6 +345,9 @@ impl Session {
         if let Some(ctx) = self.deathmatch_fell(by, pos, now) {
             return self.show_death(&killer, cause, ctx);
         }
+        if let Some(ctx) = self.sectors_fell(by, pos, now) {
+            return self.show_death(&killer, cause, ctx);
+        }
         let game = self.game.clone();
         let Some(v) = &mut self.gate_visit else {
             // a mode's map: the visit is over; without one, a death like any other
@@ -418,6 +421,7 @@ impl Session {
             return;
         };
         let duel = self.deathmatch_options(shown.pos, now);
+        let duel = duel.or_else(|| self.sectors_options(shown.pos, now));
         let ctx = match &self.mode_visit {
             _ if duel.is_some() => duel.unwrap_or(shown),
             Some(_) => {

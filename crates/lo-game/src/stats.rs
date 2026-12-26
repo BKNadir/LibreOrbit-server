@@ -361,10 +361,14 @@ pub fn mods(
     out
 }
 
-/// `company_mods`: what the pilot's company won in Team Deathmatch, Spaceball (a day) and Capture the Beacon (an hour).
+/// `company_mods`: what the pilot's company won in Team Deathmatch, Spaceball (a day) and Capture the Beacon (an hour), and the
+/// bonus of a company behind in Sector Control.
 fn company_bonuses(events: &Value, p: &Profile, now: f64) -> Vec<(&'static str, f64)> {
     let until = |v: &Value| num(v).is_some_and(|t| now < t);
     let mut out = Vec::new();
+    if p.underdog > 0.0 {
+        out.extend(["laser", "rocket"].map(|k| (k, p.underdog)));
+    }
     for (mode, saved, prize, usual) in [
         ("team_deathmatch", "tdm", "company_reward", [0.1, 0.1, 0.1]),
         ("spaceball", "spaceball", "company_bonus", [0.1, 0.05, 0.02]),

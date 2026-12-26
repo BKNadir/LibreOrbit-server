@@ -9,9 +9,12 @@ use lo_bots::drafts::Draft;
 use lo_bots::goals::Goal;
 use lo_bots::ship::fight::Rival;
 use lo_bots::ship::tactics::Battle;
+use lo_bots::ship::tactics::beacon::{Ball, RaidNews, RaidPlan};
 use lo_bots::ship::{Act, Exit, Ground, Haul, View, Watcher};
 use lo_core::pyrandom::Random;
 use lo_core::{EntityId, PlayerId};
+use lo_game::sector_control::Sector;
+use lo_game::team_match::Front;
 use lo_world::Pos;
 use lo_world::scene::{Scene, SeenAlien, SeenBox, SeenShip};
 use serde_json::{Value, json};
@@ -687,8 +690,8 @@ fn in_a_match_it_waits_for_the_attack_phase_then_fires_at_the_others() {
     let battle = Battle {
         map: MAP,
         hero: PLAYER,
-        sides: [3, 2],
-        spawns: [(12000.0, 6000.0), (10000.0, 6000.0)],
+        sides: vec![3, 2],
+        spawns: vec![(12000.0, 6000.0), (10000.0, 6000.0)],
         radius: 1200.0,
         attack_at,
         pilots: vec![s.i],
@@ -713,7 +716,151 @@ fn in_a_match_it_waits_for_the_attack_phase_then_fires_at_the_others() {
 
     // of the same company: never
     s.scene.ships[1].faction = 2;
-    s.crowd.battles.get_mut(&PLAYER).unwrap().sides = [2, 3];
+    s.crowd.battles.get_mut(&PLAYER).unwrap().sides = vec![2, 3];
     s.play(3.0);
     assert_eq!(shots(&s.play(8.0)), (0, 0, 0), "it fires at its own side");
+}
+
+#[test]
+fn in_sector_control_it_flies_to_a_point_and_fights_there() {
+    let mut s = Stage::new(Box::new(Weakling));
+    let attack_at = s.now + 5.0;
+    let points = [(12000.0, 6000.0), (14000.0, 9000.0)];
+    let points = points.iter().map(|at| Sector {
+        at: *at,
+        ..Sector::default()
+    });
+    let front = Front {
+        points: points.collect(),
+        radius: 650.0,
+        held: vec![(1, 0), (2, 0), (3, 0)],
+        tickets: [500.0; 3],
+        late_at: s.now + 900.0,
+        ..Front::default()
+    };
+    let battle = Battle {
+        map: MAP,
+        hero: PLAYER,
+        sides: vec![3, 1, 2],
+        spawns: vec![(16000.0, 6000.0), (16000.0, 10000.0), (10000.0, 6000.0)],
+        radius: 900.0,
+        attack_at,
+        pilots: vec![s.i],
+        front: Some(front),
+        ..Battle::default()
+    };
+    s.crowd.battles.insert(PLAYER, battle);
+    s.battle = Some(PLAYER);
+    let (hero, mates) = (PLAYER, Vec::new());
+    s.crowd.bots[s.i].draft = Some(Draft { hero, mates });
+    s.play(4.0);
+    let own = s.scene.ships[0].at;
+    let far = own.distance(Pos::new(10000.0, 6000.0));
+    assert!(far <= 900.0, "it left the start area: {far} {own:?}");
+    s.play(25.0);
+    let away = s.scene.ships[0].at.distance(Pos::new(12000.0, 6000.0));
+    assert!(away <= 650.0, "it is not at the point: {away}");
+
+    // the player comes there: it fires, and stays in the circle
+    let at = Pos::new(12200.0, 6000.0);
+    s.scene
+        .ships
+        .push(ship(PLAYER, "hero", at, 3, (200_000, 0)));
+    let acts = s.play(20.0);
+    assert!(shots(&acts).0 > 5, "it does not fire: {:?}", shots(&acts));
+    let away = s.scene.ships[0].at.distance(Pos::new(12000.0, 6000.0));
+    assert!(away <= 650.0, "it left the point: {away}");
+}
+
+fn raid_plan() -> RaidPlan {
+    RaidPlan {
+        map: MAP,
+        beacon: 132,
+        thieves: 2,
+        at: Pos::new(12000.0, 9000.0),
+        radius: 450.0,
+        slow: 0.25,
+        min_level: 1,
+        sec: 600.0,
+    }
+}
+
+#[test]
+fn a_raider_takes_the_beacon_and_escapes_with_it() {
+    let mut s = Stage::new(Box::new(Alone));
+    let come = s.crowd.start_raid(PLAYER, &raid_plan(), s.now);
+    assert!((1..=3).contains(&come.len()), "{come:?}");
+    let news = s.crowd.raid_news();
+    assert!(
+        matches!(&news[..], [(PLAYER, RaidNews::Began { escorts, .. })] if *escorts == come.len() - 1)
+    );
+    s.i = come[0];
+    assert_eq!(s.crowd.bots[s.i].goal, Some(Goal::Match));
+    let watcher = Watcher {
+        uid: PLAYER,
+        name: "watcher".into(),
+        at: Pos::new(10000.0, 6000.0),
+    };
+    let grounds = s.grounds.clone();
+    let here = s.crowd.sync(MAP, &grounds, SIZE, &[watcher], s.now);
+    let e = here.iter().find(|e| e.bot == s.i).expect("its ship");
+    s.scene.ships = vec![ship(e.uid, "itself", e.at, 2, (e.max_hp, e.max_shield))];
+
+    let acts = s.play(20.0);
+    let slowed =
+        |a: &Act| matches!(a, Act::Afflict { kind: "slow", source, .. } if source == "ctb");
+    assert_eq!(acts.iter().filter(|a| slowed(a)).count(), 1);
+    let uid = s.crowd.bots[s.i].uid();
+    let news = s.crowd.raid_news();
+    let taken = |n: &(i64, RaidNews)| matches!(n.1, RaidNews::Taken { uid: u, .. } if u == uid);
+    assert!(news.iter().any(taken), "{news:?}");
+    let freed = |n: &(i64, RaidNews)| matches!(n.1, RaidNews::Freed { escaped: true, .. });
+    assert!(news.iter().any(freed), "{news:?}");
+    // the way out is the portal
+    assert!(acts.contains(&Act::Fly(Pos::new(3000.0, 6000.0))));
+    s.crowd.close_raids(s.now);
+    assert_eq!(s.crowd.raid_news(), vec![(PLAYER, RaidNews::Over)]);
+    assert!(s.crowd.bots[s.i].draft.is_none() && s.crowd.bots[s.i].map() != MAP);
+}
+
+#[test]
+fn without_its_thief_the_raid_is_over() {
+    let mut s = Stage::new(Box::new(Alone));
+    let come = s.crowd.start_raid(PLAYER, &raid_plan(), s.now);
+    s.crowd.raid_news();
+    s.crowd.raider_fell(come[0], s.now);
+    assert_eq!(s.crowd.raid_news(), vec![(PLAYER, RaidNews::Over)]);
+    assert!(come.iter().all(|i| s.crowd.bots[*i].draft.is_none()));
+}
+
+#[test]
+fn the_company_of_a_stolen_beacon_hunts_its_carrier() {
+    let mut s = Stage::new(Box::new(Weakling));
+    s.enemy(Pos::new(10300.0, 6000.0), (900_000, 0));
+    s.crowd.carries(PLAYER, Some((2, 3)));
+    let acts = s.play(15.0);
+    let at_player = |a: &&Act| matches!(a, Act::Laser { target, .. } if *target == PLAYER as u64);
+    assert!(acts.iter().filter(at_player).count() > 3);
+}
+
+#[test]
+fn some_play_for_the_ball_for_a_while() {
+    let mut s = Stage::new(Box::new(Alone));
+    let id = 150_400_001;
+    s.scene.aliens = vec![alien(
+        id,
+        "spaceball",
+        Pos::new(10400.0, 6000.0),
+        1_000_000_000,
+    )];
+    s.crowd.contests.ball = Some(Ball {
+        id,
+        map: MAP,
+        owner: 2,
+    });
+    let acts = s.play(1200.0);
+    let shots = acts
+        .iter()
+        .filter(|a| matches!(a, Act::Laser { target, .. } if *target == id));
+    assert!(shots.count() > 50);
 }

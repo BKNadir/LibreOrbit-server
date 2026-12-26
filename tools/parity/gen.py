@@ -187,12 +187,12 @@ DONE = {
     'team_deathmatch.py|TeamDeathMatchLeaveQueueRequest': "`tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : sortie de la file",
     'TeamDeathMatchDraftConfirmationRequest': "`tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : confirmation, refus, match joué",
     'TeamDeathMatchExitRequest': "`tools/mode_diff/deathmatch_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/deathmatch_run.rs` (même graine) : sortie du match",
-    'SectorControlMatchOverviewRequest': "`tools/game_diff` sc_overview (lobby sans bots : `SectorControlMatchOverviewCommand`, deux matchs, identique octet pour octet) ; les lignes des bots (`bot/`) restent à porter",
-    'sector_control.py|SectorControlMatchLeaveQueueRequest': "`tools/game_diff` sc_leave (sans file : la fenêtre du lobby, identique octet pour octet) ; file et bots à porter",
-    'SectorControlMatchDetailRequest': "`tools/game_diff` sc_detail:999 (match inconnu : aucune réponse, comme le fork) ; matchs réels à porter",
-    'SectorControlMatchJoinRequest': "`tools/game_diff` sc_join:1 (niveau hors bracket : `SectorControlErrorCommand` ERR_LEVEL, identique) ; file et matchs à porter",
-    'SectorControlDraftConfirmationRequest': "`tools/game_diff` sc_draft (sans file : aucune réponse, comme le fork)",
-    'SectorControlMatchExitRequest': "`tools/game_diff` sc_exit (sans match : aucune réponse, comme le fork)",
+    'SectorControlMatchOverviewRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : lobby avec les matchs des bots",
+    'sector_control.py|SectorControlMatchLeaveQueueRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : sortie de l'attente",
+    'SectorControlMatchDetailRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : détail des matchs, match inconnu",
+    'SectorControlMatchJoinRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : attente, match déjà en cours, refus",
+    'SectorControlDraftConfirmationRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : confirmation, refus, match joué",
+    'SectorControlMatchExitRequest': "`tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : sortie du match",
     'SeasonPassLevelPurchaseRequest': "`tools/game_diff` season_level (aucun niveau ou uridium insuffisant : `SeasonPassLevelPurchaseCommand` en échec et journal identiques) ; l'achat réussi (points, grille, argent) est porté mais reste à comparer",
     'SeasonPassRewardClaimRequest': "`tools/game_diff` season_claim:1 (niveau non atteint : `0|A|STM|sp_error_no-claimable-rewards`, identique) et season_claim:0 (niveau 0 réclamé : récompense, `SeasonPassRewardClaimCommand` et fenêtre d'inventaire identiques)",
     'SeasonPassRewardClaimAllRequest': "`tools/game_diff` season_claim_all (tout ce qui est réclamable au niveau 0 : récompenses, `SeasonPassRewardClaimCommand` par piste et `SeasonPassRewardInfoCommand` identiques)",
@@ -339,6 +339,9 @@ BLOCKED = {
 
 # Modules whose behaviour is ported in full (comparison tool in parentheses).
 DONE_MODULES = {
+    'bot/tactics.py': "lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`)",
+    'spaceball.py': "lo-game::spaceball, lo-net::beacons, lo-bots::ship::tactics::beacon : ballon, meneur, buts, scores, boîtes du but et de la Space Cup, bots qui poussent (`tools/game_diff --map=16`, `tools/mode_diff/beacon_compare.py --ball`)",
+    'capture_beacon.py': "lo-game::ctb, lo-net::beacons, lo-bots::ship::tactics::beacon : balises, vol, livraison, porteur ralenti, livraisons simulées, raids des bots (`tools/mode_diff/beacon_compare.py`, tests unitaires)",
     'names.py': '`lo_game::name_problem`, la même règle en jeu et dans le panneau (`tools/editor_diff`)',
     'protocol.py': 'lo-protocol (`tools/protocol_diff`)',
     'player_profile.py': "lo-save (`tools/save_diff`, octet pour octet)",
@@ -352,6 +355,7 @@ DONE_MODULES = {
     'galaxy_gates.py': "lo-game::gates, lo-game::gate_run, lo-net::gates (`tools/gate_diff`, `tests/gate_run.rs`, `lo-world/tests/gates.rs`)",
     'pve_modes.py': "lo-net::modes, lo-game::shop (portails, fenêtres, CPU, badge VIP acheté)",
     'fiesta.py': "lo-game::fiesta, lo-net::event_gates (`tools/mode_diff/fiesta_compare.py`)",
+    'sector_control.py': "lo-game::sector_control, lo-net::sector_control, lo-bots::ship::tactics::sector (`tools/mode_diff/sector_compare.py`, `tests/sector_run.rs`)",
     'team_deathmatch.py': "lo-game::deathmatch, lo-net::deathmatch, lo-bots::drafts et ship::tactics (`tools/mode_diff/deathmatch_compare.py`, `tests/deathmatch_run.rs`)",
     'mimesis.py': "lo-game::mimesis, lo-net::escort (`tools/mode_diff/mimesis_compare.py`, `tests/mimesis_run.rs`)",
     'vortex.py': "lo-game::vortex, lo-game::vortex_run, lo-net::raid (`tools/mode_diff/vortex_compare.py`, `tests/vortex_run.rs`)",
@@ -410,7 +414,6 @@ DONE_MODULES = {
 
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
-    'bot/tactics.py': "lo-bots::ship::tactics : Team Deathmatch (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`) ; restent Sector Control, Capture the Beacon et Spaceball",
     'bot/active_items.py': "lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`)",
     'bot/particles.py': "lo-bots::particles (équipement, achats) et lo-bots::ship::active (tir) ; `economy.rs`, `ship.rs`",
     'bot/abilities.py': "lo-bots::ship::ability (choix, effets, visuels, recharges ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste la Protection d'un joueur",
@@ -441,8 +444,6 @@ PARTIAL_MODULES = {
     'extra_events.py': "Fiesta, Vortex, World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire",
     'alien.py': "lo-game::abilities : invocations (`summon_on_hit` avec premier délai/calme, groupe et intervalle, `summon_at_hp_threshold`, `periodic_summon`, `spawn_on_death`), kamikaze à seuil (attente, approche, explosion sur les PV restants), fuite à bas PV avec régénération et retour ; tests `crates/lo-world/tests/abilities.rs` ; restent capsules, effets visuels (lueur rouge), rocket/singularité, disparition, mines, EMP, rayon de mort, vitesse, soins, `explode_on_contact`, `flee_repair`",
     'cbs.py': "lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; restent les clans de bots, le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM",
-    'spaceball.py': "lo-game::spaceball : balle gérée sur 4-4 (npc `managed`, jamais détruite), buts par compagnie, score du jour, attachement et `SpaceBallInitializeScoreCommand`, `SpaceBallUpdateSpeed/ScoreCommand`, `msg_spaceball_company_scored`, boîtes `FROM_SPACEBALL` au but (contenu accordé par la session) ; `tools/game_diff --map=16` (balle identique, nom/modèle/position) ; restent les tirs des bots, les boîtes Mayhem de la Space Cup et l'asset CBS de la carte",
-    'capture_beacon.py': "lo-game::ctb : balises au repos, zones et score à l'entrée d'une X-2, collecte (niveau 13, couleur), livraison dans la zone, perte à la mort, livraisons simulées de l'heure ; tests unitaires ; la lenteur du porteur et les raids de bots restent à faire",
     'autopilot.py': "info et sauvegarde des réglages ; le mode auto sera fait côté client",
     'admin_mode.py': "rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire",
     "daily_rewards.py": "fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire",

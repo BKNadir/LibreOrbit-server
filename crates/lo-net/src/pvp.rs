@@ -38,7 +38,7 @@ impl Session {
             return denied(self, "peacearea");
         }
         // the others of a match are bots: a shot at one still protected starts, and does nothing
-        if s.immune && !self.in_deathmatch() {
+        if s.immune && !self.in_team_match() {
             return denied(self, "msg_grp_attack_impossible");
         }
         let (clan, faction, map_id) = {
@@ -54,7 +54,7 @@ impl Session {
         if ties.iter().any(|t| matches!(t, 1 | 2)) {
             return denied(self, "friendlyfire_disabled");
         }
-        if self.in_deathmatch() && faction == aim.faction as i64 {
+        if self.in_team_match() && faction == aim.faction as i64 {
             return denied(self, "friendlyfire_disabled");
         }
         if faction != 0 && faction == aim.faction as i64 && !ties.contains(&3) {

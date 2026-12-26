@@ -104,8 +104,8 @@ solo —, les CPU de soute, le protocole du P.E.T. et le multiplicateur du panne
 d'extension. Au démarrage du monde, la session applique `apply_stats` comme le premier pas de `world.py`.
 
 **Pas encore porté dans `mods`** (et donc neutre pour l'instant, car ces systèmes ne le sont pas) : QFC, les
-sous-attributs de `particle.py`, les capacités de vaisseau actives, les modes de jeu, les événements, CBS, TDM,
-Spaceball, CTB, Sector Control, le HEAT du P.E.T. et les effets de statut. Chacun devra ajouter ses bonus ici quand il
+sous-attributs de `particle.py`, les capacités de vaisseau actives, les modes de jeu, les événements, CBS,
+le HEAT du P.E.T. et les effets de statut. Chacun devra ajouter ses bonus ici quand il
 sera porté.
 
 Vérification : `tools/inventory_diff/compare.py ..\OpenOrbit` pose les mêmes questions (`stats`, `mods`) à `shop.py` /
@@ -1477,7 +1477,7 @@ ebl_choose:1` et `version,login` — commande, indicateur, classement et journau
 
 ## Team Deathmatch et Sector Control, réponses sans match
 
-Team Deathmatch est maintenant complet (voir « Team Deathmatch » plus bas) ; `match_modes.rs` ne garde que Sector Control. Les réponses sans match des deux modes d'équipe : un match inconnu (`matchId` hors des paires)
+Les deux modes sont maintenant complets (voir « Team Deathmatch » et « Sector Control » plus bas). Les réponses sans match des deux modes d'équipe : un match inconnu (`matchId` hors des paires)
 répond `TeamDeathMatchErrorCommand` NO_MATCH ; une entrée avec un niveau hors des brackets répond
 `TeamDeathMatchErrorCommand`/`SectorControlErrorCommand` ERR_LEVEL ; sans file ni match, la confirmation de draft et
 la sortie ne répondent rien ; le détail d'un match inconnu de Sector Control ne répond rien non plus. L'aperçu du
@@ -1491,8 +1491,7 @@ les `matches` du bracket). Le profil reçoit `tdm` (période, scores, matchs sim
 `tools/game_diff … tdm_overview,tdm_leave,tdm_detail:999,tdm_join:1,tdm_draft,tdm_exit,sc_overview,sc_leave,
 sc_detail:999,sc_join:1,sc_draft,sc_exit` — fenêtres, erreurs et silences identiques octet pour octet.
 
-Limite : les lignes des joueurs bots (`bot/modes.py`, `bot/manager.py`) ne sont pas portées ; la comparaison tourne
-sans bots, comme le serveur seul. Quand `bot/` sera porté, l'aperçu devra lire leur lobby.
+Cette comparaison-ci tourne sans bots, comme le serveur seul.
 
 ## Season Pass (`season.py`)
 
@@ -1766,7 +1765,7 @@ position était calculée à l'instant 0).
 
 Un coup ne retarde jamais la décision d'un bot : seul celui d'un joueur la rapproche, comme dans OpenOrbit.
 
-Restent à porter : le reste de `tactics.py` (Sector Control, Capture the Beacon, Spaceball), escortes, appels à l'aide, compagnons de
+Restent à porter : les escortes et les appels à l'aide, escortes, appels à l'aide, compagnons de
 porte et de groupe. Le clan d'un bot n'est pas montré tant que la vie sociale n'est pas portée.
 Le choix du vaisseau du hangar attend aussi la vie sociale (`society.py`, `builds.assign`) : dans OpenOrbit, un bot en groupe prend le
 vaisseau de son rôle et un bot seul celui qui vaut le plus. La comparaison montre donc quelques types de vaisseaux différents (4 sur 18 avec
@@ -1829,3 +1828,42 @@ Vérification : `crates/lo-game/tests/deathmatch_run.rs` (12 lobbys et 12 matchs
 
 Limites : `sector_control.py` et le reste de `tactics.py` restent à porter ; le tchat des équipes attend la vie sociale des bots. Les victoires au
 score et à la fin du temps sont vérifiées par le test à graine, pas par la comparaison en jeu.
+
+## Sector Control (`sector_control.py`)
+
+`lo-game::sector_control` tient les règles : lobby avec les matchs des bots, attente, match (`Match` : tickets des trois compagnies, quatre
+points de contrôle, capture et retour au neutre, fonte des tickets et accélération, bonus de dégâts d'une compagnie en retard, réapparition,
+fin et prime des vainqueurs). `lo-net::sector_control` est le côté du joueur : balise au milieu des X-1, attente, confirmation, sa copie de la
+carte 201 ou 202 avec zones et portes, compte à rebours (radiation hors de la zone de départ), fenêtre du match, barre de capture, réparation
+de la zone de départ, écran de mort avec l'option 4, porte de sortie et retour. Rejoindre un match que les bots jouent déjà le reprend avec
+ses pilotes, ses tickets et son heure de début.
+
+Les bots voient les deux modes à travers un même trait, `lo_game::team_match::TeamMatch`. `lo-bots::ship::tactics::sector` les fait jouer :
+une fois par seconde chaque compagnie répartit ses pilotes entre les points (prendre, défendre, garder), ceux qui restent attaquent ensemble un
+point gardé après s'être regroupés, les blessés vont se réparer et repartent à plusieurs. Une compagnie sans ticket rentre avant la fin.
+
+Vérification : `crates/lo-game/tests/sector_run.rs` (12 lobbys, 60 attentes et 16 matchs avec la même graine), `crates/lo-bots/tests/ship.rs` et
+`tools/mode_diff/sector_compare.py` (en jeu sur les deux serveurs, avec un pack de bots).
+
+Limite : si le dernier coup du match est du joueur, l'EP de ce coup peut compter dans la prime, selon l'ordre d'arrivée des messages ;
+OpenOrbit ne la compte jamais. La victoire n'est vérifiée que par le test à graine.
+
+## Capture the Beacon et Spaceball avec les bots (`bot/tactics.py`)
+
+`lo-bots::ship::tactics::beacon` tient le côté des bots. Un raid : un voleur et jusqu'à deux escortes d'une compagnie ennemie viennent prendre la
+balise de leur couleur sur la carte X-2 du joueur ; le voleur, ralenti, fuit par le portail le plus proche ; les bots de la carte le chassent.
+Quand un joueur porte une balise, la compagnie volée le chasse et la sienne le défend. Sur 4-4, chaque bot décide pour un moment s'il joue pour
+le ballon ; une partie de ceux qui jouent tire sur la compagnie qui mène.
+
+`lo-net::beacons` est le côté du joueur : la session ouvre le raid et garde la réception de ses nouvelles ; quand elle change de carte ou se
+ferme, la tâche des bots le voit et renvoie les voleurs chez eux. Le porteur est maintenant ralenti, son camouflage tombe, et la balise revient
+sur son vaisseau après un rechargement. Les livraisons simulées de l'heure suivent les bots présents sur les cartes X-2. Les coups des bots
+comptent pour le ballon même hors de la vue du joueur (avant, un coup vu était compté pour la compagnie du joueur). Les boîtes « Mayhem » de la
+Space Cup sont portées.
+
+Vérification : `crates/lo-bots/tests/ship.rs`, tests de `lo-game` (`ctb.rs`, `spaceball.rs`) et `tools/mode_diff/beacon_compare.py`, avec et sans
+`--ball`.
+
+Limites : à la mort du porteur, l'écran de destruction arrive avant le retour de la balise (l'inverse dans OpenOrbit, sans effet visible) ; la
+protection d'arrivée d'un joueur ne tombe pas quand il prend une balise ; avec plusieurs joueurs sur 4-4, chacun compte ses propres buts ; les
+boîtes « Mayhem » se voient aussi chez les autres joueurs, qui ne peuvent pas les prendre.

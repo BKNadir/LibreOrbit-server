@@ -4,7 +4,8 @@
 //! the socket is missing.
 
 use crate::Game;
-use crate::deathmatch::{Shared, open};
+use crate::beacons::{self, SharedBall};
+use crate::deathmatch::open;
 use crate::multiplayer::Hub;
 use lo_bots::catalog::{Catalog, roamed};
 use lo_bots::crowd::{Crowd, Society};
@@ -15,6 +16,7 @@ use lo_bots::particles::ELEMENTS;
 use lo_bots::ship::active::Shell;
 use lo_bots::ship::fight::Rival;
 use lo_bots::ship::tactics::Battle;
+use lo_bots::ship::tactics::beacon::{Ball, RaidNews, RaidPlan, deliverers};
 use lo_bots::ship::{Act, Entrance, Exit, Ground, Haul, View, Watcher};
 use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
@@ -23,6 +25,7 @@ use lo_data::GameData;
 use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
 use lo_game::shot::ship_lasers;
+use lo_game::team_match::TeamMatch;
 use lo_world::scene::Scene;
 use lo_world::shared::packet;
 use lo_world::{
@@ -45,8 +48,11 @@ const ROCKET: i32 = 0;
 pub(crate) enum Order {
     /// It saves itself and stops.
     Stop(oneshot::Sender<()>),
-    /// The bots that wait for this match, for the player who joins it.
+    /// The bots that wait for this match, or play it (`running`), for the player who joins it.
     Take {
+        /// In Sector Control, not in Team Deathmatch.
+        sectors: bool,
+        running: bool,
         map: i64,
         mid: i64,
         reply: oneshot::Sender<Vec<Pilot>>,
@@ -60,18 +66,39 @@ pub(crate) enum Order {
         reply: oneshot::Sender<Vec<Pilot>>,
     },
     /// Its bots leave what they do for the match.
-    Draft(Shared),
+    Draft {
+        game: Shared,
+        /// The bots' own match that goes on as this one: its map, its number and when it began.
+        taken: Option<(i64, i64, f64)>,
+    },
     /// The player of this match is on its own copy of the map.
     Field { hero: i64, handle: MapHandle },
+    /// Bots come for a beacon of the player's X-2; the raid ends when nobody listens any more.
+    Raid {
+        hero: i64,
+        plan: RaidPlan,
+        tell: mpsc::UnboundedSender<RaidNews>,
+    },
+    /// The player carries a beacon of a company (and their own), or none.
+    Carries {
+        hero: i64,
+        beacon: Option<(i64, i64)>,
+    },
+    /// The player's Spaceball.
+    Ball { hero: i64, ball: Option<SharedBall> },
 }
 
 pub(crate) type Orders = mpsc::UnboundedSender<Order>;
+
+type Shared = Arc<Mutex<dyn TeamMatch>>;
 
 /// A player's match with its bots.
 struct Arena {
     game: Shared,
     map: i64,
     pilots: Vec<usize>,
+    /// The start areas repair the ships again at that time.
+    repair: f64,
 }
 
 /// Among the maps of the bots' ships, that of a player's match.
@@ -145,6 +172,9 @@ struct Fleet {
     fields: HashMap<i64, Arc<Field>>,
     /// The players' matches, by the player's uid.
     arenas: HashMap<i64, Arena>,
+    /// Who hears of the raids, by the player's uid.
+    raids: HashMap<i64, mpsc::UnboundedSender<RaidNews>>,
+    balls: Vec<(i64, SharedBall)>,
     aboard: HashMap<usize, Aboard>,
     rockets: Vec<Flying>,
     mines: u64,
@@ -210,6 +240,7 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<
             fleet.watch(&hub);
             tokio::task::block_in_place(|| fleet.crowd.tick(now));
             fleet.show_matches(&hub, now);
+            fleet.contests(&hub, now);
         }
         fleet.step(&hub, whole, now).await;
         if now - saved >= SAVE_SEC {
@@ -283,6 +314,8 @@ impl Fleet {
             ranked: Vec::new(),
             fields: HashMap::new(),
             arenas: HashMap::new(),
+            raids: HashMap::new(),
+            balls: Vec::new(),
             aboard: HashMap::new(),
             rockets: Vec::new(),
             mines: 0,
@@ -401,14 +434,31 @@ impl Fleet {
     fn show_matches(&self, hub: &Hub, now: f64) {
         let rows = self.crowd.match_rows(Team::Deathmatch, now);
         *hub.matches.lock().unwrap_or_else(|e| e.into_inner()) = rows;
+        let rows = self.crowd.match_rows(Team::Sector, now);
+        *hub.sectors.lock().unwrap_or_else(|e| e.into_inner()) = rows;
     }
 
     fn obey(&mut self, order: Order, now: f64) {
         match order {
             Order::Stop(_) => {}
-            Order::Take { map, mid, reply } => {
-                let key = (Team::Deathmatch, map, mid);
-                let _ = reply.send(self.crowd.take_lobby(&key, now));
+            Order::Take {
+                sectors,
+                running,
+                map,
+                mid,
+                reply,
+            } => {
+                let team = if sectors {
+                    Team::Sector
+                } else {
+                    Team::Deathmatch
+                };
+                let key = (team, map, mid);
+                let _ = reply.send(if running {
+                    self.crowd.playing(&key, now)
+                } else {
+                    self.crowd.take_lobby(&key, now)
+                });
             }
             Order::Pick {
                 companies,
@@ -429,7 +479,18 @@ impl Fleet {
                 }
                 let _ = reply.send(out);
             }
-            Order::Draft(game) => self.draft(game, now),
+            Order::Draft { game, taken } => {
+                if let Some((map, mid, start)) = taken {
+                    self.crowd.drop_match(&(Team::Sector, map, mid), start);
+                }
+                self.draft(game, now);
+            }
+            Order::Raid { hero, plan, tell } => self.raid(hero, &plan, tell, now),
+            Order::Carries { hero, beacon } => self.crowd.carries(hero, beacon),
+            Order::Ball { hero, ball } => {
+                self.balls.retain(|b| b.0 != hero);
+                self.balls.extend(ball.map(|b| (hero, b)));
+            }
             Order::Field { hero, handle } => {
                 let map = self.arenas.get(&hero).map(|a| a.map);
                 if let Some(map) = map {
@@ -440,37 +501,92 @@ impl Fleet {
         }
     }
 
+    /// The raids, the ball, and how many pilots could steal a beacon now.
+    fn contests(&mut self, hub: &Hub, now: f64) {
+        let ctb = &self.game.ctb;
+        let maps = [1, 2, 3].map(|c| lo_game::ctb::CtbData::x2(c).unwrap_or(0));
+        let n = deliverers(&self.crowd, &maps, ctb.min_level(), now);
+        *hub.thieves.lock().unwrap_or_else(|e| e.into_inner()) = Some(n);
+        self.balls.retain(|b| b.1.hits.strong_count() > 0);
+        self.crowd.contests.ball = self.balls.first().map(|(_, b)| Ball {
+            id: beacons::alien(b).0,
+            map: b.map,
+            owner: b.owner,
+        });
+        // the player left the map or the game
+        let gone = self.raids.iter().filter(|r| r.1.is_closed());
+        let gone: Vec<i64> = gone.map(|r| *r.0).collect();
+        for hero in gone {
+            self.crowd.end_raid(hero, now);
+            self.raids.remove(&hero);
+        }
+        self.crowd.close_raids(now);
+        self.tell_raids();
+    }
+
+    fn tell_raids(&mut self) {
+        for (hero, news) in self.crowd.raid_news() {
+            let over = news == RaidNews::Over;
+            if let RaidNews::Taken { uid, .. } = &news
+                && let Some(i) = self.crowd.pilot_of(*uid as u64)
+            {
+                self.crowd.bots[i].refit = true;
+            }
+            if let Some(t) = self.raids.get(&hero) {
+                let _ = t.send(news);
+            }
+            if over {
+                self.raids.remove(&hero);
+            }
+        }
+    }
+
+    fn raid(
+        &mut self,
+        hero: i64,
+        plan: &RaidPlan,
+        tell: mpsc::UnboundedSender<RaidNews>,
+        now: f64,
+    ) {
+        self.crowd.end_raid(hero, now);
+        self.tell_raids();
+        for i in self.crowd.start_raid(hero, plan, now) {
+            if let Some(from) = self.aboard.get(&i).map(|a| a.map) {
+                let field = self.field(from);
+                self.leave(i, &field);
+            }
+            self.raids.insert(hero, tell.clone());
+        }
+        self.tell_raids();
+    }
+
+    /// Its hits push the ball for its company.
+    fn ball_hit(&self, i: usize, target: u64, damage: i64, now: f64) {
+        let company = self.crowd.bots[i].company();
+        beacons::hit(&self.balls, target, company, damage, now);
+    }
+
     fn draft(&mut self, game: Shared, now: f64) {
         let (hero, map, sides, player, bots, hold) = {
             let g = open(&game);
-            let bots: Vec<(i64, i64, String)> = g
-                .bots
-                .iter()
-                .map(|(u, s)| (*u, s.company, s.name.clone()))
-                .collect();
-            let long = g.left(now) + 900.0;
-            (
-                g.hero,
-                g.map,
-                [g.own, g.opp],
-                g.player.name.clone(),
-                bots,
-                long,
-            )
+            let (sides, bots) = (g.companies(), g.pilots());
+            (g.hero(), g.map(), sides, g.hero_name(), bots, g.hold(now))
         };
         self.disband(hero, now);
         let mut pilots = Vec::new();
-        for (uid, company, _) in &bots {
-            let Some(i) = self.crowd.pilot_of(*uid as u64) else {
+        for bot in &bots {
+            let Some(i) = self.crowd.pilot_of(bot.uid as u64) else {
                 continue;
             };
             if let Some(from) = self.aboard.get(&i).map(|a| a.map) {
                 let field = self.field(from);
                 self.leave(i, &field);
             }
-            let side = bots.iter().filter(|b| b.1 == *company && b.0 != *uid);
-            let mut mates: Vec<String> = side.map(|b| b.2.clone()).take(8).collect();
-            if *company == sides[0] {
+            let side = bots
+                .iter()
+                .filter(|b| b.company == bot.company && b.uid != bot.uid);
+            let mut mates: Vec<String> = side.map(|b| b.name.clone()).take(8).collect();
+            if bot.company == sides[0] {
                 mates.push(player.clone());
             }
             self.crowd.draft(i, map, hold, Draft { hero, mates }, now);
@@ -481,16 +597,23 @@ impl Fleet {
             Battle {
                 map,
                 hero,
+                spawns: sides.iter().map(|c| g.spawn(*c)).collect(),
                 sides,
-                spawns: sides.map(|c| g.spawn(c)),
-                radius: g.start_radius(),
+                radius: g.radius(),
+                front: g.front(),
                 attack_at: f64::INFINITY,
                 pilots: pilots.clone(),
                 ..Battle::default()
             }
         };
         self.crowd.battles.insert(hero, battle);
-        self.arenas.insert(hero, Arena { game, map, pilots });
+        let arena = Arena {
+            game,
+            map,
+            pilots,
+            repair: 0.0,
+        };
+        self.arenas.insert(hero, arena);
     }
 
     /// The match is over: its bots go home (`release`).
@@ -506,15 +629,38 @@ impl Fleet {
         }
         self.crowd.battles.remove(&hero);
         for i in a.pilots {
-            let g = open(&a.game);
-            let score = g.bot(self.crowd.bots[i].uid()).cloned();
-            let winner = g.winner;
-            drop(g);
-            let score = score.unwrap_or_default();
-            let won = winner == Some(score.company);
-            let result =
-                json!({"kills": score.kills, "deaths": score.deaths, "won": won, "mode": "tdm"});
-            self.crowd.release(i, a.map, "tdm_done", result, now);
+            self.dismiss_pilot(i, &a.game, a.map, now);
+        }
+    }
+
+    /// `release_bots`: home, with its result.
+    fn dismiss_pilot(&mut self, i: usize, game: &Shared, map: i64, now: f64) {
+        let (uid, company) = (self.crowd.bots[i].uid(), self.crowd.bots[i].company());
+        let (score, winner, mode) = {
+            let g = open(game);
+            (g.score(uid), g.winner(), g.mode())
+        };
+        let result = json!({"kills": score.0, "deaths": score.1, "won": winner == Some(company), "mode": mode});
+        let event = if mode == "sc" { "sc_done" } else { "tdm_done" };
+        self.crowd.release(i, map, event, result, now);
+    }
+
+    /// Its company has no ticket left: the others play on without it.
+    fn send_home(&mut self, hero: i64, out: &[i64], field: &Field, now: f64) {
+        let Some(a) = self.arenas.get_mut(&hero) else {
+            return;
+        };
+        let bots = &self.crowd.bots;
+        let lost = |i: &usize| out.contains(&bots[*i].company());
+        let gone: Vec<usize> = a.pilots.iter().copied().filter(lost).collect();
+        a.pilots.retain(|i| !gone.contains(i));
+        let (game, map) = (a.game.clone(), a.map);
+        for i in gone {
+            self.leave(i, field);
+            self.dismiss_pilot(i, &game, map, now);
+            if let Some(b) = self.crowd.battles.get_mut(&hero) {
+                b.pilots.retain(|p| *p != i);
+            }
         }
     }
 
@@ -524,7 +670,7 @@ impl Fleet {
             return;
         };
         // the session is gone, or it closed the match
-        let over = Arc::strong_count(&a.game) == 1 || open(&a.game).over;
+        let over = Arc::strong_count(&a.game) == 1 || open(&a.game).over();
         if over {
             return self.disband(hero, now);
         }
@@ -537,6 +683,12 @@ impl Fleet {
             return;
         }
         let Ok(scene) = scene.await else { return };
+        let out = self.arenas.get(&hero).map(|a| open(&a.game).out());
+        if let Some(out) = out.filter(|o| !o.is_empty()) {
+            self.send_home(hero, &out, &field, now);
+        }
+        self.home_repair(hero, &field, &scene, now);
+        let spot = self.game.settings.level("on_spot_protection") as f64;
         let Some(a) = self.arenas.get(&hero) else {
             return;
         };
@@ -546,22 +698,19 @@ impl Fleet {
         let mut new = Vec::new();
         {
             let mut g = open(&game);
-            g.online = online;
+            g.set_online(online);
             let roster = g.roster(now);
             for i in &pilots {
                 let b = &self.crowd.bots[*i];
                 let uid = b.uid();
                 if roster.contains(&uid) && !self.aboard.contains_key(i) {
-                    let at = g.scattered(b.company(), None, &mut self.r);
-                    new.push((*i, at, g.protection(uid, now)));
+                    let at = g.arrival(b.company(), &mut self.r);
+                    new.push((*i, at, g.protection(uid, spot, now)));
                 }
             }
             if let Some(b) = self.crowd.battles.get_mut(&hero) {
-                (b.over, b.attack_at) = (g.over, g.attack_at);
-                let fell = |i: &&usize| {
-                    let score = g.bot(self.crowd.bots[**i].uid());
-                    score.is_some_and(|s| s.deaths > 0)
-                };
+                (b.over, b.attack_at, b.front) = (g.over(), g.attack_at(), g.front());
+                let fell = |i: &&usize| g.score(self.crowd.bots[**i].uid()).1 > 0;
                 b.fell = pilots.iter().filter(fell).copied().collect();
             }
         }
@@ -570,6 +719,16 @@ impl Fleet {
                 self.leave(i, &field);
             }
         }
+        let source = if self
+            .crowd
+            .battles
+            .get(&hero)
+            .is_some_and(|b| b.front.is_some())
+        {
+            "sector_control"
+        } else {
+            "team_deathmatch"
+        };
         for (i, at, sec) in new {
             let grounds = &field.grounds;
             let mut e = self.crowd.embark(i, at, grounds, scene.size, now);
@@ -583,10 +742,38 @@ impl Fleet {
                 kind: "immune_until".to_string(),
                 sec,
                 value: json!(1),
-                source: Some("team_deathmatch".to_string()),
+                source: Some(source.to_string()),
             });
         }
         self.fly(place, &field, &scene, now).await;
+    }
+
+    /// The start areas repair the hulls of their company, once a second.
+    fn home_repair(&mut self, hero: i64, field: &Field, scene: &Scene, now: f64) {
+        let Some(a) = self.arenas.get_mut(&hero) else {
+            return;
+        };
+        let g = open(&a.game);
+        let hp = g.home_repair();
+        if hp <= 0.0 || now < a.repair {
+            return;
+        }
+        let late = if a.repair > 0.0 { now - a.repair } else { 0.0 };
+        a.repair = now + 1.0;
+        let hp = (hp * (late + 1.0).min(3.0)) as i64;
+        for s in scene.ships.iter().filter(|s| s.alive && s.hp < s.max_hp) {
+            if s.player.0 as i64 == hero {
+                continue;
+            }
+            let (x, y) = g.spawn(s.faction);
+            if s.at.distance(Pos::new(x, y)) <= g.radius() {
+                field.handle.try_send(MapCmd::Refill {
+                    player: s.player,
+                    hp,
+                    shield: 0,
+                });
+            }
+        }
     }
 
     /// A ship of a match hit another, or was destroyed.
@@ -602,7 +789,7 @@ impl Fleet {
                     let id = |k: &str| p.data[k].as_i64().unwrap_or(0);
                     let (from, to) = (id("attackerId"), id("victimId"));
                     // each hit once: told by its victim, the player's by who fired
-                    if to == me || from == me && to == g.hero {
+                    if to == me || from == me && to == g.hero() {
                         g.hit(from, to, id("damage"));
                     }
                 }
@@ -616,9 +803,9 @@ impl Fleet {
                 self.leave(i, &field);
                 true
             }
-            // no reward for a bot of the match
+            // in Team Deathmatch no reward for a bot of the match
             SessionMsg::PlayerKilled { victim_uid, .. } => {
-                self.crowd.pilot_of(*victim_uid).is_some()
+                !open(&game).pays() && self.crowd.pilot_of(*victim_uid).is_some()
             }
             _ => false,
         }
@@ -742,6 +929,10 @@ impl Fleet {
             "minimapStrategyModule": {"_": "MinimapStrategyModule", "minimapStrategy": 0}, "specialNpcType": "",
         });
         let mut out = vec![packet("ShipCreateCommand", create)];
+        if let Some(beacon) = self.crowd.stolen_by(e.bot) {
+            let held = json!({"userId": e.uid, "beaconId": beacon});
+            out.push(packet("CTBBeaconCapturedCommand", held));
+        }
         if let Some(title) = b.title() {
             let id = self.game.achievement.title_id(title);
             out.push(self.line(&format!("0|n|t|{}|{id}|{title}", e.uid)));
@@ -859,6 +1050,8 @@ impl Fleet {
                 ..
             } => {
                 let by = killer.map(|k| k.0);
+                self.crowd.raider_fell(i, now);
+                self.tell_raids();
                 self.crowd
                     .bot_destroyed(i, by, &killer_name, cause != 0, now);
                 let field = self.field(map);
@@ -1029,6 +1222,7 @@ impl Fleet {
                            "skilledLaser": false, "visualType": 0}),
                 ));
                 if hit {
+                    self.ball_hit(i, target, damage, now);
                     strike(h, player, target, damage, LASER, ammo);
                 } else {
                     let (name, fields) = lo_game::shot::missed_msg(target as i64, i64::from(LASER));
@@ -1078,6 +1272,7 @@ impl Fleet {
                 damage,
                 hull,
             } => {
+                self.ball_hit(i, target, damage, now);
                 let target = EntityId(target);
                 h.try_send(MapCmd::Pvp { target });
                 let (reply, _) = oneshot::channel();
@@ -1103,6 +1298,7 @@ impl Fleet {
                 ammo,
                 shield,
             } => {
+                self.ball_hit(i, target, damage, now);
                 let target = EntityId(target);
                 h.try_send(MapCmd::Pvp { target });
                 let (reply, _) = oneshot::channel();
@@ -1256,6 +1452,7 @@ impl Fleet {
             };
             let field = self.field(r.map);
             if r.shown {
+                self.ball_hit(r.bot, r.target, r.damage, now);
                 strike(&field.handle, player, r.target, r.damage, ROCKET, r.ammo);
                 continue;
             }

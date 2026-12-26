@@ -637,7 +637,10 @@ impl Crowd {
                 pilots.retain(|i| self.bots[*i].body.is_some());
                 pilots
             }
-            None => self.bodies(v.map).collect(),
+            None => {
+                self.notice(v);
+                self.bodies(v.map).collect()
+            }
         };
         let mut out = Vec::new();
         for i in here {
@@ -801,6 +804,9 @@ impl Crowd {
         if let Some(hero) = self.battle_of(i) {
             self.deathmatch(i, body, v, hero);
             return true;
+        }
+        if let Some(hero) = self.raid_of(i, v.map) {
+            return self.steal(i, body, v, hero);
         }
         let b = &mut self.bots[i];
         let speed = b.value().speed;

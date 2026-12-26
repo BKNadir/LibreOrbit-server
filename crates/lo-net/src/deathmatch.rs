@@ -17,24 +17,26 @@ use tokio::sync::oneshot;
 /// A match, held by the pilot's session and by the bots.
 pub(crate) type Shared = Arc<Mutex<Match>>;
 
-pub(crate) fn open(game: &Shared) -> MutexGuard<'_, Match> {
+pub(crate) fn open<T: ?Sized>(game: &Mutex<T>) -> MutexGuard<'_, T> {
     game.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The bots answer at once, or they are not there.
-const ANSWER: Duration = Duration::from_secs(1);
+pub(crate) const ANSWER: Duration = Duration::from_secs(1);
 /// Without a match nobody stays on its map.
-const STRAY_SEC: f64 = 2.0;
+pub(crate) const STRAY_SEC: f64 = 2.0;
 /// The low gate, where no queue is allowed either.
-const LOW: i64 = 200;
+pub(crate) const LOW: i64 = 200;
+
+/// The station in reach, with its text.
+pub(crate) type Near = Option<(i64, &'static str)>;
 
 #[derive(Default)]
 pub(crate) struct Duty {
     queue: Option<Queue>,
     asked: Option<oneshot::Receiver<Vec<Pilot>>>,
     game: Option<Shared>,
-    /// The station in reach, with its text.
-    near: Option<(i64, &'static str)>,
+    near: Near,
     /// The client has the battlemaster on its map.
     shown: bool,
     /// The way back to the X-1.
@@ -81,7 +83,7 @@ impl Session {
         game.deathmatch.overview(&game.lock(), own, first)
     }
 
-    fn order(&self, order: Order) -> bool {
+    pub(crate) fn order(&self, order: Order) -> bool {
         let bots = self.hub.bots.lock().unwrap_or_else(|e| e.into_inner());
         bots.as_ref().is_some_and(|b| b.send(order).is_ok())
     }
@@ -128,7 +130,7 @@ impl Session {
         }
     }
 
-    fn on_gate(&self) -> bool {
+    pub(crate) fn on_gate(&self) -> bool {
         self.gate_visit.is_some() || self.mode_visit.is_some() || self.here() == LOW
     }
 
@@ -152,8 +154,13 @@ impl Session {
             // those who wait for this match play it
             let (reply, waiting) = oneshot::channel();
             let map = q.map;
-            if self.order(Order::Take { map, mid, reply })
-                && let Ok(Ok(waiting)) = tokio::time::timeout(ANSWER, waiting).await
+            if self.order(Order::Take {
+                sectors: false,
+                running: false,
+                map,
+                mid,
+                reply,
+            }) && let Ok(Ok(waiting)) = tokio::time::timeout(ANSWER, waiting).await
             {
                 let own = company(&game.lock());
                 let (own, opp) = waiting.into_iter().partition(|b| b.company == own);
@@ -255,7 +262,10 @@ impl Session {
         let (map, (x, y)) = (m.map, m.spawn(m.own));
         let m = Arc::new(Mutex::new(m));
         self.duty.game = Some(m.clone());
-        self.order(Order::Draft(m));
+        self.order(Order::Draft {
+            game: m,
+            taken: None,
+        });
         game.log(&format!(
             "   TDM: match {} starts on {}",
             q.mid,
@@ -468,10 +478,6 @@ impl Session {
         if self.duty.home.is_some_and(|t| now >= t) {
             return self.back_home(now).await;
         }
-        self.near_station(map, active).await;
-    }
-
-    async fn near_station(&mut self, map: i64, active: bool) {
         let place = if let Some(g) = self.duel().filter(|_| self.in_deathmatch()) {
             let g = open(g);
             let (x, y) = g.spawn(g.own);
@@ -484,25 +490,34 @@ impl Session {
         } else {
             None
         };
-        if place.is_none() && self.duty.near.is_none() {
-            return;
+        self.duty.near = self.near_station(self.duty.near, place).await;
+    }
+
+    /// The station's action is offered to a ship near it, and withdrawn -> what is offered now.
+    pub(crate) async fn near_station(
+        &self,
+        old: Near,
+        place: Option<(i64, &'static str, Pos)>,
+    ) -> Near {
+        if place.is_none() && old.is_none() {
+            return old;
         }
         let Some(pos) = self.map_pos().await else {
-            return;
+            return old;
         };
         let near = place.filter(|p| p.2.distance(pos) <= NEAR);
         let near = near.map(|p| (p.0, p.1));
-        if near == self.duty.near {
-            return;
+        if near == old {
+            return old;
         }
         let msg = |(id, tip): (i64, &str), on: bool| {
             let (name, fields) = asset_available(&json!(id), tip, on, &[]);
             (name.to_string(), fields)
         };
-        let old = self.duty.near.map(|n| msg(n, false));
+        let gone = old.map(|n| msg(n, false));
         let new = near.map(|n| msg(n, true));
-        self.duty.near = near;
-        self.reply(old.into_iter().chain(new).collect());
+        self.reply(gone.into_iter().chain(new).collect());
+        near
     }
 
     /// What the match has to say.

@@ -13,8 +13,8 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **67 complets**, 39 partiels,
-  20 à faire.
+- Modules Python : **71 complets**, 36 partiels,
+  19 à faire.
 
 ## 1. Protocole du serveur de jeu
 
@@ -352,12 +352,12 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 
 ### 1.29 `sector_control.py` (6)
 
-- [x] `SectorControlDraftConfirmationRequest` — `tools/game_diff` sc_draft (sans file : aucune réponse, comme le fork)
-- [x] `SectorControlMatchDetailRequest` — `tools/game_diff` sc_detail:999 (match inconnu : aucune réponse, comme le fork) ; matchs réels à porter
-- [x] `SectorControlMatchExitRequest` — `tools/game_diff` sc_exit (sans match : aucune réponse, comme le fork)
-- [x] `SectorControlMatchJoinRequest` — `tools/game_diff` sc_join:1 (niveau hors bracket : `SectorControlErrorCommand` ERR_LEVEL, identique) ; file et matchs à porter
-- [x] `SectorControlMatchLeaveQueueRequest` — `tools/game_diff` sc_leave (sans file : la fenêtre du lobby, identique octet pour octet) ; file et bots à porter
-- [x] `SectorControlMatchOverviewRequest` — `tools/game_diff` sc_overview (lobby sans bots : `SectorControlMatchOverviewCommand`, deux matchs, identique octet pour octet) ; les lignes des bots (`bot/`) restent à porter
+- [x] `SectorControlDraftConfirmationRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : confirmation, refus, match joué
+- [x] `SectorControlMatchDetailRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : détail des matchs, match inconnu
+- [x] `SectorControlMatchExitRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : sortie du match
+- [x] `SectorControlMatchJoinRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : attente, match déjà en cours, refus
+- [x] `SectorControlMatchLeaveQueueRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : sortie de l'attente
+- [x] `SectorControlMatchOverviewRequest` — `tools/mode_diff/sector_compare.py` (en jeu avec un pack de bots) et `crates/lo-game/tests/sector_run.rs` (même graine) : lobby avec les matchs des bots
 
 ### 1.30 `ship_module.py` (4)
 
@@ -480,7 +480,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `bank.py` | 56 | lo-game::bank (`tools/game_diff` bank_claim ; l'accumulation des gains d'uridium de la boutique est portée) |
 | [~] | `battle_pass.py` | 309 | connexion (fenêtres de la passe, état et quêtes, échange de clés), collecte et paiement des récompenses, échange de clés, filtres et progression des quêtes (`event`, mesures type 7/89 et Cloak identiques au fork) ; les appels par les événements du monde, `p.ach`, l'achat dans la boutique et la condition de la Passe Saison restent à brancher |
 | [~] | `booster.py` | 136 | partie profil |
-| [~] | `capture_beacon.py` | 306 | lo-game::ctb : balises au repos, zones et score à l'entrée d'une X-2, collecte (niveau 13, couleur), livraison dans la zone, perte à la mort, livraisons simulées de l'heure ; tests unitaires ; la lenteur du porteur et les raids de bots restent à faire |
+| [x] | `capture_beacon.py` | 306 | lo-game::ctb, lo-net::beacons, lo-bots::ship::tactics::beacon : balises, vol, livraison, porteur ralenti, livraisons simulées, raids des bots (`tools/mode_diff/beacon_compare.py`, tests unitaires) |
 | [~] | `cbs.py` | 2128 | lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; restent les clans de bots, le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM |
 | [x] | `chat.py` | 652 | lo-chat (`crates/lo-chat/tests/against_openorbit.rs`, fixture de `tools/chat_diff/gen_fixture.py` : poignée de main, InitConnector, enregistrements, authentification, message de salon, chuchotement ; salons privés, annonces et rapports couverts par les tests de socket) — le serveur est lancé par le serveur de jeu |
 | [~] | `chromin.py` | 123 | compteur de connexion, gain avec plafond (excédent -> crédits pendant l'événement), fin d'événement -> honneur, tick d'une seconde (`tools/game_diff` `--chromin-old`) ; boîtes lâchées par les aliens des portes à faire avec le monde |
@@ -562,7 +562,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
 | [ ] | `save_migration.py` | 470 | à porter |
 | [~] | `season.py` | 721 | liste de connexion (état, missions tirées par `random.Random` semé, points, récompenses), réclamations, tout réclamer, rafraîchissement et achat de niveaux ; progression des quêtes par les événements, succès de niveau, `grant` de la boutique et panneau (`catalog`/`switch_state`) à faire |
-| [ ] | `sector_control.py` | 854 | à porter |
+| [x] | `sector_control.py` | 854 | lo-game::sector_control, lo-net::sector_control, lo-bots::ship::tactics::sector (`tools/mode_diff/sector_compare.py`, `tests/sector_run.rs`) |
 | [x] | `settings.py` | 627 | lo-core::settings (`tools/settings_diff`) |
 | [~] | `shared_maps.py` | 232 | lo-world::shared (`tools/friends_diff` : apparence, déplacement et départ de l'autre joueur identiques ; messages vus par tous, carte remplie une seule fois et gardée 10 min) ; P.E.T. des autres à porter |
 | [~] | `ship_ability.py` | 781 | lo-game::ship_ability et lo-net::abilities (toutes les capacités ; `tools/game_diff --ship=<loot>`) ; soins, Shield Link et paire Amor/Psyche du groupe ; reste le mode passif du P.E.T. du Tartarus |
@@ -572,7 +572,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `skill_tree.py` | 181 | lo-game::skill_tree (état, niveaux, prérequis, mods, bouclier, liste, conversion, montée de niveau, reset ; tests `cargo test -p lo-game skill_tree`) |
 | [x] | `skylab.py` | 623 | lo-game::skylab (page des modules, production hors ligne, événements d'une seconde, upgrades et achats instantanés, abandon, marche/arrêt, transport normal/rapide/fini, robots, reçus ; `tools/game_diff` skylab_* et tick) |
 | [~] | `social.py` | 150 | connexion (tchat local, bienvenue) ; requêtes à faire |
-| [~] | `spaceball.py` | 245 | lo-game::spaceball : balle gérée sur 4-4 (npc `managed`, jamais détruite), buts par compagnie, score du jour, attachement et `SpaceBallInitializeScoreCommand`, `SpaceBallUpdateSpeed/ScoreCommand`, `msg_spaceball_company_scored`, boîtes `FROM_SPACEBALL` au but (contenu accordé par la session) ; `tools/game_diff --map=16` (balle identique, nom/modèle/position) ; restent les tirs des bots, les boîtes Mayhem de la Space Cup et l'asset CBS de la carte |
+| [x] | `spaceball.py` | 245 | lo-game::spaceball, lo-net::beacons, lo-bots::ship::tactics::beacon : ballon, meneur, buts, scores, boîtes du but et de la Space Cup, bots qui poussent (`tools/game_diff --map=16`, `tools/mode_diff/beacon_compare.py --ball`) |
 | [x] | `status_effects.py` | 131 | lo-game::status_effects (`crates/lo-game/tests/status_effects.rs`, fixture de `tools/status_diff/gen_fixture.py` : effets, valeurs combinées, poison, expiration, retraits, bonus) |
 | [ ] | `stores.py` | 505 | à porter |
 | [x] | `synthesis.py` | 201 | lo-game::synthesis (listes, inventaire, onglet Assembly, recettes de canons/drives, Star Up : objets et ressources dépensés, remboursement 50 %, nouvelle instance par `particle.py`, listes et journal ; `tools/game_diff` synthesis_*) |
@@ -652,7 +652,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/society.py` | 988 | à porter |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
-| [~] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics : Team Deathmatch (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`) ; restent Sector Control, Capture the Beacon et Spaceball |
+| [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |
 | [ ] | `bot/talk/__init__.py` | 3 | à porter |
 | [ ] | `bot/talk/dialog.py` | 1133 | à porter |
 | [ ] | `bot/talk/facts.py` | 498 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **118 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 67 modules complets sur 126)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **117 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 71 modules complets sur 126)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

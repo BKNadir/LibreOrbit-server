@@ -968,6 +968,11 @@ impl MapState {
             && let Some(id) = self.by_player.get(&p).copied()
             && let Some(s) = self.ships.get_mut(&id)
         {
+            if sec <= 0.0 {
+                // no time: that effect of that source ends
+                s.effects.remove(Some(kind), source);
+                return;
+            }
             if kind == "infection" {
                 // it does not stack: only the duration is renewed
                 s.effects.remove(Some(kind), None);

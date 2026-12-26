@@ -4,6 +4,7 @@
 //! Extracted from `lo-game` without behaviour change (migration step 1).
 
 mod abilities;
+mod beacons;
 mod boss;
 mod bots;
 mod clans;
@@ -31,6 +32,7 @@ mod pickup;
 mod player;
 mod pvp;
 mod raid;
+mod sector_control;
 mod stations;
 mod tech;
 mod trade;
@@ -193,8 +195,8 @@ pub struct Game {
     /// Mimesis Mutiny (`mimesis.py`).
     pub mimesis: Arc<lo_game::mimesis::Mimesis>,
     /// Team Deathmatch and Sector Control (`team_deathmatch.py`, `sector_control.py`).
-    pub match_modes: match_modes::MatchModes,
     pub deathmatch: lo_game::deathmatch::Deathmatch,
+    pub sectors: lo_game::sector_control::SectorControl,
     /// Deep Space Echoes (`echoes.py`), the first refusals.
     pub expedition: Arc<expedition::Expedition>,
     /// The Skylab (`skylab.py`), the module page.
@@ -333,7 +335,7 @@ impl Game {
         let daily_rewards = daily_rewards::DailyRewards::load(&data)?;
         let mode_passes = mode_passes::ModePasses::load(&data)?;
         let expedition = Arc::new(expedition::Expedition::load(&data)?);
-        let match_modes = match_modes::MatchModes::load(&data)?;
+        let sectors = lo_game::sector_control::SectorControl::load(&data)?;
         let deathmatch = lo_game::deathmatch::Deathmatch::load(&data)?;
         let season = season::Season::load(&data)?;
         let skylab = skylab::Skylab::load(&data)?;
@@ -418,7 +420,7 @@ impl Game {
             daily_rewards,
             mode_passes,
             expedition,
-            match_modes,
+            sectors,
             deathmatch,
             season,
             skylab,
@@ -993,10 +995,11 @@ impl Player {
     ) -> Vec<Msg> {
         let returnee = self.shop.stores.returnee_active(p, now);
         let pass = self.battle_pass.running(&self.cal, &self.settings, p, now);
-        let duel = p.team_match;
+        let (duel, sectors) = (p.team_match, p.sector_match);
         let hook = |id: &str| match id {
             "tdm" => Some(duel),
-            "diminish_quests" | "sectorcontrol" => Some(false),
+            "sectorcontrol" => Some(sectors),
+            "diminish_quests" => Some(false),
             "returnee_login" => Some(returnee),
             "battle_pass" => Some(pass),
             _ => None,
@@ -1590,6 +1593,7 @@ struct Session {
     mode_visit: Option<modes::ModeVisit>,
     /// Team Deathmatch: the queue and the match.
     duty: deathmatch::Duty,
+    sector: sector_control::Standby,
     mode_todo: Vec<lo_game::mode_run::Act>,
     mode_entry: modes::Entry,
     mutiny: escort::Mutiny,
@@ -1607,7 +1611,10 @@ struct Session {
     gate_start: std::collections::HashMap<String, f64>,
     events_here: map_events::Here,
     ball_id: Arc<Mutex<Option<u64>>>,
-    ball_hits: Arc<Mutex<std::collections::VecDeque<(f64, i64, i64)>>>,
+    ball_hits: beacons::Hits,
+    beacons: beacons::Beacons,
+    /// When the player last hit the ball.
+    ball_shot: Arc<Mutex<f64>>,
     ball_goals: std::collections::BTreeMap<i64, (f64, f64, i64)>,
     /// When the ball may be spawned (OpenOrbit waits one second after the world starts).
     ball_next: f64,
@@ -1828,6 +1835,9 @@ impl Session {
             encounter: None,
             mode_visit: None,
             duty: Default::default(),
+            sector: Default::default(),
+            beacons: Default::default(),
+            ball_shot: Default::default(),
             mode_todo: Vec::new(),
             mode_entry: modes::Entry::default(),
             mutiny: escort::Mutiny::default(),
@@ -2565,12 +2575,14 @@ impl Session {
                     self.check_gates(now).await;
                     self.ctb_tick(now).await;
                     self.spaceball_tick(now).await;
+                    self.share_ball(self.here());
                     self.assets_tick().await;
                     self.labyrinth_tick(now).await;
                     self.map_events_tick(now);
                     self.gate_tick(now).await;
                     self.mode_tick(now).await;
                     self.deathmatch_tick(now).await;
+                    self.sectors_tick(now).await;
                     if now >= self.next_look {
                         self.next_look = now + 1.0;
                         self.pair_tick(now);
@@ -4249,6 +4261,7 @@ impl Session {
                 let _ = self.write(self.game.encode_msgs(tail_rest));
                 // The event systems' attach: the recorded 1-1 tail already carries it. It goes out before the
                 // achievement notices (`extra.attach` and the map's quest/hint in `start_world`).
+                self.beacons_attach(had_map, lo_core::pytime::now());
                 let attach = if recorded_tail {
                     Vec::new()
                 } else {
@@ -4263,7 +4276,15 @@ impl Session {
                     self.deathmatch_attach(map_id, recorded_tail, lo_core::pytime::now())
                 };
                 self.reply(duel);
-                self.deathmatch_ready(lo_core::pytime::now());
+                let now = lo_core::pytime::now();
+                let sectors = if had_map {
+                    self.sectors_again(map_id, recorded_tail, now)
+                } else {
+                    self.sectors_attach(map_id, recorded_tail, now)
+                };
+                self.reply(sectors);
+                self.deathmatch_ready(now);
+                self.sectors_ready();
                 if let Some(m) = self.experiment_attach(lo_core::pytime::now()) {
                     self.reply(vec![m]);
                 }
@@ -5181,24 +5202,13 @@ impl Session {
                 }
                 self.send_bundle(msgs, &format!("event: {name}")).await
             }
-            _ if match_modes::MatchModes::handles(name) => {
-                let kind = name.to_string();
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let now = lo_core::pytime::now();
-                    game.match_modes.handle(&kind, &game.cal, &mut p, now)
-                };
-                match msgs {
-                    Some(msgs) if !msgs.is_empty() => {
-                        self.send_bundle(msgs, &format!("event: {name}")).await
-                    }
-                    Some(_) => Ok(()),
-                    None => {
-                        self.game.log(&format!("   unanswered: {name}"));
-                        Ok(())
-                    }
+            _ if name.starts_with("SectorControl") => {
+                let f = d.msg.to_json(true);
+                let msgs = self.sectors_ask(name, &f, lo_core::pytime::now()).await;
+                if msgs.is_empty() {
+                    return Ok(());
                 }
+                self.send_bundle(msgs, &format!("event: {name}")).await
             }
             "ExpeditionActivateShipRequest" => {
                 let f = d.msg.to_json(true);
@@ -7201,7 +7211,7 @@ impl Session {
                         .log(&format!("   no repair: option {kind}, price None"));
                     if self.gate_visit.is_some()
                         || self.mode_visit.is_some()
-                        || self.in_deathmatch()
+                        || self.in_team_match()
                     {
                         self.death_again(now);
                         return Ok(());
@@ -7319,10 +7329,17 @@ impl Session {
                             return Ok(());
                         }
                     },
+                    lo_game::sector_control::REPAIR => match self.sectors_repair(now) {
+                        Some(s) => Some(s),
+                        None => {
+                            self.death_again(now);
+                            return Ok(());
+                        }
+                    },
                     _ => None,
                 };
                 let (hp, shield, x, y, protection) = match kind {
-                    lo_game::deathmatch::REPAIR => {
+                    lo_game::deathmatch::REPAIR | lo_game::sector_control::REPAIR => {
                         let (at, protection) = spawn.unwrap_or((ctx.pos, 0.0));
                         (hp_max, shield_max, at.x, at.y, protection)
                     }
@@ -7402,6 +7419,7 @@ impl Session {
                     gates::REPAIR_RAID_GATE => "run option 7",
                     gates::REPAIR_SESSION => "run option 13",
                     lo_game::deathmatch::REPAIR => "run option 8",
+                    lo_game::sector_control::REPAIR => "run option 4",
                     _ => "in_place",
                 };
                 self.game.log(&format!(
@@ -9260,7 +9278,8 @@ impl Session {
         let (w, h) = self.map_size;
         let outside = !(0.0 <= pos.x && pos.x <= w as f64 && 0.0 <= pos.y && pos.y <= h as f64)
             || self.mode_visit.as_ref().is_some_and(|v| !v.safe(pos))
-            || !dead && !self.deathmatch_safe(pos, now);
+            || !dead && !self.deathmatch_safe(pos, now)
+            || !dead && !self.sectors_safe(pos, now);
         let mut radiation_warning = false;
         if dead {
             self.radiation_since = None;
@@ -9431,54 +9450,6 @@ impl Session {
         msgs
     }
 
-    /// `capture_beacon.CaptureBeacon.tick`: the clicked beacon taken on arrival, the delivery in the zone, the
-    /// hourly simulated deliveries and a carrier's death.
-    async fn ctb_tick(&mut self, now: f64) {
-        if self.map_pending || self.map.is_none() {
-            return;
-        }
-        let Some(pos) = self.map_pos().await else {
-            return;
-        };
-        let game = self.game.clone();
-        let map_id = {
-            let p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-            p.d["position"]["mapId"].as_i64().unwrap_or(0)
-        };
-        let harvest = game.combat.harvest_distance;
-        let msgs = {
-            let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-            let dead = p.d["ship"]
-                .get("hitPoints")
-                .and_then(Value::as_f64)
-                .unwrap_or(1.0)
-                <= 0.0;
-            let jumping = self.jump.is_some();
-            let active = game.ctb.active(&game.cal, now);
-            let mut msgs = Vec::new();
-            if dead && self.ctb.carrying.is_some() {
-                msgs.extend(self.ctb.hero_killed(&mut p));
-            }
-            msgs.extend(self.ctb.tick(
-                &game.ctb,
-                active,
-                &mut p,
-                &mut self.rng,
-                map_id,
-                pos.x,
-                pos.y,
-                now,
-                harvest,
-                dead,
-                jumping,
-            ));
-            msgs
-        };
-        if !msgs.is_empty() {
-            let _ = self.write(self.game.encode_msgs(msgs));
-        }
-    }
-
     /// `spaceball.tick`: the ball appears one second after the world starts, heads for the company that dealt the
     /// most damage in the last ten seconds, scores in its goal and drops the prize boxes there.
     async fn spaceball_tick(&mut self, now: f64) {
@@ -9517,7 +9488,7 @@ impl Session {
                 return;
             }
             let id = 150_400_001u64;
-            let model = game.spaceball.model(now);
+            let model = game.spaceball.model(&game.cal, now);
             let Some(kind) = game.ball_kind(id as i64, &model) else {
                 return;
             };
@@ -9646,16 +9617,34 @@ impl Session {
                 .boxes
                 .insert(hash, vec![(loot.clone(), *amount)]);
         }
+        let shot = *self.ball_shot.lock().unwrap_or_else(|e| e.into_inner());
+        let pushed = now - shot <= game.spaceball.window_sec();
+        if owner == company && pushed && game.spaceball.space_cup(&game.cal, now) {
+            let (kind, life, boxes) = game.spaceball.mayhem(&mut self.rng);
+            for (i, ((x, y), item)) in boxes.into_iter().enumerate() {
+                let hash = format!("SB-{}-M{i}", self.spaceball.seq);
+                if let Some(link) = &self.map {
+                    let _ = link.handle.try_send(lo_world::MapCmd::AddBox {
+                        hash: hash.clone(),
+                        tip: kind.clone(),
+                        pos: lo_world::Pos::new(gx + x, gy + y),
+                        end_time: Some(now + life),
+                    });
+                }
+                self.spaceball.boxes.insert(hash, vec![item]);
+            }
+        }
         self.spaceball.hits.clear();
         self.spaceball.owner = 0;
         self.spaceball.speed = 0;
         game.log(&format!(
-            "   Spaceball: {} scored",
+            "   Spaceball: {} scored ({})",
             lo_game::spaceball::NAMES
                 .iter()
                 .find(|(c, _)| *c == owner)
                 .map(|(_, n)| *n)
-                .unwrap_or("")
+                .unwrap_or(""),
+            msgs[0].1["score"]
         ));
         msgs
     }
@@ -9838,6 +9827,7 @@ impl Session {
             let combat2 = self.combat_at.clone();
             let ready2 = self.map_ready.clone();
             let ball2 = self.ball_id.clone();
+            let shot2 = self.ball_shot.clone();
             let hits2 = self.ball_hits.clone();
             let hurt2 = self.hurt_at.clone();
             let events2 = self.events_tx.clone();
@@ -9884,7 +9874,15 @@ impl Session {
                                             .get("damage")
                                             .and_then(Value::as_i64)
                                             .unwrap_or(0);
-                                        if damage > 0 {
+                                        // the bots' task counts its own, seen or not
+                                        let bot = at("attackerId").is_some_and(|a| {
+                                            a >= lo_bots::bot::BOT_UID_BASE as u64
+                                        });
+                                        if damage > 0 && at("attackerId") == me {
+                                            *shot2.lock().unwrap_or_else(|e| e.into_inner()) =
+                                                lo_core::pytime::now();
+                                        }
+                                        if damage > 0 && !bot {
                                             let company = {
                                                 let p = game2
                                                     .profile
@@ -10063,6 +10061,7 @@ impl Session {
                                 || game2.expedition.on_map(map_id)
                                 || game2.astral.on_map(map_id)
                                 || game2.deathmatch.on_map(map_id)
+                                || game2.sectors.on_map(map_id)
                                 || escorting.load(std::sync::atomic::Ordering::SeqCst)
                             {
                                 let (by, cause) = (killer.map(|k| k.0), i64::from(cause));
@@ -11177,6 +11176,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.harvest_clear();
         self.close_match();
+        self.close_sectors();
         if let Some(link) = &self.map {
             *self.game.map.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let _ = link.handle.try_send(lo_world::MapCmd::Leave {

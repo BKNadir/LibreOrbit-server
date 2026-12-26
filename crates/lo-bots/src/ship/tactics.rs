@@ -1,9 +1,11 @@
-//! How drafted bots play as a team (`bot/tactics.py`): Team Deathmatch.
+//! How drafted bots play as a team (`bot/tactics.py`): Team Deathmatch here, Sector Control in `sector`, Capture the
+//! Beacon and Spaceball in `beacon`.
 //!
 //! Once a second each side makes a plan from one look at the pilots: where the team is, where the enemy comes from, whom to shoot, whom to
 //! cover, when to pull back. Each pilot then flies its part of it, with its own reactions and mistakes.
-//!
-//! Not ported yet: Sector Control, Capture the Beacon and Spaceball.
+
+pub mod beacon;
+mod sector;
 
 use super::{Body, View};
 use crate::abilities::kinds;
@@ -13,8 +15,9 @@ use crate::number;
 use crate::playstyle::Domain;
 use lo_core::PlayerId;
 use lo_core::pyrandom::Random;
+use lo_game::team_match::Front;
 use lo_world::Pos;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -36,6 +39,7 @@ const LOW_HP: f64 = 0.10;
 const NOTICE: f64 = 0.15;
 /// How long a hit counts.
 const HIT_SEC: f64 = 4.0;
+const FINISH: f64 = 600.0;
 
 /// A player's match, as its bots know it.
 #[derive(Clone, Debug, Default)]
@@ -43,8 +47,8 @@ pub struct Battle {
     pub map: i64,
     pub hero: i64,
     /// The companies, the player's first, and where they come from.
-    pub sides: [i64; 2],
-    pub spawns: [(f64, f64); 2],
+    pub sides: Vec<i64>,
+    pub spawns: Vec<(f64, f64)>,
     pub radius: f64,
     pub attack_at: f64,
     pub over: bool,
@@ -52,6 +56,8 @@ pub struct Battle {
     /// Those that were destroyed at least once.
     pub fell: HashSet<usize>,
     pub plans: Plans,
+    /// The control points, in Sector Control.
+    pub front: Option<Front>,
 }
 
 /// The present plan, and when it is made again.
@@ -63,7 +69,8 @@ pub struct Plans {
 
 impl Battle {
     fn side(&self, company: i64) -> usize {
-        usize::from(company != self.sides[0])
+        let at = self.sides.iter().position(|c| *c == company);
+        at.unwrap_or(1)
     }
 
     fn spawn(&self, side: usize) -> Pos {
@@ -116,12 +123,24 @@ struct Aim {
 struct Plan {
     units: Vec<Unit>,
     roles: HashMap<u64, Role>,
-    aims: [Aim; 2],
+    /// Each side's, in Team Deathmatch.
+    aims: Vec<Aim>,
+    /// In Sector Control.
+    sector: sector::Orders,
 }
 
 impl Plan {
     fn unit(&self, uid: u64) -> Option<&Unit> {
         self.units.iter().find(|u| u.uid == uid)
+    }
+
+    /// The nearest ally who heals, for this ship.
+    fn healer(&self, uid: u64, side: usize, me: Pos) -> Option<&Unit> {
+        let healers = self.units.iter().filter(|u| {
+            let heals = self.roles.get(&u.uid) == Some(&Role::Healer);
+            heals && u.side == side && u.uid != uid && u.at.distance(me) <= HEALER_REACH
+        });
+        healers.min_by(|a, b| a.at.distance(me).total_cmp(&b.at.distance(me)))
     }
 }
 
@@ -132,6 +151,13 @@ pub(super) struct Mind {
     regroup: Option<f64>,
     back: bool,
     wait: Option<Wait>,
+    /// It waits for its repair at the start area.
+    repair: bool,
+    task: Option<sector::Task>,
+    /// A changed order, followed at that time.
+    next: Option<(Option<sector::Task>, f64)>,
+    /// Does it play for the Spaceball, and until when it stays so.
+    ball: Option<(bool, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -165,15 +191,27 @@ impl Bot {
         Pos::new(at.x + a.cos() * d, at.y + a.sin() * d)
     }
 
+    /// Below this share of hull and shield it pulls out; its chance to notice it.
+    fn limits(&self) -> (f64, f64) {
+        let low = LOW_HP + 0.2 * (1.0 - self.trait_of("risk"));
+        let aware = NOTICE + (1.0 - NOTICE) * self.skill(Domain::Survival);
+        (low, aware)
+    }
+
     fn reaction(&self) -> f64 {
         number(&self.k["personality"]["reaction_sec"])
     }
 
     /// A word to its team, now and then (`say`).
     fn tell_team(&mut self, what: &str, now: f64) {
+        self.tell_about(what, json!({}), now);
+    }
+
+    fn tell_about(&mut self, what: &str, mut more: Value, now: f64) {
         if now - self.said >= SAY_SEC {
             self.said = now;
-            self.event_at("team", now, json!({"sub": what}));
+            more["sub"] = json!(what);
+            self.event_at("team", now, more);
         }
     }
 }
@@ -248,7 +286,7 @@ impl Crowd {
     /// What each pilot is good for: its abilities, then its ship and its temper.
     fn roles(&self, units: &[Unit]) -> HashMap<u64, Role> {
         let mut out = HashMap::new();
-        for side in 0..2 {
+        for side in 0..=units.iter().map(|u| u.side).max().unwrap_or(0) {
             let mine = || units.iter().filter(|u| u.side == side && u.bot.is_some());
             let (speed, hp) = (
                 middle(mine().map(|u| u.speed)),
@@ -296,11 +334,24 @@ impl Crowd {
             let units = self.units(&b, v);
             let roles = self.roles(&units);
             let old = b.plans.plan.take();
-            let aims = [0, 1].map(|side| {
-                let was = old.as_ref().map(|p| &p.aims[side]);
-                self.aim(&b, &units, &roles, side, was, v.now)
-            });
-            b.plans.plan = Some(Arc::new(Plan { units, roles, aims }));
+            let mut aims = Vec::new();
+            let mut sector = sector::Orders::default();
+            if let Some(front) = &b.front {
+                let was = old.as_ref().map(|p| &p.sector);
+                sector = self.assign(&b, front, &units, &roles, was, v.now);
+            } else {
+                for side in 0..2 {
+                    let was = old.as_ref().and_then(|p| p.aims.get(side));
+                    aims.push(self.aim(&b, &units, &roles, side, was, v.now));
+                }
+            }
+            let plan = Plan {
+                units,
+                roles,
+                aims,
+                sector,
+            };
+            b.plans.plan = Some(Arc::new(plan));
         }
         self.battles.insert(hero, b);
     }
@@ -400,6 +451,7 @@ impl Crowd {
     }
 
     /// `_shoot`: the common target in reach, or the nearest enemy.
+    #[allow(clippy::too_many_arguments)]
     fn mark(
         &self,
         i: usize,
@@ -408,6 +460,7 @@ impl Crowd {
         p: &Plan,
         reach: Option<f64>,
         focus: Option<u64>,
+        around: Option<(Pos, f64)>,
     ) -> Option<u64> {
         let range = number(&self.pack.catalog.combat()["laser_range"]);
         let reach = reach.unwrap_or(range);
@@ -421,8 +474,13 @@ impl Crowd {
         let alive = |u: &Unit| v.scene.ship(PlayerId(u.uid)).is_some_and(|s| s.alive);
         let away = |u: &Unit| u.at.distance(body.at);
         let foes = p.units.iter().filter(|u| u.side != side && !u.hidden);
+        // a wreck is followed a little further out
+        let inside = |u: &Unit| {
+            let more = if u.ratio < 0.3 { FINISH } else { 0.0 };
+            around.is_none_or(|(at, r)| u.at.distance(at) <= r + more)
+        };
         let near = foes
-            .filter(|u| alive(u) && away(u) <= reach)
+            .filter(|u| alive(u) && away(u) <= reach && inside(u))
             .min_by(|a, b| away(a).total_cmp(&away(b)))?;
         self.can_hit(i, body, v, near.uid).then_some(near.uid)
     }
@@ -527,6 +585,9 @@ impl Crowd {
         let Some(p) = b.plans.plan.clone().filter(|_| !b.over) else {
             return;
         };
+        if b.front.is_some() {
+            return self.sector_control(i, body, v, hero, &p);
+        }
         let side = b.side(self.bots[i].company());
         let (home, away) = (b.spawn(side), b.spawn(1 - side));
         let (radius, attack_at, fell) = (b.radius, b.attack_at, b.fell.contains(&i));
@@ -556,7 +617,7 @@ impl Crowd {
             let others = p.units.iter().filter(|u| u.side == side && u.uid != uid);
             let ready = others.filter(|u| u.bot.is_some() && u.at.distance(home) <= radius);
             if ready.count() < REGROUP_MIN - 1 && t.anchor.distance(home) > 2500.0 {
-                body.target = self.mark(i, body, v, &p, None, None);
+                body.target = self.mark(i, body, v, &p, None, None, None);
                 return self.linger(i, body, v, &p, home, radius * 0.7, None);
             }
             body.mind.regroup = Some(0.0);
@@ -564,18 +625,12 @@ impl Crowd {
         }
         let role = p.roles.get(&uid).copied().unwrap_or(Role::Line);
         // Badly hurt: to a healer, or behind the team.
-        let low = LOW_HP + 0.2 * (1.0 - self.bots[i].trait_of("risk"));
-        let aware = NOTICE + (1.0 - NOTICE) * self.bots[i].skill(Domain::Survival);
+        let (low, aware) = self.bots[i].limits();
         if ratio < low && body.r.random() < aware || body.mind.back && ratio < low + 0.25 && t.seen
         {
             body.mind.back = true;
-            body.target = self.mark(i, body, v, &p, None, None);
-            let healers = p.units.iter().filter(|u| {
-                let heals = p.roles.get(&u.uid) == Some(&Role::Healer);
-                heals && u.side == side && u.uid != uid && u.at.distance(me) <= HEALER_REACH
-            });
-            let healer = healers.min_by(|a, b| a.at.distance(me).total_cmp(&b.at.distance(me)));
-            let to = match healer {
+            body.target = self.mark(i, body, v, &p, None, None, None);
+            let to = match p.healer(uid, side, me) {
                 Some(h) => {
                     self.bots[i].tell_team("need_heal", now);
                     ahead_of(h.at, -200.0)
@@ -588,7 +643,7 @@ impl Crowd {
         // Its target: who shoots at an ally in trouble, the team's, the nearest.
         let mut target = None;
         if role == Role::Healer {
-            target = self.mark(i, body, v, &p, None, None);
+            target = self.mark(i, body, v, &p, None, None, None);
         } else {
             for (ally, at, hits) in &t.peel {
                 if *ally != uid && at.distance(me) <= NEAR && self.can_hit(i, body, v, hits[0]) {
@@ -605,7 +660,7 @@ impl Crowd {
                 } else {
                     1800.0
                 };
-                target = self.mark(i, body, v, &p, Some(reach), t.focus);
+                target = self.mark(i, body, v, &p, Some(reach), t.focus, None);
             }
         }
         if target.is_some() && target != body.target && target == t.focus {

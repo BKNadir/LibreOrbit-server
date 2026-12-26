@@ -62,6 +62,12 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     pack of bots: start zone, own side, a death and the free repair, the time run out; a match left by its exit; about 3 minutes; who fires
     at whom is random, so scores and names are left out; `MODE_DUMP=<file>` keeps what both sides received); lobbies and whole matches with
     one seed in `crates/lo-game/tests/deathmatch_run.rs` (fixture from `gen_deathmatch_fixture.py`);
+  * Sector Control: `tools/mode_diff/sector_compare.py`, same arguments (the beacon, the lobby, a match refused, one played with a pack of bots:
+    countdown, control points, a death and the free respawn, the time run out; a match left by its door; about 3 minutes; tickets and rosters
+    are left out; `MODE_DUMP` also keeps both gs.log); lobbies, standbys and whole matches with one seed in `crates/lo-game/tests/sector_run.rs`
+    (fixture from `gen_sector_fixture.py`);
+  * Capture the Beacon and Spaceball with bots: `tools/mode_diff/beacon_compare.py`, same arguments (a beacon stolen, its carrier shot down, a raid
+    of the bots from the theft to its escape; `--ball`: the bots push the ball to a goal; about 3 minutes each; who raids and scores is random);
   * Mimesis Mutiny: `tools/mode_diff/mimesis_compare.py`, same arguments (the window, the portal without a key, an escort to the beacon, a box,
     the radiation, both repairs; about 100 s, with a short route in a copy of the data; `--effect=<name>` for what the box does: Revenge,
     Shield, Heal, "Heal Field", "Frost Field", Flux, Assimilate); whole escorts with one seed in `crates/lo-game/tests/mimesis_run.rs`
@@ -125,7 +131,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
 crates/lo-core (layout, data + worlds, Python-style JSON, logs, Python local time, settings), lo-protocol (client protocol), lo-save (profile),
 lo-web (web login, done), lo-game (game rules), lo-net (game server network layer: listener, sessions, routing),
 lo-probe (scripted test client), lo-testkit (the comparison examples), libreorbit (the executable).
-lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; Team Deathmatch tactics in `ship/tactics.rs`; the other team tactics, society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
+lo-data holds GameData and lo-store the SaveStore (JsonFileStore); lo-world holds the map skeleton; lo-bots holds the bots (records, habits, economy, activities, decisions, manager and ships on the maps; `lo-net/src/bots.rs` starts the pack named by `OO_BOT`; team tactics in `ship/tactics.rs`, `ship/tactics/sector.rs` and `ship/tactics/beacon.rs`; society and chat left); target crates still empty (see MIGRATION.md): lo-client, lo-server.
 frontend/ (committed): OpenOrbit's panel interface in frontend/openorbit, adapted for LibreOrbit (index.html, libreorbit.js with the LibreOrbit-only guard), see docs/frontend.md. The game client is never committed. tools/openorbit_bridge: run LibreOrbit from OpenOrbit's panel.
 
 Checks before a commit: `cargo fmt --all`, `cargo clippy --all-targets` (no warnings), `cargo test`, and the comparison

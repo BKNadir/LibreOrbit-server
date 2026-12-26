@@ -7,3 +7,4 @@ target/
 # The game client is proprietary (Bigpoint) and stays local; never committed or pushed.
 /DarkOrbit_Version1.1.119/
 /DarkOrbit_Version1.1.119.zip
+__pycache__/

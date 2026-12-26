@@ -19,16 +19,17 @@ C.HIDDEN = None
 C.F.EVENT = 'team_deathmatch'
 C.SHOWN = re.compile(r'^TeamDeathMatch|^KillScreen|^ShipInitialization|^ShipCreate|^MapAssetActionAvailable|^AssetCreate|^AttackHit')
 C.TEXT = re.compile(r'^0\|A\|C?STM\|(tdm|msg_tdm|friendly)')
-C.LOGGED = r'panic|Traceback|TDM'
+C.LOGGED = r'panic|TDM:'                         # OpenOrbit's bots raise KeyError 'last' in abilities.tick
 G.SET.update(npc_aggression=0)
 START = C.F.Run.start
 PACK = os.path.join(HERE, '..', '..', 'crates', 'lo-bots', 'tests', 'data', 'crowd.json')
 MAPS = (81, 82)
+PLAYED = 'team_deathmatch'                        # the pack's event
 
 
 def start(self, **s):
     """The pack of the crowd test that lives this event, all online."""
-    row = next(r for r in json.load(open(PACK, encoding='utf8')) if r['name'] == 'team_deathmatch')
+    row = next(r for r in json.load(open(PACK, encoding='utf8')) if r['name'] == PLAYED)
     row['package']['settings'] = dict(row['package'].get('settings') or {}, online_ratio=1.0)
     bots = {}
     for k in row['end']:

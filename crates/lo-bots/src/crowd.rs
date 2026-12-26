@@ -110,6 +110,8 @@ pub struct Crowd {
     pub(crate) defenses: std::collections::HashMap<i64, f64>,
     /// The players' matches with drafted bots, by the player's uid.
     pub battles: std::collections::HashMap<i64, crate::ship::tactics::Battle>,
+    /// The stolen beacons and the Spaceball.
+    pub contests: crate::ship::tactics::beacon::Contests,
     /// What the particle weapons left on bots and aliens.
     pub(crate) marks: std::collections::HashMap<u64, crate::ship::active::Mark>,
     /// The boxes taken during this look.
@@ -118,7 +120,7 @@ pub struct Crowd {
     sign_ups: Vec<(i64, std::collections::VecDeque<usize>, f64)>,
     fights_at: f64,
     name_log: i64,
-    r: Random,
+    pub(crate) r: Random,
 }
 
 impl Crowd {
@@ -169,6 +171,7 @@ impl Crowd {
             uids: Default::default(),
             defenses: Default::default(),
             battles: Default::default(),
+            contests: Default::default(),
             marks: Default::default(),
             taken: Default::default(),
             sign_ups: Vec::new(),

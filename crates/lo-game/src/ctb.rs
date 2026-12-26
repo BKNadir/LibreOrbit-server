@@ -92,6 +92,18 @@ impl CtbData {
         f(&self.d["zone_radius"])
     }
 
+    /// How long until the first raid on a player's X-2, and between two of them.
+    pub fn raid_sec(&self, first: bool) -> (f64, f64) {
+        let every = &self.d[if first { "raid_first_sec" } else { "raid_sec" }];
+        let v = |i: usize| every[i].as_f64().unwrap_or(0.0);
+        (v(0), v(1))
+    }
+
+    /// How long a raid lasts at most.
+    pub fn raid_max_sec(&self) -> f64 {
+        self.d["raid_max_sec"].as_f64().unwrap_or(0.0)
+    }
+
     pub fn carrier_slow(&self) -> f64 {
         f(&self.d["carrier_slow"])
     }
@@ -184,6 +196,8 @@ pub struct Ctb {
     pub shown: BTreeSet<i64>,
     /// A beacon clicked while the ship was still on its way: (beacon, until).
     pub wish: Option<(i64, f64)>,
+    /// The present map's client knows the beacon places (`setup`).
+    ready: bool,
 }
 
 impl Ctb {
@@ -286,6 +300,7 @@ impl Ctb {
     ) -> Vec<Msg> {
         self.shown.clear();
         self.wish = None;
+        self.ready = active;
         if !active {
             self.carrying = None;
             return Vec::new();
@@ -427,6 +442,7 @@ impl Ctb {
         harvest: f64,
         dead: bool,
         jumping: bool,
+        thieves: Option<[i64; 3]>,
     ) -> Vec<Msg> {
         if !active {
             let mut msgs = self.drop(p);
@@ -446,9 +462,17 @@ impl Ctb {
             if let Some(st) = p.d.get_mut("ctb").and_then(Value::as_object_mut) {
                 st.insert("sim_next".into(), json!(now + rng.uniform(lo, hi)));
             }
-            let c = COMPANIES[rng.randint(0, COMPANIES.len() as i64 - 1) as usize];
-            data.bump(p, c);
+            if let Some(c) = deliverer(thieves, rng) {
+                data.bump(p, c);
+                msgs.push(("CTBScoreUpdateCommand".to_string(), data.score_value(p)));
+            }
+        }
+        if !self.ready && data.owner(map_id).is_some() {
+            // the event began while the pilot is there
+            self.ready = true;
+            msgs.extend(self.zone_msgs(data, map_id));
             msgs.push(("CTBScoreUpdateCommand".to_string(), data.score_value(p)));
+            msgs.extend(self.positions());
         }
         if dead || jumping {
             return msgs;
@@ -487,15 +511,71 @@ impl Ctb {
         msgs
     }
 
+    /// A raider took this beacon.
+    pub fn stolen(&mut self, b: i64, uid: i64, map_id: i64) -> Vec<Msg> {
+        self.where_.insert(b, map_id);
+        vec![
+            (
+                "CTBBeaconCapturedCommand".to_string(),
+                json!({"userId": uid, "beaconId": b}),
+            ),
+            (
+                "CTBBeaconPositionCommand".to_string(),
+                json!({"beaconId": b, "mapId": map_id}),
+            ),
+        ]
+    }
+
+    /// The raider's beacon goes home; `scorer`: the company it was delivered for.
+    pub fn back_home(
+        &mut self,
+        data: &CtbData,
+        p: &mut Profile,
+        rng: &mut Random,
+        (b, uid): (i64, i64),
+        scorer: Option<i64>,
+        now: f64,
+    ) -> Vec<Msg> {
+        self.where_.insert(b, 0);
+        let mut msgs = vec![
+            (
+                "CTBBeaconReleasedCommand".to_string(),
+                json!({"userId": uid, "beaconId": b}),
+            ),
+            (
+                "CTBBeaconPositionCommand".to_string(),
+                json!({"beaconId": b, "mapId": 0}),
+            ),
+        ];
+        if let Some(c) = scorer {
+            data.ensure(p, rng, now);
+            data.bump(p, c);
+            msgs.push(("CTBScoreUpdateCommand".to_string(), data.score_value(p)));
+        }
+        msgs
+    }
+
     /// `hero_killed`: a carrier who dies loses the beacon.
     pub fn hero_killed(&mut self, p: &mut Profile) -> Vec<Msg> {
         self.drop(p)
     }
+}
 
-    /// The slow the carrier suffers (`carrier_slow`), applied when the status effects are wired.
-    pub fn carrier_slow(&self, data: &CtbData) -> Option<f64> {
-        self.carrying.map(|_| data.carrier_slow())
+/// `raiders_company`: the company of a simulated delivery, by how many of its bots could steal a beacon now; without bots, any.
+fn deliverer(thieves: Option<[i64; 3]>, rng: &mut Random) -> Option<i64> {
+    let Some(n) = thieves else {
+        return Some(COMPANIES[rng.randint(0, COMPANIES.len() as i64 - 1) as usize]);
+    };
+    let total: i64 = n.iter().sum();
+    if total == 0 {
+        return None;
     }
+    let mut x = rng.random() * total as f64;
+    let pick = COMPANIES.into_iter().zip(n).find(|(_, n)| {
+        x -= *n as f64;
+        x < 0.0
+    });
+    Some(pick.map_or(COMPANIES[2], |p| p.0))
 }
 
 #[cfg(test)]
@@ -581,7 +661,7 @@ mod tests {
         ctb.attach(&data, true, &mut p, &mut rng, 2, 1001.5);
         // Delivered in 1-2's zone for the beacon of the pilot's colour: beacon(1, 2) = 112.
         let delivered = ctb.tick(
-            &data, true, &mut p, &mut rng, 2, 4500.0, 9500.0, 1002.0, 250.0, false, false,
+            &data, true, &mut p, &mut rng, 2, 4500.0, 9500.0, 1002.0, 250.0, false, false, None,
         );
         assert_eq!(
             names(&delivered),

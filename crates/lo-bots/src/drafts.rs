@@ -73,6 +73,23 @@ impl Crowd {
         out
     }
 
+    /// The bots of a match a player joins: they play on with the player, once the match is confirmed (`drop_match`).
+    pub fn playing(&self, key: &LobbyKey, now: f64) -> Vec<Pilot> {
+        let runs = self.lobbies.iter();
+        let mut runs = runs.filter(|l| l.0 == *key && l.1.running.is_some());
+        let teams = runs.next().map(|l| l.1.teams.as_slice());
+        let all = teams.unwrap_or_default().iter().flat_map(|t| &t.1);
+        all.filter(|i| self.bots[**i].online && self.bots[**i].dead_until <= now)
+            .map(|i| self.pilot(*i))
+            .collect()
+    }
+
+    /// The bots' match that began then goes on as a player's.
+    pub fn drop_match(&mut self, key: &LobbyKey, start: f64) {
+        let same = |l: &crate::matches::Lobby| l.running.as_ref().is_some_and(|r| r.start == start);
+        self.lobbies.retain(|l| l.0 != *key || !same(&l.1));
+    }
+
     /// `pick_bots`: who comes next into a player's queue: the pilots of the band, then those of the nearest levels.
     pub fn pick_pilot_for(
         &mut self,

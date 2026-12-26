@@ -310,6 +310,8 @@ def side(kind, base, guest):
             keep['map'] = d['position']['mapId']
             p.steps.append(('save of %s' % n, p.mask(keep)))
         log = open(os.path.join(r.logs, 'gs.log'), encoding='utf8').read().splitlines()
+        if os.environ.get('MODE_DUMP'):
+            open('%s.%s.log' % (os.environ['MODE_DUMP'], kind), 'w', encoding='utf8').write('\n'.join(log))
         want = re.compile(LOGGED, re.I)
         p.steps.append(('gs.log', p.mask([l[9:] for l in log if want.search(l) and 'connection closed' not in l and '->' not in l[9:12] and '<-' not in l[9:12]])))
     except Exception:

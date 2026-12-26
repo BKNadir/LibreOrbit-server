@@ -125,11 +125,11 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 
 | Module | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
-| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes, capacités et objets actifs faits ; tactiques de Team Deathmatch faites ; autres tactiques d'équipe, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
+| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes, capacités et objets actifs faits ; tactiques d'équipe faites ; escortes, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
 | `pilot/` (26 fichiers) | 4 472 | **hors périmètre** (décision du 25/12/2026) : le mode auto sera fait dans LibreOrbit-client | — | — |
 
 Les bots sont des clients internes (mêmes messages que le réseau, sans socket) ; le LLM reste optionnel et
-désactivé. Ils débloquent TDM, Sector Control et les raids.
+désactivé. Team Deathmatch et Sector Control se jouent contre eux ; restent les raids.
 
 ## 6. Fin
 

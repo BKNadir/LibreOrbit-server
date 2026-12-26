@@ -165,6 +165,10 @@ pub struct Hub {
     pub(crate) bots: Mutex<Option<crate::bots::Orders>>,
     /// The bots' own matches in Team Deathmatch, for the players' lobbies.
     pub(crate) matches: Mutex<lo_game::deathmatch::Rows>,
+    /// The same in Sector Control.
+    pub(crate) sectors: Mutex<lo_game::deathmatch::Rows>,
+    /// The bots of each company that could steal a beacon now; `None` without bots.
+    pub(crate) thieves: Mutex<Option<[i64; 3]>>,
 }
 
 impl Hub {
@@ -179,6 +183,8 @@ impl Hub {
             failed: Mutex::default(),
             bots: Mutex::default(),
             matches: Mutex::default(),
+            sectors: Mutex::default(),
+            thieves: Mutex::default(),
         }
     }
 

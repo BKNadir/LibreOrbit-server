@@ -2,11 +2,12 @@
 //! bonus. The ball itself is an alien on the map (`managed`); the session steers it from the damage of the last
 //! seconds and drops the prize boxes at the goal.
 //!
-//! Not ported yet: the bot pilots' hits (`bot/tactics.py`) and Space Cup's Mayhem boxes (`mayhem`).
+//! The bots play too: `lo-bots`, `ship/tactics/beacon.rs`.
 
 use crate::bundles::Msg;
 use crate::event_calendar::EventCalendar;
 use crate::map_links::MapLinks;
+use lo_core::pyrandom::Random;
 use lo_data::GameData;
 use lo_save::Profile;
 use serde_json::{Map, Value, json};
@@ -72,8 +73,40 @@ impl SpaceballData {
         self.d["npc"].as_str().unwrap_or("spaceball")
     }
 
-    /// `model`: summer/winter/standard by the month (Space Cup's football look is not ported).
-    pub fn model(&self, now: f64) -> String {
+    /// `space_cup`: the match is Space Football.
+    pub fn space_cup(&self, cal: &EventCalendar, now: f64) -> bool {
+        let event = self.d["mayhem"]["event"].as_str();
+        event.is_some_and(|e| cal.is_active(e, now))
+    }
+
+    /// The scorers' Mayhem boxes during Space Cup: their kind, how long they last, and for each its place around the goal and its one item.
+    #[allow(clippy::type_complexity)]
+    pub fn mayhem(&self, rng: &mut Random) -> (String, f64, Vec<((f64, f64), (String, i64))>) {
+        let m = &self.d["mayhem"];
+        let (count, radius) = (i(&m["count"]), m["radius"].as_f64().unwrap_or(0.0));
+        let rows = m["contents"].as_array().cloned().unwrap_or_default();
+        let items: Vec<(String, i64)> = rows
+            .iter()
+            .map(|r| (r[0].as_str().unwrap_or("").to_string(), i(&r[1])))
+            .collect();
+        let weights: Vec<f64> = rows.iter().map(|r| r[2].as_f64().unwrap_or(0.0)).collect();
+        let boxes = rng
+            .choices(&items, &weights, count.max(0) as usize)
+            .into_iter()
+            .enumerate();
+        let boxes = boxes.map(|(n, item)| {
+            let a = std::f64::consts::TAU * (n as f64 + 0.5) / count as f64;
+            ((a.cos() * radius, a.sin() * radius), item)
+        });
+        let kind = m["box"].as_str().unwrap_or("").to_string();
+        (kind, m["life_sec"].as_f64().unwrap_or(0.0), boxes.collect())
+    }
+
+    /// `model`: the football of Space Cup, else by the month.
+    pub fn model(&self, cal: &EventCalendar, now: f64) -> String {
+        if self.space_cup(cal, now) {
+            return self.d["mayhem"]["model"].as_str().unwrap_or("").to_string();
+        }
         let month = lo_core::pytime::localtime(now as i64)
             .map(|t| {
                 use chrono::Datelike;
@@ -358,6 +391,21 @@ mod tests {
         assert_eq!(sb.lead(13.0, 10.0), (1, 3));
         // Outside the window: no owner.
         assert_eq!(sb.lead(25.0, 10.0), (0, 0));
+    }
+
+    #[test]
+    fn a_mayhem_box_holds_one_item() {
+        let d = json!({"mayhem": {"count": 10, "radius": 250, "box": "MAYHEM_BOX", "life_sec": 120,
+                                  "contents": [["currency_uridium", 1500, 15], ["never", 1, 0]]}});
+        let (kind, life, boxes) = SpaceballData { d }.mayhem(&mut Random::new(3));
+        assert_eq!(
+            (kind.as_str(), life, boxes.len()),
+            ("MAYHEM_BOX", 120.0, 10)
+        );
+        for ((x, y), item) in boxes {
+            assert!((x.hypot(y) - 250.0).abs() < 1e-6);
+            assert_eq!(item, ("currency_uridium".to_string(), 1500));
+        }
     }
 
     #[test]

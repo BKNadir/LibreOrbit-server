@@ -171,11 +171,13 @@ impl Crowd {
             chance *= 1.0 - s.evasion;
         }
         let hit = body.r.random() < chance;
+        // Sector Control: a company behind hits harder
+        let behind = self.underdog(i);
         let b = &self.bots[i];
         let bot = ship.filter(|_| self.uids.contains_key(&(target as i64)));
         let taken = bot.map_or(1.0, |s| (1.0 + s.laser_taken).max(0.0));
         let damage = if hit {
-            let k = b.ability_shots(body, "laser", now) * taken;
+            let k = b.ability_shots(body, "laser", now) * taken * (1.0 + behind);
             let dealt = b.salvo_damage(ammo, pvp, lab, body.r.uniform(0.0, 1.0)) as f64 * k;
             body.leech(&catalog, (dealt / taken.max(0.05)) as i64, now);
             (dealt * worn) as i64
