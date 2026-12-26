@@ -1814,6 +1814,23 @@ Vérification : `crates/lo-bots/tests/society.rs` (deux packs et un joueur qui i
 graines : 70 bots, 4 400 pas, identiques) et `tools/bots_diff/group_compare.py` (un vrai joueur invite des bots et combat avec eux sur les
 deux serveurs : fenêtre du groupe identique ; les tirages diffèrent, donc le reste est compté).
 
+### Clans des bots (`clan_actions` et `diplomacy` de `bot/society.py`, `bot/clan_management.py`)
+
+`lo-bots::society::clans` : fonder un clan (nom et sigle), postuler, répondre aux candidatures, payer la taxe, faire et accepter des offres de
+diplomatie, partir. `society::clan_management` : les cinq grades et leurs droits, le rôle de chacun, la description, les nouvelles, la taxe,
+les versements de la semaine, les demandes d'argent dans le tchat du clan, les exclusions, la passation et la fin d'un clan. Dans le clan d'un
+joueur, un bot ne fait que ce que son grade permet.
+
+Les bots passent par les mêmes demandes et le même registre (`lo-game::clan::Book`) que les joueurs, grâce à `Society::clans` ; `lo-net::bots`
+transmet les nouvelles dans les deux sens (`Hub::bot_people`, `Hub::bot_clans`). Leur clan et leur sigle sont sur leurs vaisseaux, dans la
+fenêtre de groupe et dans le tchat. En solo, les clans sont gardés dans le dossier du pack (`clans.json`), comme dans OpenOrbit.
+
+Reste : les stations de clan des bots (`bot/clan_stations.py`, champ `cbs`, ordres de clan) et les promesses faites dans le tchat.
+
+Vérification : `crates/lo-bots/tests/society.rs` (45 bots et un joueur qui fonde, postule, accepte, négocie et part ; registre des clans
+identique, aussi avec cinq autres tirages) et `tools/bots_diff/clan_compare.py` (un vrai joueur entre dans un clan de bots et en repart sur les deux
+serveurs : listes, sigles et grades identiques ; les tirages diffèrent, donc le reste est compté).
+
 ### Canons à particules et Singularity Drive du joueur (`particle.py`, classe `Shot`)
 
 `lo-net::particles` : choix et tir d'un slug ou d'un GSP depuis la barre, refus notés dans le journal, recharges des groupes 60 et 61, tir

@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **73 complets**, 39 partiels,
+- Modules Python : **73 complets**, 40 partiels,
   19 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -600,7 +600,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `bot/builds.py` | 225 | lo-bots::builds (hangar, vaisseaux de rôle, achats ; `economy.rs`) et lo-bots::society::groups (profils d'équipe, rôles, recrutement ; `crates/lo-bots/tests/society.rs`) |
 | [ ] | `bot/catalog.py` | 337 | à porter |
 | [ ] | `bot/chat_engine.py` | 761 | à porter |
-| [ ] | `bot/clan_management.py` | 575 | à porter |
+| [~] | `bot/clan_management.py` | 575 | lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste les stations |
 | [ ] | `bot/clan_orders.py` | 291 | à porter |
 | [ ] | `bot/clan_stations.py` | 510 | à porter |
 | [ ] | `bot/dostats.py` | 93 | à porter |
@@ -649,7 +649,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les appels à l'aide et les compagnons de porte |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
-| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis (`crates/lo-bots/tests/society.rs`) ; reste clans, enchères, courrier |
+| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste enchères, courrier |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
 | [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **112 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 73 modules complets sur 131)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **111 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 73 modules complets sur 132)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

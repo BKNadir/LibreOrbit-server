@@ -4,7 +4,7 @@ use crate::multiplayer::Hub;
 use crate::player::{Kind, Player};
 use crate::{FromMap, Session};
 use lo_game::bundles::Msg;
-use lo_game::clan::{self, Book, Cx, Notice, Person};
+use lo_game::clan::{self, Book, Cx, Notice, People};
 use lo_game::mail::{Addressee, Letter};
 use lo_game::ranks;
 use lo_save::Profile;
@@ -51,13 +51,11 @@ impl crate::Game {
 
 impl Player {
     /// The save and the clans' records together, with everything a clan request reads.
-    fn with_clans<R>(
+    pub(crate) fn with_clans<R>(
         &self,
-        people: Vec<Person>,
+        people: People,
         f: impl FnOnce(&mut Book, &Cx, &mut Profile) -> R,
     ) -> R {
-        let log = |s: &str| self.log(s);
-        let built = self.stations_by_clan();
         let mut p = self.lock();
         let settings = p.path.parent().map(|d| d.join("web_settings.json"));
         let lang = settings
@@ -65,20 +63,32 @@ impl Player {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .and_then(|d| Some(d["lang"].as_str()?.split('_').next()?.to_lowercase()))
             .unwrap_or_default();
+        self.with_book(people, &lang, |book, cx| f(book, cx, &mut p))
+    }
+
+    /// The clans' records, for a request without a player's save.
+    pub(crate) fn with_book<R>(
+        &self,
+        people: People,
+        lang: &str,
+        f: impl FnOnce(&mut Book, &Cx) -> R,
+    ) -> R {
+        let log = |s: &str| self.log(s);
+        let built = self.stations_by_clan();
         let cx = Cx {
             shop: &self.shop,
             items: &self.items,
             links: &self.links,
             settings: &self.settings,
             cbs: &self.cbs_assets,
-            lang: &lang,
+            lang,
             multiplayer: self.cfg.multiplayer,
             built,
             people,
             now: lo_core::pytime::now(),
             log: &log,
         };
-        f(&mut self.clans(), &cx, &mut p)
+        f(&mut self.clans(), &cx)
     }
 
     /// The clan rooms of the chat (`Clan.rooms`).
@@ -117,9 +127,13 @@ impl Hub {
         all
     }
 
-    fn people(&self) -> Vec<Person> {
+    pub(crate) fn people(&self) -> People {
         let all = self.everyone();
-        all.iter().map(|x| clan::person(&x.lock())).collect()
+        let bots = self.bot_people.lock().unwrap_or_else(|e| e.into_inner());
+        People {
+            bots: bots.clone(),
+            players: all.iter().map(|x| clan::person(&x.lock())).collect(),
+        }
     }
 
     /// The player with this pilot name (`community.find`).
@@ -130,9 +144,15 @@ impl Hub {
     }
 
     /// The clan changes reach the others: through their session, or straight into the save of someone without one.
-    fn tell_clans(&self, notices: Vec<(String, Notice)>) {
+    pub(crate) fn tell_clans(&self, notices: Vec<(String, Notice)>) {
         for (who, n) in notices {
             let Some(x) = self.find_name(&who) else {
+                let bots = self.bot_people.lock();
+                let bots = bots.unwrap_or_else(|e| e.into_inner()).clone();
+                if bots.iter().any(|b| b.key == who) && !matches!(n, Notice::Copy { .. }) {
+                    let mut all = self.bot_clans.lock().unwrap_or_else(|e| e.into_inner());
+                    all.push((who, n));
+                }
                 continue;
             };
             if let Err(n) = x.tell(FromMap::Clan(n))
@@ -186,7 +206,7 @@ impl Hub {
 impl Session {
     /// At login the save's copy of the clan meets the main record.
     pub(crate) fn clan_login(&mut self) {
-        self.game.with_clans(Vec::new(), |book, cx, p| {
+        self.game.with_clans(People::default(), |book, cx, p| {
             book.bind(p, cx.now, cx.log);
         });
         self.clan_rooms = Player::clan_rooms(&self.game.lock());
@@ -303,7 +323,7 @@ impl Session {
     pub(crate) fn clan_renamed(&mut self, old: &str, name: &str) {
         let out = self
             .game
-            .with_clans(Vec::new(), |book, _, p| book.renamed(old, name, p));
+            .with_clans(People::default(), |book, _, p| book.renamed(old, name, p));
         self.hub.tell_clans(out.notices);
     }
 

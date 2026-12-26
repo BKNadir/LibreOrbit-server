@@ -190,7 +190,7 @@ fn split_words(name: &str) -> Vec<String> {
     out
 }
 
-fn swap_letters(s: &str, r: &mut Random) -> String {
+pub(crate) fn swap_letters(s: &str, r: &mut Random) -> String {
     if r.random() < 0.2 {
         return s
             .chars()
@@ -210,6 +210,17 @@ fn swap_letters(s: &str, r: &mut Random) -> String {
         }
     }
     out
+}
+
+/// The name of a clan between two of the usual signs.
+pub(crate) fn wrapped(s: &str, r: &mut Random) -> String {
+    let (_, on, last) = r.choices(&WRAPS[..8], &WRAPS.map(|w| w.0)[..8], 1)[0];
+    format!("{on}{s}{last}")
+}
+
+/// What looks like this capital letter.
+pub(crate) fn lookalikes(c: char) -> Option<&'static str> {
+    UPPER.iter().find(|(l, _)| *l == c).map(|(_, s)| *s)
 }
 
 pub fn to_cyrillic(s: &str) -> String {

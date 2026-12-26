@@ -9,15 +9,15 @@ use crate::inventory;
 use lo_save::Profile;
 use serde_json::{Value, json};
 
-const FOUNDING_COST: i64 = 300_000;
+pub const FOUNDING_COST: i64 = 300_000;
 const COMPANY_CHANGE_COST: i64 = 5000;
 /// Not returned on acceptance, refunded otherwise.
-const APPLICATION_FEE: i64 = 1500;
-const MAX_TAX: i64 = 5;
+pub const APPLICATION_FEE: i64 = 1500;
+pub const MAX_TAX: i64 = 5;
 /// The share of a payout that is lost, in percent.
-const PAYOUT_FEE: i64 = 10;
+pub const PAYOUT_FEE: i64 = 10;
 /// A war declaration: credits from the treasury, wars at once, days.
-const WAR_COST: i64 = 500_000;
+pub const WAR_COST: i64 = 500_000;
 const MAX_WARS: usize = 20;
 const WAR_DAYS: f64 = 10.0;
 const RIGHTS: [&str; 13] = [
@@ -64,7 +64,8 @@ fn res(key: &str) -> String {
     format!(":res:{key}")
 }
 
-fn thousands(n: i64) -> String {
+/// `{:,}`.
+pub fn thousands(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -103,7 +104,7 @@ fn next_id(k: &mut Value) -> i64 {
 }
 
 /// `Clan.right`: the leader has all of them.
-fn right(k: &Value, me: &str, right: &str) -> bool {
+pub fn right(k: &Value, me: &str, right: &str) -> bool {
     if text(k, "leader") == me {
         return true;
     }
@@ -225,13 +226,13 @@ fn has_request(k: &Value, from: i64, to: i64) -> bool {
 
 impl Book {
     /// `valid_tag`: 1-4 letters, digits or `-_.!?*+`, not the chat moderators' tag.
-    fn valid_tag(tag: &str) -> bool {
+    pub fn valid_tag(tag: &str) -> bool {
         let fine = |c: char| c.is_alphanumeric() || "-_.!?*+".contains(c);
         (1..=4).contains(&tag.chars().count()) && tag.chars().all(fine) && !is_reserved(tag)
     }
 
     /// Another clan has this name or tag (`taken`) -> the text key.
-    fn taken(&self, name: &str, tag: &str, skip: i64) -> Option<&'static str> {
+    pub fn taken(&self, name: &str, tag: &str, skip: i64) -> Option<&'static str> {
         let low = |s: &str| s.trim().to_lowercase();
         self.clans
             .iter()
@@ -461,7 +462,7 @@ impl Book {
                 )
             }
             "FoundClanRequest" => Some(self.found(cx, p, f)),
-            "ApplyClanRequest" => Some(self.apply(cx, p, f)),
+            "ApplyClanRequest" => Some(self.apply(cx, p, f, false)),
             "DeleteClanApplyRequest" => Some(self.withdraw(cx, p, int(f, "applyId"))),
             "ClanApplyInfoListRequest" => {
                 let k = own.and_then(|id| self.get(id));
@@ -607,7 +608,8 @@ impl Book {
         out
     }
 
-    fn apply(&mut self, cx: &Cx, p: &mut Profile, f: &Value) -> Out {
+    /// `beyond`: even when the clan is full, as the bots do.
+    pub fn apply(&mut self, cx: &Cx, p: &mut Profile, f: &Value, beyond: bool) -> Out {
         let (me, id) = (pilot_key(p), int(f, "clanId"));
         let reply = |ok: bool, key: &str, aid: i64| {
             let credits = if ok { APPLICATION_FEE } else { 0 };
@@ -628,7 +630,7 @@ impl Book {
             Some("err_clan_apply")
         } else if company != 0 && company != pilot(p, "factionId") {
             Some("err_clan_other_fractionID")
-        } else if c.is_some_and(|c| Self::is_full(c, cx.settings)) {
+        } else if !beyond && c.is_some_and(|c| Self::is_full(c, cx.settings)) {
             Some("err_clan_full")
         } else {
             None

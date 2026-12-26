@@ -461,7 +461,7 @@ impl crate::bot::Bot {
             level: self.level(),
             company: self.company(),
             clan: self.int("clan"),
-            tag: String::new(),
+            tag: self.social.clan_tag.clone(),
             ship: self.ship().to_string(),
             health: [hp as i64, v.hp as i64, shield as i64, v.shield as i64],
             map: self.map(),

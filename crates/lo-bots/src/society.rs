@@ -1,7 +1,9 @@
 //! The bots among the pilots of the server (`bot/society.py`): who they meet, their groups and what a group's leader says.
 //!
-//! Not ported yet: clans, auction and mail.
+//! Not ported yet: auction and mail.
 
+mod clan_management;
+pub mod clans;
 mod friends;
 mod groups;
 pub mod orders;
@@ -90,6 +92,7 @@ pub struct Person {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     Group,
+    Clan,
 }
 
 /// Something a bot writes when the time comes.
@@ -116,6 +119,10 @@ pub struct Social {
     /// A rest from its group's order.
     pub(crate) break_until: f64,
     pub(crate) break_told: bool,
+    pub(crate) clan_tag: String,
+    /// Paid with its applications to clans, by the clan's id.
+    pub(crate) fees: Value,
+    pub(crate) left_clan_at: f64,
 }
 
 impl Bot {
@@ -137,6 +144,7 @@ impl Crowd {
     pub(crate) fn social_tick(&mut self, now: f64) {
         self.hear_news(now);
         self.hear_contacts();
+        self.hear_clans(now);
         let full = now - self.social_at >= LOOK_SEC;
         if full {
             self.social_at = now;
@@ -160,6 +168,9 @@ impl Crowd {
             }
             if self.may("group") {
                 self.party(i, now);
+            }
+            if self.may("clan") {
+                self.clan_round(i, now);
             }
         }
     }
@@ -229,11 +240,22 @@ impl Crowd {
             if !self.bots[l.bot].online {
                 continue;
             }
-            let squad = self.society.squad(self.bots[l.bot].uid());
-            let said = json!({"channel": "group", "text": l.text, "recipient": null});
+            let b = &self.bots[l.bot];
+            let (name, room) = match l.channel {
+                Channel::Group => {
+                    let squad = self.society.squad(b.uid());
+                    let room = squad.map(|s| format!("/room/group/group_{}/", s.id));
+                    ("group", room)
+                }
+                Channel::Clan => {
+                    let clan = b.has_clan().then_some(b.int("clan"));
+                    ("clan", clan.map(|c| format!("/room/clan/{c}/")))
+                }
+            };
+            let said = json!({"channel": name, "text": l.text, "recipient": null});
             self.bots[l.bot].event_at("said", now, said);
-            if let Some(s) = squad {
-                out.push((l.bot, format!("/room/group/group_{}/", s.id), l.text));
+            if let Some(room) = room {
+                out.push((l.bot, room, l.text));
             }
         }
         out

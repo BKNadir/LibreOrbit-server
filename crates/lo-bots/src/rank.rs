@@ -70,6 +70,11 @@ impl Crowd {
             n += 1;
             above += usize::from(*p >= own);
         }
+        self.rank_at(own, above, n)
+    }
+
+    /// The rank for these points, with so many of the company's `n` pilots above.
+    fn rank_at(&self, own: f64, above: usize, n: usize) -> i64 {
         let ranks = &self.pack.catalog.ranks;
         let place = place_rank(&ranks["ranks"], above, n);
         if !self.pack.catalog.settings.switch("level_rank_threshold") {
@@ -78,6 +83,25 @@ impl Crowd {
         let steps = list(&ranks["thresholds"]);
         let reached = steps.iter().filter(|t| own >= number(t)).count();
         place.min(reached.max(1) as i64)
+    }
+
+    /// Everyone's rank at once.
+    pub fn rank_all(&mut self, players: &[(i64, f64)]) {
+        let bots = self.bots.iter().filter(|b| b.registered());
+        let mut all: Vec<(i64, f64, i64, usize)> = bots
+            .map(|b| (b.company(), b.rank_points(), b.uid(), b.slot))
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+        let mut ranks = vec![1; self.bots.len()];
+        for company in all.chunk_by(|a, b| a.0 == b.0) {
+            let own = players.iter().filter(|p| p.0 == company[0].0);
+            let own: Vec<f64> = own.map(|p| p.1).collect();
+            for (i, (_, points, _, slot)) in company.iter().enumerate() {
+                let above = i + own.iter().filter(|p| *p >= points).count();
+                ranks[*slot] = self.rank_at(*points, above, company.len() + own.len());
+            }
+        }
+        self.ranks = ranks;
     }
 }
 

@@ -7,11 +7,16 @@ use common::{World, check, num};
 use lo_bots::crowd::{Crowd, Society};
 use lo_bots::society::{Ask, News, Order, Person, Squad, Task};
 use lo_core::pyrandom::Random;
+use lo_core::settings::Settings;
 use lo_data::GameData;
+use lo_game::cbs_assets::CbsAssets;
+use lo_game::clan::{self, Book, Notice};
 use lo_game::contacts::{self, Step};
 use lo_game::group::{Cx, Groups, Icons, Mate, Out, Wingman};
 use lo_game::items::ItemData;
 use lo_game::map_links::MapLinks;
+use lo_game::shop::Shop;
+use lo_save::Profile;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
@@ -26,10 +31,121 @@ struct Server {
     /// The player's contacts, and what their requests mean to the bots.
     contacts: Value,
     asked: Vec<(i64, Step, String)>,
+    clans: Office,
     now: f64,
 }
 
+/// The clans' records, with the player's save.
+struct Office {
+    book: Book,
+    save: Profile,
+    shop: Shop,
+    settings: Settings,
+    cbs: CbsAssets,
+    told: Vec<(String, Notice)>,
+    /// The bots as the last request saw them.
+    bots: Arc<Vec<clan::Person>>,
+}
+
 impl Server {
+    fn at_clans<R>(&mut self, f: impl FnOnce(&mut Book, &clan::Cx, &mut Profile) -> R) -> R {
+        let o = &mut self.clans;
+        let cx = clan::Cx {
+            shop: &o.shop,
+            items: &self.items,
+            links: &self.links,
+            settings: &o.settings,
+            cbs: &o.cbs,
+            lang: "en",
+            multiplayer: true,
+            built: Default::default(),
+            people: clan::People {
+                players: vec![clan::person(&o.save)],
+                bots: o.bots.clone(),
+            },
+            now: self.now,
+            log: &|_| {},
+        };
+        f(&mut o.book, &cx, &mut o.save)
+    }
+
+    /// The player in the clan window.
+    fn clan_act(&mut self, what: &str, x: i64) {
+        self.at_clans(|book, cx, p| book.bind(p, cx.now, cx.log));
+        let all: Vec<i64> = self
+            .clans
+            .book
+            .all()
+            .iter()
+            .map(|k| k["id"].as_i64().unwrap())
+            .collect();
+        let other = all.get(x as usize % all.len().max(1)).copied();
+        let mine = self.clans.book.of(&self.clans.save).cloned();
+        let ids = |f: &str| -> Vec<Value> {
+            let all = mine
+                .as_ref()
+                .and_then(|k| k[f].as_array())
+                .into_iter()
+                .flatten();
+            all.map(|a| a["id"].clone()).collect()
+        };
+        let requests: Vec<(&str, Value)> = match what {
+            "found" => vec![(
+                "FoundClanRequest",
+                json!({"clanTag": format!("P{x}"), "clanName": format!("Players {x}"), "clanDescription": "pvp"}),
+            )],
+            "apply" => other
+                .map(|c| ("ApplyClanRequest", json!({"clanId": c, "message": "hello"})))
+                .into_iter()
+                .collect(),
+            "accept" => ids("applications")
+                .into_iter()
+                .map(|a| ("ApplyAcceptRequest", json!({"applyId": a})))
+                .collect(),
+            "decline" => ids("applications")
+                .into_iter()
+                .map(|a| ("ApplyDeclineRequest", json!({"applyId": a})))
+                .collect(),
+            "offer" if mine.is_some() => vec![(
+                "ClanNewDiplomacyRequest",
+                json!({"diploClanID": other, "diploForm": x % 4, "desc": "please"}),
+            )],
+            "treaties" => {
+                let status = if x % 3 != 0 { "allow" } else { "deny" };
+                ids("diplomacy_requests")
+                    .into_iter()
+                    .map(|a| {
+                        (
+                            "ClanEditDiploOfferRequest",
+                            json!({"diploId": a, "status": status}),
+                        )
+                    })
+                    .collect()
+            }
+            "leave_clan" if x < 12 => mine
+                .iter()
+                .map(|k| {
+                    let ends = k["leader"] == "captain";
+                    (
+                        if ends {
+                            "DeleteClanRequest"
+                        } else {
+                            "LeaveClanRequest"
+                        },
+                        json!({}),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        for (name, f) in requests {
+            let out = self.at_clans(|book, cx, p| book.handle(cx, p, name, &f));
+            self.clans
+                .told
+                .extend(out.into_iter().flat_map(|o| o.notices));
+        }
+    }
+
     fn deliver(&mut self, out: Out, own: i64) {
         for (uid, msgs) in out {
             for (name, f) in msgs.iter().filter(|_| uid != own) {
@@ -121,8 +237,27 @@ impl Society for Shared {
         })
     }
 
-    fn relation(&self, _clan: i64, _other: i64) -> i64 {
-        0
+    fn relation(&self, clan: i64, other: i64) -> i64 {
+        let s = self.0.lock().unwrap();
+        s.clans.book.relation(clan, other, s.now)
+    }
+
+    fn clans(&mut self, bots: &Arc<Vec<clan::Person>>, f: &mut dyn FnMut(&mut Book, &clan::Cx)) {
+        let mut s = self.0.lock().unwrap();
+        s.clans.bots = bots.clone();
+        s.at_clans(|book, cx, _| f(book, cx));
+    }
+
+    fn clans_told(&mut self, notices: Vec<(String, Notice)>) {
+        let mut s = self.0.lock().unwrap();
+        for (who, n) in notices {
+            assert_eq!(who, "captain");
+            s.at_clans(|book, cx, p| book.notice(cx, p, &n));
+        }
+    }
+
+    fn clan_news(&mut self) -> Vec<(String, Notice)> {
+        std::mem::take(&mut self.0.lock().unwrap().clans.told)
     }
 }
 
@@ -165,6 +300,7 @@ fn digest(crowd: &mut Crowd, i: usize, full: bool) -> Value {
         b.gear()["ship"],
         group,
         lists(&b.k["contacts"]),
+        b.k["clan"],
     ])
 }
 
@@ -233,6 +369,22 @@ fn bots_group_like_openorbits() {
             news: Vec::new(),
             contacts: Value::Null,
             asked: Vec::new(),
+            clans: {
+                let pilot = json!({"userId": me, "userName": p[1], "factionId": p[3], "clanId": 0, "clanTag": "", "level": p[2],
+                                   "credits": 5_000_000, "uridium": 0, "ep": 0, "honourPoints": 0, "dailyRank": 1});
+                let save = json!({"pilot": pilot, "position": {"mapId": p[4]}, "ships": {}, "drones": [], "items": {}, "ores": []});
+                let mut book = Book::seeded(Random::from_str_seed("book"));
+                book.restore(pack["clans"].as_array().unwrap().clone());
+                Office {
+                    book,
+                    save: Profile::from_value("player.json", save),
+                    shop: Shop::load(&data).unwrap(),
+                    settings: Settings::unbound(),
+                    cbs: CbsAssets::load(&data).unwrap(),
+                    told: Vec::new(),
+                    bots: Default::default(),
+                }
+            },
             now,
         })));
         let mut crowd = Crowd::load(
@@ -243,6 +395,7 @@ fn bots_group_like_openorbits() {
             Random::from_str_seed("crowd"),
             now,
         );
+        crowd.logos = (1..41).map(|i| format!("clan_{i:03}")).collect();
         let mut rows = pack["rows"].as_array().unwrap().iter().peekable();
         compare(&mut crowd, rows.next().unwrap(), &format!("{name}, start"));
         for (n, dt) in pack["steps"].as_array().unwrap().iter().enumerate() {
@@ -293,6 +446,23 @@ fn bots_group_like_openorbits() {
                             }
                         }
                     }
+                    what @ ("found" | "apply" | "accept" | "decline" | "offer" | "treaties"
+                    | "leave_clan") => {
+                        // earlier than the round: it looks again
+                        let bots = crowd.clan_people(now - 3.0);
+                        let mut s = server.0.lock().unwrap();
+                        s.clans.bots = bots;
+                        s.clan_act(what, x);
+                    }
+                    "help" => {
+                        let other = crowd.bots[x as usize].name().to_string();
+                        let kind = if x % 3 != 0 { "helped_me" } else { "killed_me" };
+                        for b in crowd.bots.iter_mut().skip(x as usize).take(6) {
+                            b.memory.event("Captain", kind, now, 1.0);
+                            let kind = if x % 2 != 0 { "helped_me" } else { "killed_me" };
+                            b.memory.event(&other, kind, now, 3.0);
+                        }
+                    }
                     "map" => server.0.lock().unwrap().player.map = x,
                     _ => {
                         if let Some(squad) = squad {
@@ -312,6 +482,10 @@ fn bots_group_like_openorbits() {
             crowd.tick(now);
             if rows.peek().is_some_and(|r| num(&r[0]) <= now) {
                 let row = rows.next().unwrap();
+                if let Some(clans) = row.get(2) {
+                    let own = json!(server.0.lock().unwrap().clans.book.all());
+                    check(&own, clans, &format!("{name}, tick {n}, the clans"));
+                }
                 compare(&mut crowd, row, &format!("{name}, tick {n}"));
             }
         }
@@ -321,6 +495,15 @@ fn bots_group_like_openorbits() {
             &pack["contacts"],
             &format!("{name}, the player's contacts"),
         );
+        {
+            let s = server.0.lock().unwrap();
+            let clans = json!(s.clans.book.all());
+            check(&clans, &pack["last"], &format!("{name}, the clans"));
+            for k in ["credits", "clanId", "clanTag"] {
+                let own = &s.clans.save.d["pilot"][k];
+                check(own, &pack["pilot"][k], &format!("{name}, the player's {k}"));
+            }
+        }
         for (i, end) in pack["end"].as_array().unwrap().iter().enumerate() {
             check(
                 &record(crowd.bots[i].save()),

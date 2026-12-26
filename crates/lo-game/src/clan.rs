@@ -12,7 +12,10 @@ pub(crate) mod book;
 mod requests;
 mod texts;
 
-pub use book::{Book, Person, live, person, pilot_key};
+pub use book::{Book, Person, live, payout_limit, person, pilot_key, stamp};
+pub use requests::{
+    APPLICATION_FEE, FOUNDING_COST, MAX_TAX, PAYOUT_FEE, WAR_COST, right, thousands,
+};
 
 use crate::bundles::Msg;
 use crate::cbs_assets::CbsAssets;
@@ -74,6 +77,28 @@ pub fn is_handled(name: &str) -> bool {
     REQUESTS.contains(&name) || name == "ClanBattleStationInfoRequest"
 }
 
+/// The pilots on the server.
+#[derive(Default)]
+pub struct People {
+    pub players: Vec<Person>,
+    pub bots: std::sync::Arc<Vec<Person>>,
+}
+
+impl People {
+    pub fn iter(&self) -> impl Iterator<Item = &Person> {
+        self.players.iter().chain(self.bots.iter())
+    }
+}
+
+impl From<Vec<Person>> for People {
+    fn from(players: Vec<Person>) -> People {
+        People {
+            players,
+            bots: Default::default(),
+        }
+    }
+}
+
 /// What a request needs besides the book and the pilot's save.
 pub struct Cx<'a> {
     pub shop: &'a Shop,
@@ -87,7 +112,7 @@ pub struct Cx<'a> {
     /// A multiplayer server's built Clan Battle Stations: clan -> `Name (map)`.
     pub built: std::collections::HashMap<i64, Vec<String>>,
     /// Everyone on the server, read just before the request (the asking pilot included).
-    pub people: Vec<Person>,
+    pub people: People,
     pub now: f64,
     pub log: &'a dyn Fn(&str),
 }

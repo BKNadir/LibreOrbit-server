@@ -23,6 +23,7 @@ use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
 use lo_core::{EntityId, Layout, PlayerId, pytime};
 use lo_data::GameData;
+use lo_game::clan::{Book, Cx, Notice, Person as Member};
 use lo_game::contacts::Step;
 use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
@@ -43,6 +44,8 @@ use tokio::sync::{mpsc, oneshot};
 
 const STEP: Duration = Duration::from_millis(200);
 const SAVE_SEC: f64 = 60.0;
+/// The clans' logos, in the panel's pictures.
+const LOGOS: &str = "frontend/openorbit/images/clan_logo";
 /// A laser and a rocket (`AttackTypeModule`).
 const LASER: i32 = 1;
 const ROCKET: i32 = 0;
@@ -172,6 +175,32 @@ impl Society for Server {
         std::mem::take(&mut *news)
     }
 
+    fn clans(&mut self, bots: &Arc<Vec<Member>>, f: &mut dyn FnMut(&mut Book, &Cx)) {
+        {
+            let mut all = self
+                .hub
+                .bot_people
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *all = bots.clone();
+        }
+        let people = self.hub.people();
+        self.game.with_book(people, "en", |book, cx| f(book, cx));
+    }
+
+    fn clans_told(&mut self, notices: Vec<(String, Notice)>) {
+        self.hub.tell_clans(notices);
+    }
+
+    fn clan_news(&mut self) -> Vec<(String, Notice)> {
+        let mut news = self.hub.bot_clans.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *news)
+    }
+
+    fn mail(&mut self, letter: lo_game::mail::Letter) {
+        self.hub.deliver(letter);
+    }
+
     fn died(&mut self, uid: i64, now: f64) {
         self.hub.groups().note_death(uid, now);
     }
@@ -292,7 +321,7 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<
     ));
     let mut clock = tokio::time::interval(STEP);
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let (mut second, mut saved) = (0.0, pytime::now());
+    let (mut second, mut ranked, mut saved) = (0.0, 0.0, pytime::now());
     loop {
         let order = tokio::select! {
             _ = clock.tick() => None,
@@ -319,6 +348,10 @@ async fn live(hub: Arc<Hub>, pack: PathBuf, mut orders: mpsc::UnboundedReceiver<
             second = now;
             fleet.watch(&hub);
             tokio::task::block_in_place(|| {
+                if now - ranked >= SAVE_SEC {
+                    ranked = now;
+                    fleet.crowd.rank_all(&fleet.ranked);
+                }
                 fleet.crowd.tick(now);
                 fleet.roll_call();
             });
@@ -385,7 +418,7 @@ impl Fleet {
             rivals: rivals.clone(),
         });
         let now = pytime::now();
-        let crowd = Crowd::load(
+        let mut crowd = Crowd::load(
             Arc::new(catalog),
             &package,
             &saved,
@@ -393,6 +426,17 @@ impl Fleet {
             Random::default(),
             now,
         );
+        // the bots' clans last, even without a shared file
+        if let Some(dir) = state.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        game.clans().keep_in(state.with_file_name("clans.json"));
+        let logos = std::fs::read_dir(layout.root.join(LOGOS));
+        let logos = logos.into_iter().flatten().flatten();
+        let logos =
+            logos.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".webp")?.to_string()));
+        crowd.logos = logos.collect();
+        crowd.logos.sort();
         Ok(Fleet {
             hub,
             game,
@@ -467,7 +511,7 @@ impl Fleet {
         for (i, room, text) in lines {
             let b = &self.crowd.bots[i];
             let (uid, name) = (b.uid().to_string(), b.name());
-            let user = json!({"userId": name, "id": uid, "globalId": uid, "role": "chatter", "clanTag": "",
+            let user = json!({"userId": name, "id": uid, "globalId": uid, "role": "chatter", "clanTag": b.clan_tag(),
                               "factionId": b.company().to_string(), "instanceId": "1"});
             let from = format!("bot{uid}");
             chat.broadcast(&room, &text, &from, &user).await;
@@ -541,9 +585,7 @@ impl Fleet {
             if whole {
                 let size = scene.size;
                 let new = self.crowd.sync(map, &field.grounds, size, &players, now);
-                for mut e in new {
-                    // The server's clans do not know the bots yet.
-                    e.clan = 0;
+                for e in new {
                     self.join(map, &field, e);
                 }
             }
@@ -854,7 +896,7 @@ impl Fleet {
         for (i, at, sec) in new {
             let grounds = &field.grounds;
             let mut e = self.crowd.embark(i, at, grounds, scene.size, now);
-            (e.clan, e.protection) = (0, 0.0);
+            e.protection = 0.0;
             let player = PlayerId(e.uid as u64);
             self.join(place, &field, e);
             // unlike a pilot's repair, a shot does not end it
@@ -1045,7 +1087,7 @@ impl Fleet {
         let rings: i64 = rings.filter(|r| done(r.0)).map(|r| r.1).sum();
         let (modifiers, running) = b.ability_looks(pytime::now());
         let create = json!({
-            "userId": e.uid, "typeId": b.look(), "expansionStage": stage, "clanTag": "", "userName": e.name, "x": 0, "y": 0,
+            "userId": e.uid, "typeId": b.look(), "expansionStage": stage, "clanTag": b.clan_tag(), "userName": e.name, "x": 0, "y": 0,
             "factionId": e.company, "clanId": e.clan, "dailyRank": self.crowd.rank(e.bot, &self.ranked), "warnBox": false,
             "clanDiplomacy": {"_": "ClanRelationModule", "type": 0}, "galaxyGatesDone": rings, "useSystemFont": false,
             "npc": false, "cloaked": false, "motherShipId": 0, "positionIndex": 0, "designSet": "", "modifier": modifiers,
@@ -1264,7 +1306,6 @@ impl Fleet {
         if let Some(s) = scene.ship(player) {
             (e.hp, e.shield) = (s.hp.min(e.max_hp), s.shield.min(e.max_shield));
         }
-        e.clan = 0;
         let speed = e.speed;
         field.handle.try_send(MapCmd::Speed { player, speed });
         self.protect(field, &e);
@@ -1277,10 +1318,10 @@ impl Fleet {
         let fighting = self.crowd.in_fight(i, now);
         let cloaked = self.crowd.is_cloaked(i);
         let group = self.tie(i, scene);
-        let same = |a: &Aboard| a.cloaked == cloaked && a.group == group;
+        let clan = self.crowd.bots[i].clan();
+        let same = |a: &Aboard| a.cloaked == cloaked && a.group == group && a.clan == clan;
         if self.aboard.get(&i).is_some_and(|a| !same(a)) {
-            let mut e = self.crowd.outfitted(i);
-            e.clan = 0;
+            let e = self.crowd.outfitted(i);
             self.dress(field, &e, group);
         }
         let Some(a) = self.aboard.get_mut(&i) else {
@@ -1289,7 +1330,7 @@ impl Fleet {
         let Some(ship) = scene.ship(a.player) else {
             return;
         };
-        (a.cloaked, a.group) = (cloaked, group);
+        (a.cloaked, a.group, a.clan) = (cloaked, group, clan);
         let zones = field.zones[a.company].iter();
         let stance = Stance {
             peace: zones

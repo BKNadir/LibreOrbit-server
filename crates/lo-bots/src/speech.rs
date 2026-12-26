@@ -119,6 +119,16 @@ impl Bot {
         Some(styled(&text, &style, &mut self.r, lang))
     }
 
+    /// One of its language's sentences as it is, without its style.
+    pub(crate) fn raw_phrase(&mut self, state: &str) -> Option<String> {
+        let of = |code: &str| Some(list(&language(code)?.data["templates"][state]));
+        let all = of(self.lang())
+            .filter(|a| !a.is_empty())
+            .or_else(|| of("en"))?;
+        let all = Some(all).filter(|a| !a.is_empty())?;
+        self.r.choice(all).as_str().map(str::to_string)
+    }
+
     /// The time to read, think and type.
     pub fn typing_sec(&mut self, text: &str) -> f64 {
         let reaction = crate::number(&self.k["personality"]["reaction_sec"]);

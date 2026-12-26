@@ -18,6 +18,7 @@ use crate::society::{Ask, News, Order, Person, Squad};
 use lo_core::pyjson;
 use lo_core::pyrandom::Random;
 use lo_core::pytime;
+use lo_game::clan::{Book, Cx, Notice, Person as Member};
 use lo_game::contacts::Step;
 use lo_game::group::Wingman;
 use lo_save::truthy;
@@ -84,6 +85,20 @@ pub trait Society: Send {
         Vec::new()
     }
 
+    /// The clans' records while `f` runs; `bots`: all of them, as the clans see them. Without clans nothing runs.
+    fn clans(&mut self, _bots: &Arc<Vec<Member>>, _f: &mut dyn FnMut(&mut Book, &Cx)) {}
+
+    /// What the bots' requests changed for the players.
+    fn clans_told(&mut self, _notices: Vec<(String, Notice)>) {}
+
+    /// What the players' requests changed for the bots.
+    fn clan_news(&mut self) -> Vec<(String, Notice)> {
+        Vec::new()
+    }
+
+    /// A bot's mail to players.
+    fn mail(&mut self, _letter: lo_game::mail::Letter) {}
+
     /// How many times a pilot was destroyed in the last seconds.
     fn recent_deaths(&self, _uid: i64, _sec: f64, _now: f64) -> usize {
         0
@@ -141,6 +156,14 @@ pub struct Crowd {
     pub lines: Vec<crate::society::Line>,
     /// A group -> what its player told it to do.
     pub orders: std::collections::HashMap<i64, Order>,
+    /// The real clans' tags the pack knows.
+    pub(crate) clan_tags: Vec<Value>,
+    /// The clan logos to choose from.
+    pub logos: Vec<String>,
+    /// The rank each bot shows, when it is known.
+    pub ranks: Vec<i64>,
+    /// The bots as the clans see them, and when.
+    pub(crate) people: (f64, Arc<Vec<Member>>),
     /// The last look at the invitations.
     pub(crate) social_at: f64,
     pub(crate) pack: Pack,
@@ -210,6 +233,10 @@ impl Crowd {
             cues: Vec::new(),
             lines: Vec::new(),
             orders: Default::default(),
+            clan_tags: crate::gear::list(&package["clan_tags"]).to_vec(),
+            logos: Vec::new(),
+            ranks: Vec::new(),
+            people: (-1e9, Arc::default()),
             social_at: 0.0,
             pack,
             on_map: Vec::new(),

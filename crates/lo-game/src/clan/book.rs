@@ -1,6 +1,6 @@
 //! The clans' main records and their copies in the saves.
 
-use super::{Cx, Notice, Out, int, list, num, pilot, text};
+use super::{Cx, Notice, Out, People, int, list, num, pilot, text};
 use crate::bundles::Msg;
 use crate::ranks;
 use lo_core::pyjson;
@@ -154,6 +154,57 @@ impl Book {
         }
     }
 
+    /// Without a file yet, this one from now on; the clans already known stay.
+    pub fn keep_in(&mut self, file: PathBuf) {
+        if self.file.is_some() {
+            return;
+        }
+        let mut kept = Book::open(file);
+        for k in std::mem::take(&mut self.clans) {
+            kept.clans.retain(|c| int(c, "id") != int(&k, "id"));
+            kept.clans.push(k);
+        }
+        kept.deleted.append(&mut self.deleted);
+        *self = kept;
+    }
+
+    /// Draws with this one: the same ids for the same seed.
+    pub fn seeded(rng: Random) -> Book {
+        Book {
+            rng,
+            ..Book::default()
+        }
+    }
+
+    /// These clans instead of its own.
+    pub fn restore(&mut self, clans: Vec<Value>) {
+        self.clans = clans;
+    }
+
+    pub fn all(&self) -> &[Value] {
+        &self.clans
+    }
+
+    /// The clan this pilot is a member of, whatever their save says.
+    pub fn clan_with(&self, member: &str) -> Option<&Value> {
+        self.clans.iter().find(|k| is_member(k, member))
+    }
+
+    /// `add_income`: a member's tax goes to the treasury.
+    pub fn collect(&mut self, id: i64, member: &str, credits: i64, now: f64) {
+        let today = day(now);
+        let Some(k) = self.get_mut(id) else { return };
+        k["treasury"] = json!(int(k, "treasury") + credits);
+        if text(k, "income_day") != today {
+            k["income"] = json!(0);
+            k["income_day"] = json!(today);
+        }
+        k["income"] = json!(int(k, "income") + credits);
+        if let Some(u) = k["members"].get_mut(member) {
+            u["contrib_period"] = json!(int(u, "contrib_period") + credits);
+        }
+    }
+
     pub(crate) fn save(&mut self) {
         let old = self.deleted.len().saturating_sub(DELETED_MAX);
         self.deleted.drain(..old);
@@ -196,7 +247,7 @@ impl Book {
         self.clans.iter().find(|k| int(k, "id") == id)
     }
 
-    pub(crate) fn get_mut(&mut self, id: i64) -> Option<&mut Value> {
+    pub fn get_mut(&mut self, id: i64) -> Option<&mut Value> {
         self.clans.iter_mut().find(|k| int(k, "id") == id)
     }
 
@@ -267,8 +318,13 @@ impl Book {
 
     /// `is_full`; `clan_unlimited` lifts the limit.
     pub(super) fn is_full(k: &Value, settings: &Settings) -> bool {
+        Self::nearly_full(k, settings, 0)
+    }
+
+    /// `margin`: that many places before the limit.
+    pub fn nearly_full(k: &Value, settings: &Settings, margin: usize) -> bool {
         let n = k["members"].as_object().map_or(0, Map::len);
-        !settings.switch("clan_unlimited") && n >= MAX_MEMBERS
+        !settings.switch("clan_unlimited") && n >= MAX_MEMBERS - margin
     }
 
     /// The clan's tax from earned credits (`gain`, `tax`) -> what goes to the treasury.
@@ -393,7 +449,7 @@ impl Book {
     }
 
     /// Application fees stay while the clan has not answered and when it accepted; otherwise they come back (`refund_fee`).
-    pub(super) fn refund_fee(&self, p: &mut Profile) {
+    pub fn refund_fee(&self, p: &mut Profile) {
         let me = pilot_key(p);
         let fees = p.d.get("clan_application_fees").cloned();
         let mut back = 0;
@@ -421,18 +477,28 @@ impl Book {
     }
 
     /// The connected members' numbers go into the records (`players`).
-    pub(super) fn refresh(&mut self, cx: &Cx) {
-        for x in &cx.people {
+    pub fn refresh(&mut self, cx: &Cx) {
+        for x in &cx.people.players {
             if self.of_person(x.clan, &x.key).is_some()
                 && let Some(k) = self.get_mut(x.clan)
             {
                 merge(&mut k["members"][&x.key], &x.live);
             }
         }
+        // a bot has no save: the records alone say where it is a member
+        let bots = cx.people.bots.iter().map(|x| (x.key.as_str(), &x.live));
+        let bots: HashMap<&str, &Value> = bots.collect();
+        let members = self.clans.iter_mut();
+        let members = members.filter_map(|k| k["members"].as_object_mut());
+        for (a, u) in members.flatten() {
+            if let Some(live) = bots.get(a.as_str()) {
+                merge(u, live);
+            }
+        }
     }
 
     /// `changed`: the record's version increases and the asking pilot's copy follows; the other members get a notice.
-    pub(super) fn changed(&mut self, id: i64, push: bool, p: &mut Profile, out: &mut Out) {
+    pub fn changed(&mut self, id: i64, push: bool, p: &mut Profile, out: &mut Out) {
         let me = pilot_key(p);
         let own = p.d.get("clan").map_or(0, |c| int(c, "id")) == id;
         if let Some(k) = self.get_mut(id) {
@@ -531,7 +597,7 @@ impl Book {
     }
 
     /// The clans by score, the members' user points together (`ranking`).
-    pub fn ranking(&self, people: &[Person]) -> Vec<(i64, i64)> {
+    pub fn ranking(&self, people: &People) -> Vec<(i64, i64)> {
         let online: HashMap<&str, i64> = people
             .iter()
             .map(|x| (x.key.as_str(), int(&x.live, "points")))
@@ -668,7 +734,7 @@ impl Book {
         let (me, own) = (pilot_key(p), live(p));
         let mut seen: HashSet<&str> = HashSet::from([me.as_str()]);
         let mut all: Vec<&Value> = vec![&own];
-        for x in &cx.people {
+        for x in cx.people.iter() {
             if seen.insert(&x.key) {
                 all.push(&x.live);
             }

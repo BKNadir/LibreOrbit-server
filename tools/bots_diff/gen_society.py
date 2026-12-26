@@ -1,7 +1,7 @@
 """Writes crates/lo-bots/tests/data/society.json: a pack of OpenOrbit's bots with its social life (bot/society.py) on the real groups (group.py), and a
 player of the script below who invites bots, gives orders, changes maps and leaves.
 
-Usage: TZ=Europe/Paris python3 -I gen_society.py <OpenOrbit> [--full] [--only=<pack>] [--ticks=<n>] [--from=<tick>] > society.json"""
+Usage: TZ=Europe/Paris python3 -I gen_society.py <OpenOrbit> [--full] [--only=<pack>] [--ticks=<n>] [--from=<tick>] [--seed=<text>] [--dt=<seconds>] > society.json"""
 import copy, json, os, random, sys, tempfile, threading, types
 
 sys.dont_write_bytecode = True
@@ -17,11 +17,14 @@ import event_gate, fiesta, invasion      # the last two add their gates to the f
 import community as TP, contacts as CT, group as GR, player_profile as PF
 import bot.manager as MGR, bot.brain as B, bot.catalog as K, bot.modes as MD, bot.personality as PS, bot.society as SO
 import bot.events as EV, bot.loot as LT, bot.talk as TALK, bot.weapons as WP, bot.group_orders as GO, bot.clan_stations as CBA
+import clan as KL, bot.clan_management as CMG
 import game_data as DATA
 
 FULL = '--full' in sys.argv
 ONLY = next((a[7:] for a in sys.argv if a.startswith('--only=')), None)
 TICKS = next((int(a[8:]) for a in sys.argv if a.startswith('--ticks=')), None)
+SEED = next((a[7:] for a in sys.argv if a.startswith('--seed=')), 'clans')
+DT = next((int(a[5:]) for a in sys.argv if a.startswith('--dt=')), 60)
 FROM = next((int(a[7:]) for a in sys.argv if a.startswith('--from=')), 0)
 r = random.Random('society')
 NOW = [None]
@@ -40,14 +43,29 @@ class Places(dict):
 
 
 TALK.say = lambda *a, **k: True
-CBA.sweep = lambda *a: None
+CBA.sweep = CBA.manage = lambda *a, **k: None               # the stations come later
+CBA.is_open, CBA.stations = lambda: False, lambda k: []
+CMG.logos = lambda: ['clan_%03d' % i for i in range(1, 41)]
+KL.random = random.Random()
+KL.secrets = types.SimpleNamespace(token_hex=lambda n: '%016x' % KL.random.getrandbits(8 * n))
+_handle = KL.Clan.handle
+
+
+def handle(self, name, f):                                  # everyone's numbers in the records at each request, as LibreOrbit does
+    KL.players()
+    return _handle(self, name, f)
+
+
+KL.Clan.handle = handle
+REAL = [False]
 SO.rank = lambda b: 1
 _profile = SO.profile
 
 
 def profile(b):                                             # the clans are only numbers here
     p = _profile(b)
-    p.d['pilot']['clanId'] = b.k.get('clan') or 0
+    if not REAL[0]:
+        p.d['pilot']['clanId'] = b.k.get('clan') or 0
     return p
 
 
@@ -80,15 +98,19 @@ for _n in ('bot_tick', 'fast', 'entry', 'exit'):
 B.decision = own(B.decision)
 
 
-class Player:
+class Player(PF.Profile):
     """The player of the script: a record and a session that hears."""
     def __init__(self, uid, name, level, company, game_map):
-        self.user_id, self.lock, self.dirty = uid, threading.RLock(), False
-        self.d = {'pilot': dict(userId=uid, userName=name, level=level, factionId=company, clanId=0, clanTag=''), 'ship': {}, 'position': dict(mapId=game_map, x=1000, y=1000)}
-    ship = lambda self, *a: {'lootId': 'ship_goliath'}
+        super().__init__({}, path=os.path.join(os.environ['TMPDIR'], 'player.json'), d=SO._skeleton(types.SimpleNamespace(uid=uid, name=name, company=company, game_map=game_map, k={})))
+        self.d['pilot'].update(level=level, credits=5000000)
+        self.d['position'].update(x=1000, y=1000)
+
+    save = lambda self, force=False: None
+    ship = lambda self, *a: {'lootId': 'ship_goliath', 'configs': {}, 'active_config': 1}
 
 
 def digest(b):
+    SO.update(b)                                            # the money the clans gave or took through its profile
     k = b.k
     if FULL:
         next_ = random.Random(); next_.setstate(b.r.getstate())
@@ -96,7 +118,7 @@ def digest(b):
         return dict(record(b), _events=copy.deepcopy(b.events[-6:]), _random=next_.random(), _goal=b.target and b.target.name, _group=g and [g.leader] + g.members)
     g = GR.group_of(b.uid)
     return [int(b.online), k['map'], k['level'], k['ep'], k['credits'], k['uridium'], b.target.name if b.target else None, len(b.en_route or ()),
-            k['gear']['ship'], [g.leader] + g.members if g is not None else None, lists(k.get('contacts'))]
+            k['gear']['ship'], [g.leader] + g.members if g is not None else None, lists(k.get('contacts')), k.get('clan')]
 
 
 def lists(c):
@@ -132,8 +154,25 @@ def saved(rows, now, low, high):
     return dict(version=1, t=now, bots=bots)
 
 
+KINDS = ('found', 'apply', 'apply', 'accept', 'accept', 'decline', 'offer', 'offer', 'offer', 'treaties', 'leave_clan', 'help')
 ORDERS = [dict(type='follow', map=None, aliens=[]), dict(type='farm', map=3, aliens=['71']), dict(type='farm', map=2, aliens=[]), dict(type='farm', map=None, aliens=['84', '2']),
           dict(type='free', map=None, aliens=[]), dict(type='farm', map=9, aliens=[])]
+
+
+def clans(bots, now, s):
+    """Three clans that have been there for a while, led by bots."""
+    out, free = [], [b for b in bots.values()]
+    for n, (tag, name, size, treasury) in enumerate((('WLF', 'Dark Wolves', 9, 60 * 10 ** 6), ('IRN', 'Iron Order', 7, 4 * 10 ** 6), ('ONE', 'Lonely', 1, 0))):
+        own = [free.pop(s.randrange(len(free))) for _ in range(size)]
+        date = lambda days: KL.stamp(now - days * 86400)
+        members = {b['name'].lower(): dict(name=b['name'], uid=b['uid'], rank=0, joined=date(20 if i == 0 else s.uniform(0, 30)), level=b['level'], company=b['company'], ep=b['ep'], points=0,
+                                           contrib_period=s.choice((0, 0, 5000, 90000)), no_contribution=s.choice((0, 2, 3))) for i, b in enumerate(own)}
+        for b in own:
+            b['clan'] = 501 + n
+        out.append(dict(id=501 + n, tag=tag, name=name, description='', founded=date(40), purchase=0, recruit_info=0, tax=3, treasury=treasury, treasury_log=[], ts='', company=own[0]['company'] if n else 0,
+                        clan_news=[], messages=[], ranks=[], order=1, leader=own[0]['name'].lower(), key='key%d' % n, version=1, members=members, applications=[], rejected=[], diplomacy=[], diplomacy_requests=[],
+                        income=0))
+    return out
 
 
 def packs():
@@ -163,10 +202,46 @@ def packs():
             elif s.random() < 0.4:
                 script.append([i, what, 0])
         settings = {'online_ratio': 6.0, 'permissions': calm}
-        yield name, dict(mode='normal', roster=x, settings=settings), saved(x, t, *levels), t, [5] * steps, 200, player, script
+        yield name, dict(mode='normal', roster=x, settings=settings), saved(x, t, *levels), t, [5] * steps, 200, player, script, []
+    x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=SEED, count=45))]
+    s = random.Random(SEED)
+    for p in x:
+        p['personality']['traits'].update(loyalty=s.random(), ambition=s.uniform(0.3, 1), aggression=s.random())
+    steps, t = 2500, day(2026, 10, 3, 9)
+    start = saved(x, t, 8, 16)
+    for b in start['bots'].values():                        # most of them short of money
+        b.update(credits=s.choice((20000, 60000, 300000, 700000, 30 * 10 ** 6)), uridium=s.choice((500, 20000, 600000)))
+    script = [[i, s.choice(KINDS), s.randint(0, 40)] for i in range(30, steps, 30)]
+    settings = {'online_ratio': 6.0, 'bots_per_clan': 6, 'permissions': {'auction': False, 'chat': False, 'group': False}}
+    yield 'clans', dict(mode='normal', roster=x, settings=settings, clan_tags=['TAG', 'LongTag', '[x]']), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, clans(start['bots'], t, s)
+
+
+def clan_act(y, me, what, x, now):
+    kl = KL.Clan(me, log=lambda *a: None)
+    k, all_ = kl.k, list(KL.CLANS.values())
+    if what == 'found':
+        kl.handle('FoundClanRequest', dict(clanTag='P%d' % x, clanName='Players %d' % x, clanDescription='pvp'))
+    elif what == 'apply' and all_:
+        kl.handle('ApplyClanRequest', dict(clanId=all_[x % len(all_)]['id'], message='hello'))
+    elif what in ('accept', 'decline') and k:
+        for b in list(k['applications']):
+            kl.handle('ApplyAcceptRequest' if what == 'accept' else 'ApplyDeclineRequest', dict(applyId=b['id']))
+    elif what == 'offer' and k:
+        kl.handle('ClanNewDiplomacyRequest', dict(diploClanID=all_[x % len(all_)]['id'], diploForm=x % 4, desc='please'))
+    elif what == 'treaties' and k:
+        for q in list(k['diplomacy_requests']):
+            kl.handle('ClanEditDiploOfferRequest', dict(diploId=q['id'], status='allow' if x % 3 else 'deny'))
+    elif what == 'leave_clan' and k and x < 12:
+        kl.handle('DeleteClanRequest' if k['leader'] == 'captain' else 'LeaveClanRequest', {})
+    elif what == 'help':
+        for b in y.bots[x:x + 6]:
+            b.memory.event('Captain', 'helped_me' if x % 3 else 'killed_me', now)
+            b.memory.event(y.bots[x].name, 'helped_me' if x % 2 else 'killed_me', now, multiplier=3)
 
 
 def act(y, me, what, x, now):
+    if what in KINDS:
+        return clan_act(y, me, what, x, now)
     k = TP.find(uid=me.user_id)
     g = GR.group_of(me.user_id)
     if what == 'invite':
@@ -187,11 +262,14 @@ def act(y, me, what, x, now):
 
 
 out = []
-for name, package, state, now, steps, every, player, script in packs():
+for name, package, state, now, steps, every, player, script, records in packs():
     if ONLY and name != ONLY:
         continue
     steps = steps[:TICKS]
-    first = copy.deepcopy([package, state])
+    first = copy.deepcopy([package, state, records])
+    REAL[0] = bool(records)
+    KL.random.seed('book')
+    KL.CLANS.clear(); KL.DELETED.clear(); KL.CLANS.update((k['id'], k) for k in records)
     me = Player(*player)
     session = types.SimpleNamespace(profile=me, world=None, send=lambda *a: None)
     TP.GAME = types.SimpleNamespace(PROFILE=me, CURRENT=session)
@@ -218,13 +296,13 @@ for name, package, state, now, steps, every, player, script in packs():
         y.tick(now)
         for b in y.bots:
             for e in b.events:
-                if 'group' in e['type']:
+                if 'group' in e['type'] or 'clan' in e['type'] or e['type'].startswith(('appl', 'diplo', 'resign')):
                     seen[id(e), e['type'], e['t']] = e
         if FULL and i >= FROM or (i + 1) % every == 0:
-            rows.append([now, [digest(b) for b in y.bots]])
+            rows.append([now, [digest(b) for b in y.bots]] + ([copy.deepcopy(list(KL.CLANS.values()))] if FULL else []))
     count = {}
     for _, kind, _ in seen:
         count[kind] = count.get(kind, 0) + 1
     print(name, count, len(GR.GROUPS), 'groups', file=sys.stderr)
-    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts'))))
+    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot']))
 print(json.dumps(out, separators=(',', ':')))

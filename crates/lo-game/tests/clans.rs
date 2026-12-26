@@ -54,7 +54,7 @@ impl Server {
             built: Default::default(),
             lang: "en",
             multiplayer: true,
-            people: who.iter().map(|p| person(p)).collect(),
+            people: who.iter().map(|p| person(p)).collect::<Vec<_>>().into(),
             now: 1_000_000.0,
             log: &|_| {},
         };

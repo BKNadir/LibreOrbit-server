@@ -416,7 +416,8 @@ DONE_MODULES = {
 
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
-    'bot/society.py': "lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis (`crates/lo-bots/tests/society.rs`) ; reste clans, enchères, courrier",
+    'bot/society.py': "lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste enchères, courrier",
+    'bot/clan_management.py': "lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste les stations",
     'bot/group_orders.py': "lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat",
     'bot/goals/duel.py': "lo-bots::goals::group : rejoindre et attaquer son rival ; reste le défi écrit dans le tchat",
     'bot/active_items.py': "lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`)",

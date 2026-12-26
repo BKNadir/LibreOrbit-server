@@ -53,6 +53,8 @@ impl Candidate {
 pub struct Choice {
     pub now: Option<Candidate>,
     pub saving: Option<String>,
+    /// The same with its price, unless it is only a wish.
+    pub goal: Option<Candidate>,
 }
 
 /// The place of an item in the gear.
@@ -497,12 +499,14 @@ impl Bot {
             return Choice {
                 now: Some(c),
                 saving: wished,
+                goal: None,
             };
         }
         if let Some(c) = self.role_candidate((credits, uridium)) {
             return Choice {
                 now: Some(c),
                 saving: wished,
+                goal: None,
             };
         }
         let t = self.thrift();
@@ -510,11 +514,13 @@ impl Bot {
         let wanted = savings.as_ref().or(wished.as_ref());
         if let Some(goal) = wanted.and_then(|w| all.iter().find(|c| c.loot == *w)) {
             let saving = Some(goal.loot.clone());
+            let kept = Some(goal.clone());
             let kept_for_it = wished.is_some() && self.money(goal.currency) >= goal.price;
             if has(goal.currency) >= goal.price || kept_for_it {
                 return Choice {
                     now: Some(goal.clone()),
                     saving,
+                    goal: kept,
                 };
             }
             // What does not delay it.
@@ -528,6 +534,7 @@ impl Bot {
             return Choice {
                 now: best_by(free, |c| c.gain).cloned(),
                 saving,
+                goal: kept,
             };
         }
         // With little money the gain for each credit counts, with a lot the gain itself.
@@ -554,11 +561,13 @@ impl Bot {
         if goal.is_some_and(|g| !affordable(&g)) {
             saving = goal;
         }
-        let saving = saving.map(|c| c.loot.clone());
+        let kept = saving.cloned();
+        let saving = kept.as_ref().map(|c| c.loot.clone());
         if let Some(i) = impulse {
             return Choice {
                 now: Some(all[i].clone()),
                 saving,
+                goal: kept,
             };
         }
         let good_enough = match goal {
@@ -572,6 +581,7 @@ impl Bot {
         Choice {
             now: best_by(now, efficiency).cloned(),
             saving,
+            goal: kept,
         }
     }
 
