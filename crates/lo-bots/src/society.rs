@@ -1,7 +1,8 @@
 //! The bots among the pilots of the server (`bot/society.py`): who they meet, their groups and what a group's leader says.
 //!
-//! Not ported yet: friendships, clans, auction and mail.
+//! Not ported yet: clans, auction and mail.
 
+mod friends;
 mod groups;
 pub mod orders;
 
@@ -135,6 +136,7 @@ impl Crowd {
     /// Once a second: each online bot at its own moments.
     pub(crate) fn social_tick(&mut self, now: f64) {
         self.hear_news(now);
+        self.hear_contacts();
         let full = now - self.social_at >= LOOK_SEC;
         if full {
             self.social_at = now;
@@ -153,6 +155,9 @@ impl Crowd {
             }
             b.social.next = now + b.r.uniform(20.0, 70.0) * (1.5 - b.trait_of("sociability"));
             self.meet(i, now);
+            if self.may("friend") {
+                self.friendship(i, now);
+            }
             if self.may("group") {
                 self.party(i, now);
             }

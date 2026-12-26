@@ -8,6 +8,7 @@ use lo_bots::crowd::{Crowd, Society};
 use lo_bots::society::{Ask, News, Order, Person, Squad, Task};
 use lo_core::pyrandom::Random;
 use lo_data::GameData;
+use lo_game::contacts::{self, Step};
 use lo_game::group::{Cx, Groups, Icons, Mate, Out, Wingman};
 use lo_game::items::ItemData;
 use lo_game::map_links::MapLinks;
@@ -22,6 +23,9 @@ struct Server {
     links: MapLinks,
     player: Wingman,
     news: Vec<(i64, News)>,
+    /// The player's contacts, and what their requests mean to the bots.
+    contacts: Value,
+    asked: Vec<(i64, Step, String)>,
     now: f64,
 }
 
@@ -78,6 +82,24 @@ impl Society for Shared {
         std::mem::take(&mut self.0.lock().unwrap().news)
     }
 
+    fn contact(&mut self, to: &str, step: Step, from: &str) {
+        let mut s = self.0.lock().unwrap();
+        assert_eq!(to, s.player.name);
+        contacts::told(&mut s.contacts, step, from);
+    }
+
+    fn contact_news(&mut self) -> Vec<(i64, Step, String)> {
+        std::mem::take(&mut self.0.lock().unwrap().asked)
+    }
+
+    fn person_named(&self, name: &str) -> Option<Person> {
+        let uid = {
+            let p = &self.0.lock().unwrap().player;
+            (p.name.to_lowercase() == name.to_lowercase()).then_some(p.uid)
+        };
+        self.person(uid?)
+    }
+
     fn died(&mut self, uid: i64, now: f64) {
         self.0.lock().unwrap().groups.note_death(uid, now);
     }
@@ -104,13 +126,27 @@ impl Society for Shared {
     }
 }
 
+/// The names in each list.
+fn lists(c: &Value) -> Value {
+    let all = ["friend", "incoming", "outgoing", "declined", "blocked"];
+    let all = all.map(|k| (k.to_string(), json!(contacts::names(c, k))));
+    Value::Object(all.into_iter().collect())
+}
+
+/// Without the window's settings, which OpenOrbit writes when it reads.
+fn record(k: &Value) -> Value {
+    let mut out = k.clone();
+    out["contacts"] = lists(&k["contacts"]);
+    out
+}
+
 fn digest(crowd: &mut Crowd, i: usize, full: bool) -> Value {
     let uid = crowd.bots[i].uid();
     let group = crowd.society.squad(uid);
     let group = group.map(|s| [vec![s.leader], s.members].concat());
     let b = &mut crowd.bots[i];
     if full {
-        let mut out = b.save().clone();
+        let mut out = record(b.save());
         out["_events"] = json!(b.events[b.events.len().saturating_sub(6)..]);
         out["_random"] = json!(b.r.clone().random());
         out["_goal"] = json!(b.goal.map(|g| g.name()));
@@ -128,6 +164,7 @@ fn digest(crowd: &mut Crowd, i: usize, full: bool) -> Value {
         b.en_route.len(),
         b.gear()["ship"],
         group,
+        lists(&b.k["contacts"]),
     ])
 }
 
@@ -194,6 +231,8 @@ fn bots_group_like_openorbits() {
                 at: (1000, 1000),
             },
             news: Vec::new(),
+            contacts: Value::Null,
+            asked: Vec::new(),
             now,
         })));
         let mut crowd = Crowd::load(
@@ -227,6 +266,33 @@ fn bots_group_like_openorbits() {
                             ask("KickMemberRequest", json!({"memberId": member}));
                         }
                     }
+                    what @ ("friend" | "answer" | "remove" | "block") => {
+                        let mut s = server.0.lock().unwrap();
+                        let of = |list: &str| {
+                            let all = contacts::names(&s.contacts, list).into_iter();
+                            all.take(x as usize + 1).collect::<Vec<String>>()
+                        };
+                        let (kind, names) = match what {
+                            "friend" => {
+                                let bot = crowd.bots.iter().find(|b| b.uid() == x);
+                                let bot = bot.filter(|b| b.registered());
+                                let name = bot.map(|b| b.name().to_string());
+                                (contacts::CREATE, name.into_iter().collect())
+                            }
+                            "answer" => (x % 2 + 1, of("incoming")),
+                            "remove" => (contacts::REMOVE_FRIEND, of("friend")),
+                            _ => (contacts::BLOCK, of("outgoing")),
+                        };
+                        for name in names {
+                            let bot = crowd.bots.iter().find(|b| b.name() == name);
+                            let there = bot.is_some_and(|b| b.registered());
+                            let own = s.player.name.clone();
+                            let done = contacts::act(&mut s.contacts, &own, kind, &name, there);
+                            if let Some((step, b)) = done.step.zip(bot) {
+                                s.asked.push((b.uid(), step, own));
+                            }
+                        }
+                    }
                     "map" => server.0.lock().unwrap().player.map = x,
                     _ => {
                         if let Some(squad) = squad {
@@ -249,8 +315,18 @@ fn bots_group_like_openorbits() {
                 compare(&mut crowd, row, &format!("{name}, tick {n}"));
             }
         }
+        let own = lists(&server.0.lock().unwrap().contacts);
+        check(
+            &own,
+            &pack["contacts"],
+            &format!("{name}, the player's contacts"),
+        );
         for (i, end) in pack["end"].as_array().unwrap().iter().enumerate() {
-            check(crowd.bots[i].save(), end, &format!("{name}, record {i}"));
+            check(
+                &record(crowd.bots[i].save()),
+                end,
+                &format!("{name}, record {i}"),
+            );
         }
     }
 }

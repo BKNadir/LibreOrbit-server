@@ -78,6 +78,8 @@ def session(c, facts):
     c.play(12)
     bots = lambda: [u for u, f in c.ships.items() if u >= 1800000000 and f['factionId'] == COMPANY and u not in c.members]
     facts['bots of the company in sight'] = len(bots())
+    for u in bots():
+        c.send('ContactRequest', contactRequestType=0, userName=c.ships[u]['userName'], userId=u)
     end = time.time() + 100
     while time.time() < end and len(c.members) < 5:
         for u in bots()[:8]:
@@ -116,6 +118,11 @@ def session(c, facts):
         for n in ('LeaderChangeCommand', 'GroupCloseCommand', 'GroupErrorCommand', 'HeroMoveCommand'):
             facts[n] = n in names
     facts['states'] = {u: {k: v for k, v in m.items()} for u, m in c.state.items() if u != c.uid}
+    rows = {}
+    for _, n, f in c.all:
+        for e in f['contacts'] if n == 'ContactListUpdateContactsCommand' else ():
+            rows[e['typeCommand']['userId']] = [t['entryType'] for t in e['typeCommand']['contactEntryTypes']]
+    facts['contacts by kind (0 friend, 3 asked, 4 refused)'] = dict(collections.Counter(str(t) for ts in rows.values() for t in ts))
     facts['answers'] = dict(collections.Counter(n for _, n, _ in c.all if re.search('Group|Invitation|Member', n)))
 
 
@@ -190,7 +197,7 @@ def main():
                 print('   %s: python %s | rust %s' % (uid, p.get(k), q.get(k)))
     print('members seen: python %d, rust %d, both %d' % (len(x), len(y), len(x.keys() & y.keys())))
     for k in a.keys() | b.keys():
-        print('%-34s python %s\n%-34s rust   %s' % (k, a.get(k), '', b.get(k)))
+        print('%-50s python %s\n%-50s rust   %s' % (k, a.get(k), '', b.get(k)))
     print('%d differences in the group window' % bad)
     return 1 if bad else 0
 

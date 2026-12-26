@@ -18,6 +18,7 @@ use crate::society::{Ask, News, Order, Person, Squad};
 use lo_core::pyjson;
 use lo_core::pyrandom::Random;
 use lo_core::pytime;
+use lo_game::contacts::Step;
 use lo_game::group::Wingman;
 use lo_save::truthy;
 use serde_json::{Map, Value, json};
@@ -72,6 +73,14 @@ pub trait Society: Send {
 
     /// What the bots were told since the last time, with their uids.
     fn news(&mut self) -> Vec<(i64, News)> {
+        Vec::new()
+    }
+
+    /// A bot's contact request reaches a player.
+    fn contact(&mut self, _to: &str, _step: Step, _from: &str) {}
+
+    /// The players' contact requests about the bots: uid, what it means, from whom.
+    fn contact_news(&mut self) -> Vec<(i64, Step, String)> {
         Vec::new()
     }
 

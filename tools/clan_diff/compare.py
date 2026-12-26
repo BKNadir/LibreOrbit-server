@@ -66,7 +66,7 @@ class Play:
         """Reads every client until they have been quiet for a moment."""
         end = time.time() + least
         while time.time() < end:
-            ready = select.select([c.s for c in self.clients.values()], [], [], end - time.time())[0]
+            ready = select.select([c.s for c in self.clients.values()], [], [], max(0, end - time.time()))[0]
             for c in self.clients.values():
                 if c.s in ready and c.read():
                     end = max(end, time.time() + 0.2)
@@ -258,6 +258,7 @@ def script(p, uids):
 
 SCRIPT = script
 SLOW = ('ChangeClanFirmaRequest',)
+KEPT = ()              # more of the saves to compare
 SETUP = None          # (main, extra save, guest): another comparison's own state
 WHERE = [(12000, 6000), (12200, 6000), (12400, 6000)]         # main, extra save, guest
 
@@ -306,7 +307,7 @@ def side(kind, base, guest):
         for n in saves:
             end[n] = json.load(open(r.slot(n), encoding='utf8'))
         for n, d in end.items():
-            keep = {k: d.get(k) for k in ('pilot', 'clan', 'clan_application_fees', 'account_history')}
+            keep = {k: d.get(k) for k in ('pilot', 'clan', 'clan_application_fees', 'account_history') + KEPT}
             keep['map'] = d['position']['mapId']
             p.steps.append(('save of %s' % n, p.mask(keep)))
         log = open(os.path.join(r.logs, 'gs.log'), encoding='utf8').read().splitlines()

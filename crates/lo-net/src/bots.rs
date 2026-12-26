@@ -23,6 +23,7 @@ use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
 use lo_core::{EntityId, Layout, PlayerId, pytime};
 use lo_data::GameData;
+use lo_game::contacts::Step;
 use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
 use lo_game::group::{Wingman, is_bot};
@@ -155,6 +156,19 @@ impl Society for Server {
 
     fn news(&mut self) -> Vec<(i64, News)> {
         let mut news = self.hub.bot_news.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *news)
+    }
+
+    fn contact(&mut self, to: &str, step: Step, from: &str) {
+        self.hub.tell_contact(to, step, from);
+    }
+
+    fn contact_news(&mut self) -> Vec<(i64, Step, String)> {
+        let mut news = self
+            .hub
+            .bot_contacts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *news)
     }
 

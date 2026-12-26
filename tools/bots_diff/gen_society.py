@@ -2,7 +2,7 @@
 player of the script below who invites bots, gives orders, changes maps and leaves.
 
 Usage: TZ=Europe/Paris python3 -I gen_society.py <OpenOrbit> [--full] [--only=<pack>] [--ticks=<n>] [--from=<tick>] > society.json"""
-import copy, json, os, random, sys, tempfile, types
+import copy, json, os, random, sys, tempfile, threading, types
 
 sys.dont_write_bytecode = True
 os.environ['OO_LOG_DIR'] = os.environ['TMPDIR'] = tempfile.mkdtemp()
@@ -14,7 +14,7 @@ time.time = lambda: Y[0].now if Y[0] is not None and hasattr(Y[0], 'now') else S
 time.localtime = lambda t=None: _local(time.time() if t is None else t)
 time.strftime = lambda f, t=None: _strf(f, time.localtime() if t is None else t)
 import event_gate, fiesta, invasion      # the last two add their gates to the first
-import community as TP, group as GR, player_profile as PF
+import community as TP, contacts as CT, group as GR, player_profile as PF
 import bot.manager as MGR, bot.brain as B, bot.catalog as K, bot.modes as MD, bot.personality as PS, bot.society as SO
 import bot.events as EV, bot.loot as LT, bot.talk as TALK, bot.weapons as WP, bot.group_orders as GO, bot.clan_stations as CBA
 import game_data as DATA
@@ -83,7 +83,7 @@ B.decision = own(B.decision)
 class Player:
     """The player of the script: a record and a session that hears."""
     def __init__(self, uid, name, level, company, game_map):
-        self.user_id = uid
+        self.user_id, self.lock, self.dirty = uid, threading.RLock(), False
         self.d = {'pilot': dict(userId=uid, userName=name, level=level, factionId=company, clanId=0, clanTag=''), 'ship': {}, 'position': dict(mapId=game_map, x=1000, y=1000)}
     ship = lambda self, *a: {'lootId': 'ship_goliath'}
 
@@ -96,12 +96,17 @@ def digest(b):
         return dict(record(b), _events=copy.deepcopy(b.events[-6:]), _random=next_.random(), _goal=b.target and b.target.name, _group=g and [g.leader] + g.members)
     g = GR.group_of(b.uid)
     return [int(b.online), k['map'], k['level'], k['ep'], k['credits'], k['uridium'], b.target.name if b.target else None, len(b.en_route or ()),
-            k['gear']['ship'], [g.leader] + g.members if g is not None else None]
+            k['gear']['ship'], [g.leader] + g.members if g is not None else None, lists(k.get('contacts'))]
+
+
+def lists(c):
+    return {k: list((c or {}).get(k) or []) for k, _ in CT.LISTS}
 
 
 def record(b):
     out = copy.deepcopy(b.save())
-    for k in ('rank', 'rank_history', 'contacts', 'auction', 'mailer'):      # made by the profile the other modules read
+    out['contacts'] = lists(out.get('contacts'))
+    for k in ('rank', 'rank_history', 'auction', 'mailer'):      # made by the profile the other modules read
         out.pop(k, None)
     return out
 
@@ -132,7 +137,7 @@ ORDERS = [dict(type='follow', map=None, aliens=[]), dict(type='farm', map=3, ali
 
 
 def packs():
-    calm = {'friend': False, 'clan': False, 'auction': False, 'chat': False}
+    calm = {'clan': False, 'auction': False, 'chat': False}
     for name, n, levels, steps, seed in (('friends', 40, (9, 14), 2600, 3), ('warriors', 30, (14, 22), 1800, 4)):
         x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=name, count=n))]
         for p in x:
@@ -142,7 +147,7 @@ def packs():
         s = random.Random(seed)
         script = []
         for i in range(20, steps, 20):
-            what = s.choice(('invite', 'invite', 'invite', 'order', 'order', 'map', 'leave', 'kick'))
+            what = s.choice(('invite', 'invite', 'invite', 'order', 'order', 'map', 'leave', 'kick', 'friend', 'friend', 'answer', 'remove', 'block'))
             if what == 'invite':
                 script += [[i, what, 1800000000 + s.randint(1, n)] for _ in range(4)]
             elif what == 'order':
@@ -151,6 +156,10 @@ def packs():
                 script.append([i, what, s.choice((1, 2, 3, 4, 1, 13))])
             elif what == 'kick':
                 script.append([i, what, s.randint(0, 3)])
+            elif what == 'friend':
+                script += [[i, what, 1800000000 + s.randint(1, n)] for _ in range(3)]
+            elif what != 'leave':
+                script.append([i, what, s.randint(0, 5)])
             elif s.random() < 0.4:
                 script.append([i, what, 0])
         settings = {'online_ratio': 6.0, 'permissions': calm}
@@ -162,6 +171,11 @@ def act(y, me, what, x, now):
     g = GR.group_of(me.user_id)
     if what == 'invite':
         GR.handle(k, 'GroupInvitationRequest', {'candidateId': x})
+    elif what in ('friend', 'answer', 'remove', 'block'):
+        kind, entries = dict(friend=(CT.CREATE, None), answer=(x % 2 + 1, 'incoming'), remove=(CT.REMOVE_FRIEND, 'friend'), block=(CT.BLOCK, 'outgoing'))[what]
+        names = [k2.name for u, k2 in TP.all_().items() if u == x] if entries is None else CT.save(me)[entries][:x + 1]
+        for name in names:
+            CT.handle(k, 'ContactRequest', {'contactRequestType': kind, 'userName': name})
     elif what == 'leave':
         GR.handle(k, 'LeaveGroupRequest', {})
     elif what == 'kick' and g is not None and x < len(g.members):
@@ -212,5 +226,5 @@ for name, package, state, now, steps, every, player, script in packs():
     for _, kind, _ in seen:
         count[kind] = count.get(kind, 0) + 1
     print(name, count, len(GR.GROUPS), 'groups', file=sys.stderr)
-    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots]))
+    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts'))))
 print(json.dumps(out, separators=(',', ':')))

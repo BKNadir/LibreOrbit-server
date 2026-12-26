@@ -232,7 +232,7 @@ DONE = {
     'ContactListSettingsModule': "`tools/game_diff` contact_filters (filtres identiques dans le profil)",
     'ContactListBlockInvitationsModule': "`tools/game_diff` contact_block (module et fenêtre de confirmation identiques)",
     'ContactListRequest': "`tools/game_diff` contact_list (`ContactListCommand` identique)",
-    'ContactRequest': "`tools/game_diff` contact_request (demande impossible, blocage puis déblocage : messages et profil identiques)",
+    'ContactRequest': "`tools/game_diff` contact_request (demande impossible, blocage puis déblocage) et `tools/contacts_diff` (entre joueurs)",
     'ChatAuthenticateUserRequest': "`tools/game_diff` chat_auth (aucune réponse, même ligne `chat: unknown endpoint`) ; codecs et salons couverts par `cargo test -p lo-chat`",
     'InternalPilotBioUpdateRequest': "`tools/game_diff` bio_update (`pilot_bio` identique, le texte de statut conservé)",
     'InternalPilotBioUpdateStatusRequest': "`tools/game_diff` bio_status (réponse identique, texte limité à 200)",
@@ -377,7 +377,7 @@ DONE_MODULES = {
     'login_calendar.py': 'lo-game::login_calendar (`tools/profile_diff`)',
     'web.py': 'lo-web (`tools/web_diff`)',
     'mail.py': 'lo-game::mail (`tools/game_diff` mail_*)',
-    'contacts.py': "lo-game::contacts (`tools/game_diff` contact_list/contact_request) — en solo ; le serveur d'amis reste à faire",
+    'contacts.py': "lo-game::contacts, lo-net::contacts (`tools/contacts_diff` : trois joueurs, demandes, refus, blocage, clan, départ et retour)",
     'armory.py': 'lo-game::armory (`tools/game_diff` armory_*)',
     'assembly.py': 'lo-game::assembly (`tools/game_diff` asm_* ; liste de connexion, onglet Upgrade et filtres compris)',
     'lasers.py': "lo-game::lasers (`crates/lo-game/tests/lasers.rs`, fixture de `tools/lasers_diff/gen_fixture.py` : tirs semés, bonus, critiques, overdrive, portée, PV, ralentissement, munitions d'événement, Fervor)",
@@ -416,7 +416,7 @@ DONE_MODULES = {
 
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
-    'bot/society.py': "lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions (`crates/lo-bots/tests/society.rs`) ; reste amis, clans, enchères, courrier",
+    'bot/society.py': "lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis (`crates/lo-bots/tests/society.rs`) ; reste clans, enchères, courrier",
     'bot/group_orders.py': "lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat",
     'bot/goals/duel.py': "lo-bots::goals::group : rejoindre et attaquer son rival ; reste le défi écrit dans le tchat",
     'bot/active_items.py': "lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`)",

@@ -6,7 +6,6 @@
 //! Systems not ported yet (quests, passes, daily rewards, shop, P.E.T., new systems, social…) still leave their recorded
 //! messages as they are; `tools/game_diff` shows what remains.
 
-use crate::contacts;
 use crate::event_calendar::EventCalendar;
 use crate::items::ItemData;
 use crate::login_calendar;
@@ -633,8 +632,6 @@ pub fn with_systems(
             }
             "RogueLiteInfoCommand" => out.push(w.astral.info_cmd(p, false)),
             "RogueLiteRankEventInfoCommand" => out.push(w.astral.rank_cmd(p, w.rankings, w.now)),
-            // the contacts window's list from the profile (contacts.py)
-            "ContactListInitializationCommand" => out.push(contacts::login_cmd(p)),
             // N.O.V.A.: the roster, the chips, the hint and the energy (`new_systems.login_replace`)
             "CaptainRosterListCommand" => out.push(w.shop.nova.roster_cmd(p, w.now)),
             "CaptainGetResourcesBackCommand" => out.push(w.shop.nova.chips_cmd(w.items, p)),

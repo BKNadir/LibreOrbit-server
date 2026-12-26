@@ -121,7 +121,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 - [x] `ContactListBlockInvitationsModule` — `tools/game_diff` contact_block (module et fenêtre de confirmation identiques)
 - [x] `ContactListRequest` — `tools/game_diff` contact_list (`ContactListCommand` identique)
 - [x] `ContactListSettingsModule` — `tools/game_diff` contact_filters (filtres identiques dans le profil)
-- [x] `ContactRequest` — `tools/game_diff` contact_request (demande impossible, blocage puis déblocage : messages et profil identiques)
+- [x] `ContactRequest` — `tools/game_diff` contact_request (demande impossible, blocage puis déblocage) et `tools/contacts_diff` (entre joueurs)
 
 ### 1.10 `daily_rewards.py` (3)
 
@@ -487,7 +487,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `clan.py` | 1599 | lo-game::clan, lo-net::clans (`tools/clan_diff`, `tests/clans.rs`) |
 | [~] | `combat_items.py` | 1455 | partie profil ; lo-net::gear + lo-world::combat : lance-roquettes, roquettes spéciales, Smart Bomb, Insta-Shield, IEM, Ghostifier, camouflage, CPU marche/arrêt ; lo-net::mines + lo-world::mines : mines, appât, infection et Serum CPU, feux d'artifice, sprays ; lo-net::jumps : CPU de saut JP-01/02 et AJP-01, CPU d'aliens ; reste l'IEM sur le P.E.T. des autres joueurs |
 | [ ] | `community.py` | 111 | à porter |
-| [x] | `contacts.py` | 270 | lo-game::contacts (`tools/game_diff` contact_list/contact_request) — en solo ; le serveur d'amis reste à faire |
+| [x] | `contacts.py` | 270 | lo-game::contacts, lo-net::contacts (`tools/contacts_diff` : trois joueurs, demandes, refus, blocage, clan, départ et retour) |
 | [ ] | `control.py` | 310 | à porter |
 | [~] | `daily_rewards.py` | 266 | fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire |
 | [x] | `dispatch.py` | 308 | lo-game::dispatch (`tools/game_diff` dispatch_*, liste, envoi, accélération, coupon, slot, collecte et paquet, portes) ; `slot_info` remplace le message enregistré de la connexion |
@@ -649,7 +649,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `bot/ship.py` | 2154 | lo-bots::ship et lo-net::bots (vaisseaux sur les cartes : chasse, combats, fuite, boîtes, Palladium, portails ; `crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`) ; reste les appels à l'aide et les compagnons de porte |
 | [ ] | `bot/simple.py` | 153 | à porter |
 | [ ] | `bot/skylab.py` | 212 | à porter |
-| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions (`crates/lo-bots/tests/society.rs`) ; reste amis, clans, enchères, courrier |
+| [~] | `bot/society.py` | 988 | lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis (`crates/lo-bots/tests/society.rs`) ; reste clans, enchères, courrier |
 | [ ] | `bot/speech.py` | 152 | à porter |
 | [ ] | `bot/state.py` | 338 | à porter |
 | [x] | `bot/tactics.py` | 1048 | lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`) |

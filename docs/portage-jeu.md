@@ -478,6 +478,13 @@ connexion (`ContactListInitializationCommand`) est reconstruite depuis le profil
 contact_request:5:Other,contact_request:6:Other,contact_list:0"` — liste de connexion, filtres, liste, blocage et
 déblocage identiques, profils identiques.
 
+Entre joueurs (`lo-net/src/contacts.rs`) : la liste montre les pilotes du serveur (en ligne, carte, niveau, clan et relation
+entre les clans) et les autres membres du clan ; une demande, une réponse, un retrait ou un blocage change aussi la liste de
+l'autre pilote, par sa session s'il joue, dans sa sauvegarde sinon. Une boucle de 2 s suit qui se connecte et où. Les bots ont
+leurs propres listes : ils répondent aux demandes et en font (`lo-bots/src/society/friends.rs`). Vérification :
+`tools/contacts_diff/compare.py` (trois joueurs, toutes les demandes, les refus, un clan, un départ et un retour) et
+`crates/lo-bots/tests/society.rs` pour les bots.
+
 ## Banque d'uridium (`UridiumBankClaimRequest`)
 
 `bank.rs` reprend `bank.py` : `UridiumBankInfoCommand` (maximum, valeur, prix en crédits au-delà du minimum,

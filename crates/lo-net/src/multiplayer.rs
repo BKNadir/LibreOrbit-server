@@ -173,6 +173,8 @@ pub struct Hub {
     pub(crate) wings: Mutex<Arc<Vec<lo_game::group::Wingman>>>,
     /// What the groups told the bots.
     pub(crate) bot_news: Mutex<Vec<(i64, lo_bots::society::News)>>,
+    /// What the players' contact requests mean to the bots, and who made them.
+    pub(crate) bot_contacts: Mutex<Vec<(i64, lo_game::contacts::Step, String)>>,
 }
 
 impl Hub {
@@ -191,6 +193,7 @@ impl Hub {
             thieves: Mutex::default(),
             wings: Mutex::default(),
             bot_news: Mutex::default(),
+            bot_contacts: Mutex::default(),
         }
     }
 

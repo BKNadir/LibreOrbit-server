@@ -8,6 +8,7 @@ mod beacons;
 mod boss;
 mod bots;
 mod clans;
+mod contacts;
 mod deathmatch;
 mod emperor;
 mod escort;
@@ -1104,6 +1105,7 @@ pub async fn run(main: Arc<Player>) -> std::io::Result<()> {
     panel_channel::start(hub.clone()).await;
     tokio::spawn(autosave(hub.clone()));
     tokio::spawn(hub.clone().group_loop());
+    tokio::spawn(hub.clone().contacts_loop());
     bots::start(&hub);
     loop {
         let (sock, addr) = listener.accept().await?;
@@ -1669,6 +1671,8 @@ enum FromMap {
     Mail(lo_game::mail::Letter),
     /// The group's messages.
     Group(Vec<Msg>),
+    /// Another pilot's contact request, or the look at who is online.
+    Contact(Option<(contacts::Step, String)>),
     /// The ship was destroyed.
     Fell,
     /// Destroyed on a gate map: the killer and its name, the cause and the place.
@@ -1788,7 +1792,7 @@ impl Session {
             logout: None,
             logged_out: Arc::new(tokio::sync::Notify::new()),
             last_window: None,
-            contacts_last: Some(contacts::Rows::new()),
+            contacts_last: None,
             play_start: None,
             gates_sent: None,
             rzone_queued: false,
@@ -2646,6 +2650,7 @@ impl Session {
                         FromMap::Clan(n) => self.clan_notice(n).await,
                         FromMap::Mail(m) => self.mail_arrived(m).await,
                         FromMap::Group(msgs) => self.group_told(msgs).await,
+                        FromMap::Contact(news) => self.contact_news(news).await,
                         FromMap::Fell => {
                             // `hero_died`: the attack ends with the ship, without a word to the client
                             *self.attack.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -3888,6 +3893,7 @@ impl Session {
                 match m {
                     FromMap::Clan(n) => self.clan_notice(n).await,
                     FromMap::Mail(m) => self.mail_arrived(m).await,
+                    FromMap::Contact(Some(n)) => self.contact_news(Some(n)).await,
                     _ => {}
                 }
             }
@@ -4074,6 +4080,7 @@ impl Session {
                     game.spaceball.replace_login(msgs, &game.cal, &mut p, now)
                 };
                 self.star_map(&mut msgs);
+                self.contacts_login(&mut msgs);
                 self.send_bundle(msgs, "login bundle").await?;
                 self.map_pending = true;
                 Ok(())
@@ -8158,24 +8165,8 @@ impl Session {
                 }
                 self.send_bundle(msgs, &format!("sosyal: {name}")).await
             }
-            "ContactListRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    vec![contacts::list_cmd(&mut p, &f, &mut self.contacts_last)]
-                };
-                self.send_bundle(msgs, "sosyal: ContactListRequest").await
-            }
-            "ContactRequest" => {
-                let msgs = {
-                    let game = self.game.clone();
-                    let mut p = game.profile.lock().unwrap_or_else(|e| e.into_inner());
-                    let f = d.msg.to_json(true);
-                    contacts::request(&game.items, &mut p, &f, &mut self.contacts_last)
-                };
-                self.send_bundle(msgs, "sosyal: ContactRequest").await
-            }
+            "ContactListRequest" => self.contact_list(&d.msg.to_json(true)).await,
+            "ContactRequest" => self.contact_request(&d.msg.to_json(true)).await,
             "ContactListSettingsModule" => {
                 // the contacts window's filters, written to the profile (no reply)
                 let f = d.msg.to_json(true);
@@ -8234,7 +8225,7 @@ impl Session {
                             }),
                         ),
                     ],
-                    "sosyal: ContactListBlockInvitationsModule",
+                    "rehber: ContactListBlockInvitationsModule",
                 )
                 .await
             }
@@ -9191,6 +9182,7 @@ impl Session {
                 game.spaceball.replace_login(msgs, &game.cal, &mut p, now)
             };
             self.star_map(&mut msgs);
+            self.contacts_login(&mut msgs);
             let count = msgs.len();
             let bytes = game.encode_msgs(msgs);
             game.log(&format!(

@@ -151,6 +151,18 @@ impl Player {
         self.lock().user_id().unwrap_or(0)
     }
 
+    pub(crate) fn uid_of(&self, p: &lo_save::Profile) -> i64 {
+        p.user_id().unwrap_or(0)
+    }
+
+    /// Has a session that plays.
+    pub(crate) fn playing(&self) -> bool {
+        self.inbox
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
     pub fn name(&self) -> String {
         self.lock().d["pilot"]["userName"]
             .as_str()
