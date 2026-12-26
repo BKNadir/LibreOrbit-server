@@ -345,6 +345,12 @@ impl MapLinks {
             .unwrap_or_else(|| map_id.to_string())
     }
 
+    /// The map of this name.
+    pub fn named(&self, name: &str) -> Option<i64> {
+        let all = self.names.iter().filter(|n| n.1 == name);
+        all.map(|n| *n.0).next_back()
+    }
+
     /// Is the map the same for everyone (`game.SHARED`): the company, battle and Blacklight maps? The others (gates, modes,
     /// events, the labyrinth) are each pilot's own copy.
     pub fn is_shared(&self, map_id: i64) -> bool {

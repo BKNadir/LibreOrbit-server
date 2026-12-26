@@ -40,6 +40,7 @@ pub mod skylab;
 pub mod society;
 pub mod speech;
 pub mod stock;
+pub mod talk;
 pub mod technology;
 
 use serde_json::Value;

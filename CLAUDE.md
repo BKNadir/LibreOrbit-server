@@ -94,7 +94,7 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     `gen_activities.py`, with `TZ=Europe/Paris`; same `--full`, `BOTS_ACTIVITIES`), `crowd.rs` (whole packs played by the manager: sessions, decisions,
     goals, encounters, team matches, raids, jumpstart; `gen_crowd.py`, with `TZ=Europe/Paris`; `--full --only=<pack> --ticks=<n>`, `BOTS_CROWD`; about
     2 minutes, 40 s with `--release`), `society.rs` (their groups, roles and a player's orders on the server's real groups, their clans on the real records, their battle stations beside a player who destroys some, their auction bids beside a player's; `gen_society.py`, with
-    `TZ=Europe/Paris`; `--full --only=<pack> --from=<tick> --ticks=<n>`, `BOTS_SOCIETY`), `ship.rs` (what a bot does on a map); `tools/bots_diff/ships_compare.py`, same arguments as the game
+    `TZ=Europe/Paris`; `--full --only=<pack> --from=<tick> --ticks=<n>`, `BOTS_SOCIETY`), `talk.rs` (their lines for every act of the eight languages, what they read in a message, their answers about the game; `gen_talk.py`; `--full`, `BOTS_TALK`), `ship.rs` (what a bot does on a map); `tools/bots_diff/ships_compare.py`, same arguments as the game
     comparisons (one pack on both servers, a player watches: looks compared, messages counted; draws are random, so counts vary; `--map`,
     `--seconds`, `--near`, `--company`, `--steps`, `--keep`); `tools/bots_diff/group_compare.py`, same arguments (a player invites bots and fights
     beside them; the members' window is compared, the rest counted; about 2 minutes); `tools/bots_diff/clan_compare.py`, same arguments

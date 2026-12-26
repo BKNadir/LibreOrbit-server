@@ -5,6 +5,7 @@ use crate::events::OpenEvents;
 use crate::galaxy_gates::{Difficulty, difficulties};
 use crate::modes::{self, Mode};
 use crate::quests::QuestBook;
+use crate::talk::facts::Facts;
 use crate::{number, round_to};
 use lo_core::Layout;
 use lo_core::settings::Settings;
@@ -141,12 +142,14 @@ pub struct Catalog {
     pub(crate) key_boxes: Loot,
     /// Map -> its keyed boxes, looked up once a minute.
     pub(crate) boxes_on: Mutex<HashMap<i64, (f64, KeyBoxes)>>,
+    /// What the bots know when they are asked.
+    pub facts: Facts,
     pub calendar: Arc<EventCalendar>,
     pub(crate) events: Mutex<Arc<OpenEvents>>,
     pub links: Arc<MapLinks>,
     pub settings: Arc<Settings>,
     /// `levels.json`: level, EP needed.
-    levels: Vec<(i64, f64)>,
+    pub(crate) levels: Vec<(i64, f64)>,
     prices: HashMap<String, (Currency, f64)>,
     aliens: HashMap<i64, Vec<(Alien, f64)>>,
     values: Mutex<HashMap<MapKey, Arc<MapValue>>>,
@@ -176,6 +179,7 @@ impl Catalog {
         let gates = named("gates.json", data.raw("gates.json"))?;
         let extra = &mut named("extra_events.json", data.raw("extra_events.json"))?;
         let mut out = Catalog {
+            facts: Facts::load(data, &items, &npc)?,
             difficulties: difficulties(&gates, &npc),
             gates,
             modes: modes::load(data, &npc)?,

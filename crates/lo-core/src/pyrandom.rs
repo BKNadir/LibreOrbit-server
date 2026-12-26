@@ -242,6 +242,17 @@ impl Random {
         a + (b - a) * self.random()
     }
 
+    /// `triangular(low, high, mode)`.
+    pub fn triangular(&mut self, low: f64, high: f64, mode: f64) -> f64 {
+        let u = self.random();
+        let c = (mode - low) / (high - low);
+        if u > c {
+            high + (low - high) * ((1.0 - u) * (1.0 - c)).sqrt()
+        } else {
+            low + (high - low) * (u * c).sqrt()
+        }
+    }
+
     /// `choice(seq)`.
     pub fn choice<'a, T>(&mut self, seq: &'a [T]) -> &'a T {
         assert!(!seq.is_empty(), "choice from an empty sequence");
