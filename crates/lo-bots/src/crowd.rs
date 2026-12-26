@@ -18,6 +18,7 @@ use crate::society::{Ask, News, Order, Person, Squad};
 use lo_core::pyjson;
 use lo_core::pyrandom::Random;
 use lo_core::pytime;
+use lo_game::cbs::{Cbs, Yard};
 use lo_game::clan::{Book, Cx, Notice, Person as Member};
 use lo_game::contacts::Step;
 use lo_game::group::Wingman;
@@ -54,6 +55,9 @@ pub enum Kind {
 }
 
 /// What the bots need of the groups and the clans of the server.
+/// What runs at the clans' records.
+pub type AtClans<'f> = dyn FnMut(&mut Book, &Cx, Option<Yard>) + 'f;
+
 pub trait Society: Send {
     /// The bots take part in the social life of a server.
     fn open(&self) -> bool {
@@ -85,8 +89,14 @@ pub trait Society: Send {
         Vec::new()
     }
 
-    /// The clans' records while `f` runs; `bots`: all of them, as the clans see them. Without clans nothing runs.
-    fn clans(&mut self, _bots: &Arc<Vec<Member>>, _f: &mut dyn FnMut(&mut Book, &Cx)) {}
+    /// The clans' records, and the shared asteroids if there are any, while `f` runs; `bots`: all of them, as the clans see them. Without clans
+    /// nothing runs.
+    fn clans(&mut self, _bots: &Arc<Vec<Member>>, _f: &mut AtClans) {}
+
+    /// Nobody builds or holds this asteroid.
+    fn vacant(&self, _asteroid: i64) -> bool {
+        true
+    }
 
     /// What the bots' requests changed for the players.
     fn clans_told(&mut self, _notices: Vec<(String, Notice)>) {}
@@ -157,6 +167,9 @@ pub struct Crowd {
     /// A group -> what its player told it to do.
     pub orders: std::collections::HashMap<i64, Order>,
     pub(crate) auction: Option<Arc<lo_game::auction::Auction>>,
+    /// The asteroids the bots' clans race for, and when those of the clans that ended are looked for next.
+    pub(crate) asteroids: Option<Arc<Cbs>>,
+    pub(crate) swept: f64,
     /// The real clans' tags the pack knows.
     pub(crate) clan_tags: Vec<Value>,
     /// The clan logos to choose from.
@@ -235,6 +248,8 @@ impl Crowd {
             lines: Vec::new(),
             orders: Default::default(),
             auction: None,
+            asteroids: None,
+            swept: 0.0,
             clan_tags: crate::gear::list(&package["clan_tags"]).to_vec(),
             logos: Vec::new(),
             ranks: Vec::new(),

@@ -8,7 +8,7 @@ use crate::beacons::{self, SharedBall};
 use crate::deathmatch::open;
 use crate::multiplayer::Hub;
 use lo_bots::catalog::{Catalog, roamed};
-use lo_bots::crowd::{Crowd, Society};
+use lo_bots::crowd::{AtClans, Crowd, Society};
 use lo_bots::drafts::Draft;
 use lo_bots::gear::power_score;
 use lo_bots::matches::Team;
@@ -23,7 +23,7 @@ use lo_core::pyrandom::Random;
 use lo_core::settings::truthy;
 use lo_core::{EntityId, Layout, PlayerId, pytime};
 use lo_data::GameData;
-use lo_game::clan::{Book, Cx, Notice, Person as Member};
+use lo_game::clan::{Notice, Person as Member};
 use lo_game::contacts::Step;
 use lo_game::deathmatch::Pilot;
 use lo_game::gate_check::{GateContext, WorldGates};
@@ -175,7 +175,7 @@ impl Society for Server {
         std::mem::take(&mut *news)
     }
 
-    fn clans(&mut self, bots: &Arc<Vec<Member>>, f: &mut dyn FnMut(&mut Book, &Cx)) {
+    fn clans(&mut self, bots: &Arc<Vec<Member>>, f: &mut AtClans) {
         {
             let mut all = self
                 .hub
@@ -185,7 +185,12 @@ impl Society for Server {
             *all = bots.clone();
         }
         let people = self.hub.people();
-        self.game.with_book(people, "en", |book, cx| f(book, cx));
+        self.game
+            .with_yard(people, |book, cx, yard| f(book, cx, yard));
+    }
+
+    fn vacant(&self, asteroid: i64) -> bool {
+        self.game.station_vacant(asteroid)
     }
 
     fn clans_told(&mut self, notices: Vec<(String, Notice)>) {
@@ -438,6 +443,8 @@ impl Fleet {
         crowd.logos = logos.collect();
         crowd.logos.sort();
         crowd.open_auction(game.auction.clone());
+        crowd.open_stations(game.cbs.clone());
+        game.bots_build(crowd.builds_stations());
         Ok(Fleet {
             hub,
             game,

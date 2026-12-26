@@ -255,6 +255,9 @@ impl Cx<'_> {
         let (now, cbs) = (self.now, self.cbs);
         let a = self.get(aid);
         let rival = text(&a, "owner") == "rival";
+        if self.shared.as_ref().is_some_and(|h| h.bots) {
+            return self.clear_rival(aid, rival || a.get("rival").is_some_and(|r| !r.is_null()));
+        }
         let r = &cbs.d["rival"];
         match text(&a, "state") {
             "vacant" => {
@@ -317,6 +320,43 @@ impl Cx<'_> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The bots' clans race for the asteroid: the virtual one leaves it.
+    fn clear_rival(&mut self, aid: i64, there: bool) -> Vec<Msg> {
+        if !there {
+            return Vec::new();
+        }
+        let now = self.now;
+        let r = self.ast(aid);
+        if text(r, "owner") == "rival" {
+            r["state"] = json!("vacant");
+            r["slots"] = json!({});
+            r["deflector"] = json!({"on": false, "sec": 0.0, "closed_until": 0.0, "last": now});
+            r.as_object_mut().map(|r| r.shift_remove("owner"));
+        }
+        if let Some(r) = r.as_object_mut() {
+            for k in [
+                "rival",
+                "rival_progress",
+                "rival_speed",
+                "rival_company",
+                "rival_last",
+            ] {
+                r.shift_remove(k);
+            }
+        }
+        self.bump(aid);
+        self.mark();
+        (self.log)(&format!(
+            "   CBS: {} cleared of the fake rival (bots present)",
+            self.cbs.name(aid)
+        ));
+        let mut msgs = self.starmap_msgs();
+        if self.on_map(aid) {
+            msgs.extend(self.refresh_assets(aid));
+        }
+        msgs
     }
 
     fn rival_repair(&mut self, aid: i64) -> Vec<Msg> {
@@ -517,8 +557,17 @@ impl Cx<'_> {
         aggro.retain(|_, t| now - f(t) < AGGRO_SEC);
         aggro.insert(user, json!(now));
         r["aggro"] = Value::Object(aggro);
+        let bots = text(r, "owner") == "bot";
         let full = self.cbs.full(&before).0;
         let by = self.clan_name();
+        if bots {
+            // a bots' clan knows who shot
+            let name = self.p.d["pilot"]["userName"].clone();
+            let r = self.ast(aid);
+            r["last_player"] = json!(now);
+            r["last_attacker"] = name;
+            r["last_attacker_clan"] = json!(by);
+        }
         // the module after the hit, even when the station falls with it
         let shield = field(&before, "shield");
         let real = if kind == Impact::Shield {

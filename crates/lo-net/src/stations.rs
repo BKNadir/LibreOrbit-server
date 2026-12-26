@@ -36,8 +36,13 @@ struct Attacker {
 
 impl crate::Game {
     /// The asteroids everybody shares. A save may be locked before them, never after; the clans' records after them.
-    fn shared_stations(&self) -> MutexGuard<'_, Option<Shared>> {
+    pub(crate) fn shared_stations(&self) -> MutexGuard<'_, Option<Shared>> {
         self.stations.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn station_vacant(&self, asteroid: i64) -> bool {
+        let shared = self.shared_stations();
+        shared.as_ref().is_none_or(|h| h.vacant(asteroid))
     }
 
     /// The built stations of the clans, for the company hierarchy.
@@ -61,6 +66,19 @@ impl Player {
         }
     }
 
+    /// The bots' clans race for the asteroids from now on, or not: they are everybody's then, for a single player too.
+    pub(crate) fn bots_build(&self, on: bool) {
+        let mut p = self.lock();
+        let mut shared = self.shared_stations();
+        if on && shared.is_none() {
+            self.cbs.absorb(&mut p);
+            *shared = Some(Shared::take(&mut p));
+        }
+        if let Some(h) = shared.as_mut() {
+            h.let_bots(on);
+        }
+    }
+
     /// Another pilot's news of a station, for someone without a session.
     pub(crate) fn station_pay(&self, p: &mut Profile, uridium: i64, credits: i64, reason: &str) {
         let g = Amounts {
@@ -81,7 +99,8 @@ impl Session {
     ) -> R {
         let game = self.game.clone();
         let log = |s: &str| game.log(s);
-        let people: Vec<String> = if game.cfg.multiplayer {
+        let everybodys = game.shared_stations().is_some();
+        let people: Vec<String> = if everybodys {
             let all = self.hub.everyone();
             all.iter()
                 .map(|x| lo_game::clan::pilot_key(&x.lock()))
@@ -590,7 +609,8 @@ impl Session {
 
 /// `CBS.Cbs`'s start: what everybody shares comes out of the save of the server's own player.
 pub(crate) fn open_shared(multiplayer: bool, cbs: &Cbs, p: &mut Profile) -> Option<Shared> {
-    if !multiplayer {
+    // a bots' clan raced here: they stay everybody's
+    if !multiplayer && !lo_save::truthy(&p.d["cbs"]["bot_clans"]) {
         return None;
     }
     cbs.absorb(p);

@@ -1,6 +1,4 @@
 //! The encounters of the bots without a ship on a map (`Manager.pvp_tick`), and the rush hour of the evening.
-//!
-//! Not ported yet: the crews of the clans' stations.
 
 use crate::catalog::roamed;
 use crate::crowd::Crowd;
@@ -65,17 +63,20 @@ impl Crowd {
                 }
             }
             for a in &live {
-                self.attack(*a, live.len(), &sides, now);
+                self.attack(*a, &live, &sides, now);
             }
         }
     }
 
     /// One bot's chance to attack an enemy of its map.
-    fn attack(&mut self, a: usize, live: usize, sides: &[(i64, Vec<usize>)], now: f64) {
+    fn attack(&mut self, a: usize, live: &[usize], sides: &[(i64, Vec<usize>)], now: f64) {
         let own = self.bots[a].company();
         let friends = sides.iter().find(|s| s.0 == own).map_or(0, |s| s.1.len());
-        let enemies = live - friends;
+        let enemies = live.len() - friends;
         if !self.alive(a, now) || enemies == 0 {
+            return;
+        }
+        if self.crew_fight(a, live, now) {
             return;
         }
         let b = &mut self.bots[a];
@@ -146,7 +147,7 @@ impl Crowd {
                 continue;
             }
             let b = &mut self.bots[*a];
-            let hunts = b.goal == Some(Goal::Pvp);
+            let hunts = matches!(b.goal, Some(Goal::Pvp | Goal::Station));
             let chance = WAR_CHANCE * if hunts { 3.0 } else { 1.0 };
             if b.r.random() >= chance * (0.5 + b.trait_of("aggression")) {
                 continue;

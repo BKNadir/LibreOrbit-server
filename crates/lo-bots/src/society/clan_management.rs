@@ -1,7 +1,5 @@
 //! A bot clan led like a real one (`bot/clan_management.py`): ranks and roles, description, news, tax, budget, payouts, money requests, removals and
 //! the change of leader, all with the clan window's requests.
-//!
-//! Not ported yet: the clans' stations (`bot/clan_stations.py`).
 
 use super::Channel;
 use super::clans::{ALLIANCE, Office, TRUCE, WAR, mean_level, members, size, whole};
@@ -75,7 +73,7 @@ fn desk(k: &mut Value) -> &mut Value {
     &mut k["management"]
 }
 
-fn is_due(o: &mut Office, id: i64, job: &str, every: f64, now: f64) -> bool {
+pub(super) fn is_due(o: &mut Office, id: i64, job: &str, every: f64, now: f64) -> bool {
     let mut due = false;
     o.edit(id, |k| {
         let y = desk(k);
@@ -97,11 +95,6 @@ fn at_war(k: &Value) -> bool {
     list(&k["diplomacy"])
         .iter()
         .any(|d| whole(&d["type"]) == WAR)
-}
-
-/// Its built stations.
-fn stations(_k: &Value) -> Vec<String> {
-    Vec::new()
 }
 
 /// The ranks of the ladder: id, step.
@@ -316,7 +309,7 @@ impl Crowd {
         let k = o.clan(id).clone();
         let b = &mut self.bots[i];
         let pvp = b.trait_of("aggression") > 0.6 || at_war(&k);
-        let built = stations(&k);
+        let built = o.stations(id);
         let full = Book::nearly_full(&k, o.cx.settings, 2);
         let about = json!([pvp, !built.is_empty(), full]);
         let notes = &k["management"];
@@ -360,13 +353,25 @@ impl Crowd {
     }
 
     /// A piece of clan news -> was it written?
-    fn announce(&mut self, i: usize, o: &mut Office, state: &str, fields: &[(&str, &str)]) -> bool {
+    pub(super) fn announce(
+        &mut self,
+        i: usize,
+        o: &mut Office,
+        state: &str,
+        fields: &[(&str, &str)],
+    ) -> bool {
         let text = self.bots[i].phrase(state, fields);
         text.filter(|t| !t.is_empty())
             .is_some_and(|t| self.clan_does(i, o, "ClanAddNewsRequest", &json!({"newsMessage": t})))
     }
 
-    fn mail_all(&mut self, i: usize, o: &mut Office, state: &str, fields: &[(&str, &str)]) {
+    pub(super) fn mail_all(
+        &mut self,
+        i: usize,
+        o: &mut Office,
+        state: &str,
+        fields: &[(&str, &str)],
+    ) {
         let b = &mut self.bots[i];
         let subject = b.phrase(&format!("{state}_subject"), fields);
         let text = b.phrase(state, fields);
@@ -432,13 +437,24 @@ impl Crowd {
             () => 0.04,
         };
         let payment = 0.06 + 0.2 * b.trait_of("sociability") * (1.0 - 0.6 * b.trait_of("ambition"));
-        let budget = json!({"cbs": 0.0, "payment": round_to(payment, 3), "combat": combat});
+        let first = if o.stations(id).is_empty() { 0.55 } else { 0.3 };
+        let cbs = if self.builds_stations() {
+            first * (0.7 + 0.6 * b.trait_of("ambition"))
+        } else {
+            0.0
+        };
+        let sum = cbs + payment + combat;
+        let share = |v: f64| round_to(if sum > 0.9 { v * 0.9 / sum } else { v }, 3);
+        let budget = json!({"cbs": share(cbs), "payment": share(payment), "combat": share(combat)});
         o.edit(id, |k| k["budget"] = budget);
     }
 
     fn set_tax(&mut self, i: usize, id: i64, o: &mut Office) {
         let k = o.clan(id);
         let mut tax = 1 + (3.0 * self.bots[i].trait_of("ambition")).round_ties_even() as i64;
+        if self.builds_stations() && o.station_need(id) > whole(&k["treasury"]) {
+            tax += 1;
+        }
         if whole(&k["treasury"]) > 50_000_000 {
             tax -= 2;
         }
@@ -692,6 +708,9 @@ impl Crowd {
         if !self.clan_does(i, o, "DeleteClanRequest", &json!({})) {
             return false;
         }
+        if let Some(y) = &mut o.yard {
+            y.clean_up(o.book, o.cx);
+        }
         let b = &mut self.bots[i];
         b.k["clan"] = Value::Null;
         b.event_at("disbanded_clan", now, json!({"clan": name}));
@@ -777,13 +796,18 @@ impl Crowd {
                 return;
             }
         }
+        self.stations_round(i, id, now, o);
         if is_due(o, id, "announcement", 900.0, now) {
             self.announce_events(i, id, o);
         }
         let every = 5.0 * DAY * self.bots[i].r.uniform(0.8, 1.4);
         if is_due(o, id, "target", every, now) {
-            let war = number(&o.clan(id)["budget"]["combat"]) >= 0.2;
-            let state = if war {
+            let budget = &o.clan(id)["budget"];
+            let (cbs, combat) = (number(&budget["cbs"]), number(&budget["combat"]));
+            let station = self.builds_stations() && cbs >= combat.max(0.3);
+            let state = if station && o.stations(id).is_empty() {
+                "clan_announce_target_cbs"
+            } else if combat >= 0.2 {
                 "clan_announce_target_pvp"
             } else {
                 "clan_announce_target_farm"

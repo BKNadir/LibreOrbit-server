@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **73 complets**, 40 partiels,
+- Modules Python : **75 complets**, 41 partiels,
   19 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -481,7 +481,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `battle_pass.py` | 309 | connexion (fenêtres de la passe, état et quêtes, échange de clés), collecte et paiement des récompenses, échange de clés, filtres et progression des quêtes (`event`, mesures type 7/89 et Cloak identiques au fork) ; les appels par les événements du monde, `p.ach`, l'achat dans la boutique et la condition de la Passe Saison restent à brancher |
 | [~] | `booster.py` | 136 | partie profil |
 | [x] | `capture_beacon.py` | 306 | lo-game::ctb, lo-net::beacons, lo-bots::ship::tactics::beacon : balises, vol, livraison, porteur ralenti, livraisons simulées, raids des bots (`tools/mode_diff/beacon_compare.py`, tests unitaires) |
-| [~] | `cbs.py` | 2128 | lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; restent les clans de bots, le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM |
+| [~] | `cbs.py` | 2128 | lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; clans de bots (`cbs/bots.rs`) ; restent le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM |
 | [x] | `chat.py` | 652 | lo-chat (`crates/lo-chat/tests/against_openorbit.rs`, fixture de `tools/chat_diff/gen_fixture.py` : poignée de main, InitConnector, enregistrements, authentification, message de salon, chuchotement ; salons privés, annonces et rapports couverts par les tests de socket) — le serveur est lancé par le serveur de jeu |
 | [~] | `chromin.py` | 123 | compteur de connexion, gain avec plafond (excédent -> crédits pendant l'événement), fin d'événement -> honneur, tick d'une seconde (`tools/game_diff` `--chromin-old`) ; boîtes lâchées par les aliens des portes à faire avec le monde |
 | [x] | `clan.py` | 1599 | lo-game::clan, lo-net::clans (`tools/clan_diff`, `tests/clans.rs`) |
@@ -600,9 +600,9 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [x] | `bot/builds.py` | 225 | lo-bots::builds (hangar, vaisseaux de rôle, achats ; `economy.rs`) et lo-bots::society::groups (profils d'équipe, rôles, recrutement ; `crates/lo-bots/tests/society.rs`) |
 | [ ] | `bot/catalog.py` | 337 | à porter |
 | [ ] | `bot/chat_engine.py` | 761 | à porter |
-| [~] | `bot/clan_management.py` | 575 | lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste les stations |
-| [ ] | `bot/clan_orders.py` | 291 | à porter |
-| [ ] | `bot/clan_stations.py` | 510 | à porter |
+| [x] | `bot/clan_management.py` | 575 | lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation, part des stations (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) |
+| [~] | `bot/clan_orders.py` | 291 | lo-bots::society::clan_stations : obéissance et départ vers une carte (défense d'une station) ; reste la lecture du tchat et les autres ordres |
+| [~] | `bot/clan_stations.py` | 510 | lo-bots::society::clan_stations, lo-game::cbs::Yard : choix, course, équipe, construction, réparations, niveaux, défense, nouvelles (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`) ; reste ce que lit et choisit le modèle de langage (`summary`, `set_target`) |
 | [ ] | `bot/dostats.py` | 93 | à porter |
 | [ ] | `bot/edit.py` | 315 | à porter |
 | [ ] | `bot/events.py` | 208 | à porter |
@@ -625,7 +625,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [ ] | `bot/goals/resting.py` | 36 | à porter |
 | [ ] | `bot/goals/selling.py` | 88 | à porter |
 | [ ] | `bot/goals/shopping.py` | 388 | à porter |
-| [ ] | `bot/goals/station.py` | 86 | à porter |
+| [x] | `bot/goals/station.py` | 86 | lo-bots::goals (`station`) et lo-bots::society::clan_stations::crew_spot (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`) |
 | [~] | `bot/group_orders.py` | 427 | lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat |
 | [ ] | `bot/interaction.py` | 296 | à porter |
 | [ ] | `bot/lab.py` | 128 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **111 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 73 modules complets sur 132)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **108 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 75 modules complets sur 135)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

@@ -4,6 +4,7 @@ use crate::multiplayer::Hub;
 use crate::player::{Kind, Player};
 use crate::{FromMap, Session};
 use lo_game::bundles::Msg;
+use lo_game::cbs::Yard;
 use lo_game::clan::{self, Book, Cx, Notice, People};
 use lo_game::mail::{Addressee, Letter};
 use lo_game::ranks;
@@ -73,8 +74,34 @@ impl Player {
         lang: &str,
         f: impl FnOnce(&mut Book, &Cx) -> R,
     ) -> R {
-        let log = |s: &str| self.log(s);
         let built = self.stations_by_clan();
+        self.book_with(people, lang, built, f)
+    }
+
+    /// The same, with the shared asteroids if there are any.
+    pub(crate) fn with_yard<R>(
+        &self,
+        people: People,
+        f: impl FnOnce(&mut Book, &Cx, Option<Yard>) -> R,
+    ) -> R {
+        let built = self.stations_by_clan();
+        let mut shared = self.shared_stations();
+        let yard = shared.as_mut().map(|shared| Yard {
+            cbs: &self.cbs,
+            bank: &self.bank,
+            shared,
+        });
+        self.book_with(people, "en", built, |book, cx| f(book, cx, yard))
+    }
+
+    fn book_with<R>(
+        &self,
+        people: People,
+        lang: &str,
+        built: HashMap<i64, Vec<String>>,
+        f: impl FnOnce(&mut Book, &Cx) -> R,
+    ) -> R {
+        let log = |s: &str| self.log(s);
         let cx = Cx {
             shop: &self.shop,
             items: &self.items,

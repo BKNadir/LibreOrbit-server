@@ -17,7 +17,7 @@ import event_gate, fiesta, invasion      # the last two add their gates to the f
 import community as TP, contacts as CT, group as GR, player_profile as PF
 import bot.manager as MGR, bot.brain as B, bot.catalog as K, bot.modes as MD, bot.personality as PS, bot.society as SO
 import bot.events as EV, bot.loot as LT, bot.talk as TALK, bot.weapons as WP, bot.group_orders as GO, bot.clan_stations as CBA
-import clan as KL, bot.clan_management as CMG, auction as MZ
+import cbs as CB, clan as KL, bot.clan_management as CMG, auction as MZ
 import game_data as DATA
 
 FULL = '--full' in sys.argv
@@ -43,8 +43,6 @@ class Places(dict):
 
 
 TALK.say = lambda *a, **k: True
-CBA.sweep = CBA.manage = lambda *a, **k: None               # the stations come later
-CBA.is_open, CBA.stations = lambda: False, lambda k: []
 CMG.logos = lambda: ['clan_%03d' % i for i in range(1, 41)]
 KL.random = random.Random()
 KL.secrets = types.SimpleNamespace(token_hex=lambda n: '%016x' % KL.random.getrandbits(8 * n))
@@ -121,6 +119,18 @@ def digest(b):
             k['gear']['ship'], [g.leader] + g.members if g is not None else None, lists(k.get('contacts')), k.get('clan')]
 
 
+def yard(me):
+    """The shared asteroids as they are written."""
+    d = me.d.get('cbs') or {}
+    if YARD[0] is None:
+        return None
+    out = copy.deepcopy({k: d[k] for k in ('asteroids', 'pending', 'shared_seq', 'bot_clans') if k in d})
+    for a in out['asteroids'].values():                     # LibreOrbit writes the empty deflector of a free asteroid sooner
+        if a.get('state') == 'vacant':
+            a.pop('deflector', None)
+    return out
+
+
 def lists(c):
     return {k: list((c or {}).get(k) or []) for k, _ in CT.LISTS}
 
@@ -154,6 +164,7 @@ def saved(rows, now, low, high):
     return dict(version=1, t=now, bots=bots)
 
 
+SHOTS = ('hit', 'hit', 'hit', 'down', 'down', 'siege', 'look_at')
 BIDS = ('lot', 'lot', 'lot', 'look')
 KINDS = ('found', 'apply', 'apply', 'accept', 'accept', 'decline', 'offer', 'offer', 'offer', 'treaties', 'leave_clan', 'help')
 ORDERS = [dict(type='follow', map=None, aliens=[]), dict(type='farm', map=3, aliens=['71']), dict(type='farm', map=2, aliens=[]), dict(type='farm', map=None, aliens=['84', '2']),
@@ -225,8 +236,45 @@ def packs():
     for b in start['bots'].values():                        # most of them short of money
         b.update(credits=s.choice((20000, 60000, 300000, 700000, 30 * 10 ** 6)), uridium=s.choice((500, 20000, 600000)))
     script = [[i, s.choice(KINDS), s.randint(0, 40)] for i in range(30, steps, 30)]
-    settings = {'online_ratio': 6.0, 'bots_per_clan': 6, 'permissions': {'auction': False, 'chat': False, 'group': False}}
+    settings = {'online_ratio': 6.0, 'bots_per_clan': 6, 'permissions': {'auction': False, 'chat': False, 'group': False, 'clan_cbs': False}}
     yield 'clans', dict(mode='normal', roster=x, settings=settings, clan_tags=['TAG', 'LongTag', '[x]']), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, clans(start['bots'], t, s)
+
+
+    x = [dict(p, no=i + 1) for i, p in enumerate(PS.generate_roster(seed=SEED + ' stations', count=45))]
+    s = random.Random(SEED + ' stations')
+    for p in x:
+        p['personality']['traits'].update(loyalty=s.random(), ambition=s.uniform(0.3, 1), aggression=s.random(), risk=s.random(), helpfulness=s.uniform(0.4, 1))
+    start = saved(x, t, 12, 18)
+    records = clans(start['bots'], t, s)
+    for k, money in zip(records, (900 * 10 ** 6, 300 * 10 ** 6, 60 * 10 ** 6)):
+        k['treasury'] = money
+    script = [[i, s.choice(SHOTS), s.randint(0, 400)] for i in range(100, steps, 9)]
+    settings = {'online_ratio': 6.0, 'bots_per_clan': 9, 'permissions': {'auction': False, 'chat': False, 'group': False}}
+    yield 'stations', dict(mode='normal', roster=x, settings=settings), start, t, [DT] * steps, 200, [77, 'Captain', 12, 1, 1], script, records
+
+
+def shot_act(c, what, x, now):
+    """The player at a bots' station: its deflector goes down, its modules are hit once or until they fall."""
+    d = c.asteroids
+    built = [int(i) for i, a in d.items() if a.get('state') == 'built']
+    if not built or what == 'look_at':
+        return SEEN.append([now, c.p.d['pilot']['uridium'], c.p.d['pilot']['credits']])
+    aid = built[x % len(built)]
+    if what == 'down':
+        d[str(aid)]['deflector'].update(on=False, sec=0.0)
+        return
+    for n in range(6 if what == 'siege' else 1):
+        slot = (x + n) % CB.SLOTS if x % 5 else 0
+        if slot != CB.DEFLECTOR:
+            c.asset_damage(CB.ASSET_BASE + aid * 100 + slot, (40000 + 5000 * x) * (20 if what == 'siege' else 1), atype=1)
+
+
+def module_there(c, uid):                                   # the player is where they shoot
+    aid, slot = c.asset_slot(uid)
+    a = c.ast(aid)
+    y = a['slots'].get(str(slot)) if a['state'] == 'built' else None
+    m = c.module(y['iid']) if y else None
+    return m if m and m.get('hp', 0) > 0 else None
 
 
 def auction_act(me, what, x, now):
@@ -266,6 +314,8 @@ def clan_act(y, me, what, x, now):
 
 
 def act(y, me, what, x, now):
+    if what in SHOTS:
+        return shot_act(YARD[0], what, x, now)
     if what in BIDS:
         return SEEN.append(auction_act(me, what, x, now))
     if what in KINDS:
@@ -289,7 +339,7 @@ def act(y, me, what, x, now):
         GO.apply(y, g, dict(ORDERS[x], labels=[]), 'Captain', now)
 
 
-out, SEEN = [], []
+out, SEEN, YARD = [], [], [None]
 for name, package, state, now, steps, every, player, script, records in packs():
     if ONLY and name != ONLY:
         continue
@@ -314,6 +364,14 @@ for name, package, state, now, steps, every, player, script, records in packs():
     y.__init__(package, path, log=lambda *a: print(*a, file=sys.stderr) if 'rror' in str(a) or 'File' in str(a) else None, now=now)
     y.state_path = None
     y.society = True
+    MGR.ACTIVE, YARD[0] = None, None
+    if name == 'stations':
+        MGR.ACTIVE = y
+        CB.SHARED['next'] = 0.0
+        YARD[0] = c = CB.Cbs(me, None, lambda *a: None)
+        c.starmap_msgs = lambda: []
+        c.asset_module = lambda uid, c=c: module_there(c, uid)
+        c.asteroids
     TP.BOTS = lambda: {b.uid: SO.person(b, TP) for b in y.bots if b.saved}
     rows, seen = [[now, [digest(b) for b in y.bots]]], {}
     for i, dt in enumerate(steps):
@@ -322,16 +380,18 @@ for name, package, state, now, steps, every, player, script, records in packs():
         for _, what, x in (s for s in script if s[0] == i):
             act(y, me, what, x, now)
         GR.update(now)
+        if YARD[0] is not None:
+            YARD[0].tick(now)
         y.tick(now)
         for b in y.bots:
             for e in b.events:
-                if 'group' in e['type'] or 'auction' in e['type'] or 'clan' in e['type'] or e['type'].startswith(('appl', 'diplo', 'resign')):
+                if 'group' in e['type'] or 'auction' in e['type'] or 'clan' in e['type'] or 'cbs' in e['type'] or e['type'].startswith(('appl', 'diplo', 'resign')):
                     seen[id(e), e['type'], e['t']] = e
         if FULL and i >= FROM or (i + 1) % every == 0:
-            rows.append([now, [digest(b) for b in y.bots]] + ([copy.deepcopy(list(KL.CLANS.values()))] if FULL else []))
+            rows.append([now, [digest(b) for b in y.bots]] + ([copy.deepcopy(list(KL.CLANS.values())), yard(me)] if FULL else []))
     count = {}
     for _, kind, _ in seen:
         count[kind] = count.get(kind, 0) + 1
     print(name, count, len(GR.GROUPS), 'groups', file=sys.stderr)
-    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot'], auctions=copy.deepcopy(SEEN)))
+    out.append(dict(name=name, package=first[0], saved=first[1], start=rows[0][0], steps=steps, player=player, orders=ORDERS, script=script, rows=rows, end=[record(b) for b in y.bots], contacts=lists(me.d.get('contacts')), clans=first[2], last=list(KL.CLANS.values()), pilot=me.d['pilot'], auctions=copy.deepcopy(SEEN), yard=yard(me)))
 print(json.dumps(out, separators=(',', ':')))

@@ -8,6 +8,7 @@ use crate::name_style::{lookalikes, plain, swap_letters, wrapped};
 use crate::personality::Emotion;
 use crate::{best_by, number};
 use lo_core::pyrandom::Random;
+use lo_game::cbs::Yard;
 use lo_game::clan::{
     self, APPLICATION_FEE, Book, Cx, FOUNDING_COST, Notice, Out, Person, WAR_COST,
 };
@@ -210,6 +211,8 @@ pub(super) fn mean_level(k: &Value) -> f64 {
 pub struct Office<'a> {
     pub book: &'a mut Book,
     pub cx: &'a Cx<'a>,
+    /// The shared asteroids, when the server has them.
+    pub yard: Option<Yard<'a>>,
     /// What changed for the players.
     pub notices: Vec<(String, Notice)>,
     pub letters: Vec<Letter>,
@@ -280,14 +283,23 @@ impl Crowd {
     }
 
     /// The records are held while `f` runs.
-    fn at_clans(&mut self, now: f64, mut f: impl FnMut(&mut Crowd, &mut Office)) {
+    fn at_clans(&mut self, now: f64, f: impl FnMut(&mut Crowd, &mut Office)) {
         let people = self.clan_people(now);
+        self.at_records(&people, f);
+    }
+
+    pub(super) fn at_records(
+        &mut self,
+        people: &Arc<Vec<Person>>,
+        mut f: impl FnMut(&mut Crowd, &mut Office),
+    ) {
         let mut society = std::mem::replace(&mut self.society, Box::new(Alone));
         let (mut notices, mut letters) = (Vec::new(), Vec::new());
-        society.clans(&people, &mut |book, cx| {
+        society.clans(people, &mut |book, cx, yard| {
             let mut o = Office {
                 book,
                 cx,
+                yard,
                 notices: Vec::new(),
                 letters: Vec::new(),
             };

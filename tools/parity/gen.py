@@ -341,6 +341,8 @@ BLOCKED = {
 DONE_MODULES = {
     'bot/builds.py': "lo-bots::builds (hangar, vaisseaux de rôle, achats ; `economy.rs`) et lo-bots::society::groups (profils d'équipe, rôles, recrutement ; `crates/lo-bots/tests/society.rs`)",
     'bot/goals/group.py': "lo-bots::goals::group et lo-bots::ship::mates (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/group_compare.py`)",
+    'bot/clan_management.py': "lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation, part des stations (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`)",
+    'bot/goals/station.py': "lo-bots::goals (`station`) et lo-bots::society::clan_stations::crew_spot (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`)",
     'bot/tactics.py': "lo-bots::ship::tactics (`mod`, `sector`, `beacon`) : Team Deathmatch, Sector Control, Capture the Beacon, Spaceball (`crates/lo-bots/tests/ship.rs`, `tools/mode_diff/deathmatch_compare.py`, `sector_compare.py`, `beacon_compare.py`)",
     'spaceball.py': "lo-game::spaceball, lo-net::beacons, lo-bots::ship::tactics::beacon : ballon, meneur, buts, scores, boîtes du but et de la Space Cup, bots qui poussent (`tools/game_diff --map=16`, `tools/mode_diff/beacon_compare.py --ball`)",
     'capture_beacon.py': "lo-game::ctb, lo-net::beacons, lo-bots::ship::tactics::beacon : balises, vol, livraison, porteur ralenti, livraisons simulées, raids des bots (`tools/mode_diff/beacon_compare.py`, tests unitaires)",
@@ -417,7 +419,8 @@ DONE_MODULES = {
 # Modules ported for the part the login needs; their requests are still to do.
 PARTIAL_MODULES = {
     'bot/society.py': "lo-bots::society : rencontres, invitations, groupes, consignes du chef, exclusions, amis, clans et diplomatie (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; enchères ; reste courrier",
-    'bot/clan_management.py': "lo-bots::society::clan_management : grades, rôles, description, nouvelles, taxe, budget, versements, demandes d'argent, exclusions, passation (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/clan_compare.py`) ; reste les stations",
+    'bot/clan_stations.py': "lo-bots::society::clan_stations, lo-game::cbs::Yard : choix, course, équipe, construction, réparations, niveaux, défense, nouvelles (`crates/lo-bots/tests/society.rs`, `tools/bots_diff/station_compare.py`) ; reste ce que lit et choisit le modèle de langage (`summary`, `set_target`)",
+    'bot/clan_orders.py': "lo-bots::society::clan_stations : obéissance et départ vers une carte (défense d'une station) ; reste la lecture du tchat et les autres ordres",
     'bot/group_orders.py': "lo-bots::society::orders : ordres, destination, pause, réponses (`crates/lo-bots/tests/society.rs`) ; reste la lecture du tchat",
     'bot/goals/duel.py': "lo-bots::goals::group : rejoindre et attaquer son rival ; reste le défi écrit dans le tchat",
     'bot/active_items.py': "lo-bots::ship::active (`crates/lo-bots/tests/ship.rs`, `tools/bots_diff/ships_compare.py`)",
@@ -449,7 +452,7 @@ PARTIAL_MODULES = {
     'new_systems.py': "Armory Unlock, Hyperforge (listes, forge et recyclage réels, récompenses de cœurs), roster/ressources N.O.V.A., verrous du Singularity Drive ; reste l'équipement et l'effet des QFC sur le vaisseau, les capitaines et l'autopilote de carte",
     'extra_events.py': "Fiesta, Vortex, World Boss et Mimesis (portail), Capture the Beacon (zones, balises, collecte, livraison, scores), boutiques d'événement, Galactic Trek et missions urgentes hors état, TDM/Sector Control ; raids de bots et runs à faire",
     'alien.py': "lo-game::abilities : invocations (`summon_on_hit` avec premier délai/calme, groupe et intervalle, `summon_at_hp_threshold`, `periodic_summon`, `spawn_on_death`), kamikaze à seuil (attente, approche, explosion sur les PV restants), fuite à bas PV avec régénération et retour ; tests `crates/lo-world/tests/abilities.rs` ; restent capsules, effets visuels (lueur rouge), rocket/singularité, disparition, mines, EMP, rayon de mort, vitesse, soins, `explode_on_contact`, `flee_repair`",
-    'cbs.py': "lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; restent les clans de bots, le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM",
+    'cbs.py': "lo-game::cbs, lo-net::stations : modules, construction, déflecteur, réparations, combats, raids, journal, classement et avantages (`tools/cbs_diff`, `tests/cbs_run.rs`) ; clans de bots (`cbs/bots.rs`) ; restent le P.E.T. en garde ou kamikaze sur un module et la commande de la console GM",
     'autopilot.py': "info et sauvegarde des réglages ; le mode auto sera fait côté client",
     'admin_mode.py': "rang admin, vaisseaux modérateurs, apparence et filtres de vaisseau, rôle de tchat ; panneau à faire",
     "daily_rewards.py": "fenêtres, connexion et réclamations (Mini Client, Monthly Deluxe, Unity) ; progression des quêtes Unity (`quest_tracker`) et achat de l'abonnement à faire",

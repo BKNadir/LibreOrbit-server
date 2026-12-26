@@ -868,6 +868,24 @@ impl Crowd {
             }
             Some(Goal::Group) if !on_way => self.beside_leader(i, body, v),
             Some(Goal::Duel) if !on_way && body.target.is_none() => self.beside_rival(i, body, v),
+            Some(Goal::Station) if !on_way && b.plan.map == Some(v.map) => {
+                if !calm || body.target.is_some() {
+                    return false;
+                }
+                let spot = b.plan.crew;
+                body.target = self.pick_pilot(i, body, v);
+                if body.target.is_some() {
+                    return false;
+                }
+                // it holds its place in the row
+                if let Some((x, y)) = spot.and_then(|c| self.crew_spot(c)) {
+                    let to = Pos { x, y };
+                    if to.distance(body.at) > 120.0 {
+                        body.fly(v, to, 80.0);
+                    }
+                }
+                true
+            }
             Some(Goal::Assist | Goal::Pvp) if !on_way && calm && body.target.is_none() => {
                 let Some(name) = b.plan.name.as_ref().map(|n| n.to_lowercase()) else {
                     return false;

@@ -4,6 +4,7 @@
 
 mod auction;
 mod clan_management;
+mod clan_stations;
 pub mod clans;
 mod friends;
 mod groups;
@@ -149,6 +150,7 @@ impl Crowd {
         let full = now - self.social_at >= LOOK_SEC;
         if full {
             self.social_at = now;
+            self.sweep(now);
         }
         for i in 0..self.bots.len() {
             let b = &self.bots[i];

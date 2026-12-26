@@ -43,7 +43,8 @@ def session(c, facts):
         c.play(3)
         facts[name] = [[n, f] for _, n, f in c.all[start:] if 'Clan' in n]
         for _, f in facts[name]:
-            (f.get('clanInfoCommand') or {}).pop('ranking', None)         # their points move
+            for k in ('ranking', 'clanCredits'):                                  # their points move, a member pays the tax
+                (f.get('clanInfoCommand') or {}).pop(k, None)
     c.send('ApplyClanRequest', clanId=WOLVES, message='hello')
     start = len(c.all)
     c.play(3)
@@ -93,7 +94,7 @@ def play(kind, base, guest):
         k = end.get(str(WOLVES)) or {}
         facts['ranks at the end'] = [[x['name'], sorted(x['rights'])] for x in k.get('ranks', [])]
         facts['described'], facts['news'], facts['logo'] = bool(k.get('description')), len(k.get('clan_news', [])), bool(k.get('logo'))
-        facts['fields of a clan'] = sorted(k.keys() - {'income_day', 'cbs'})   # once a member paid; the stations' plans, not ported yet
+        facts['fields of a clan'] = sorted(k.keys() - {'income_day'})        # once a member paid
         facts['management'] = sorted(k.get('management') or {})
         if '--keep' in sys.argv:
             shutil.copy(os.path.join(r.logs, 'gs.log'), os.path.join(tempfile.gettempdir(), 'clan_%s.log' % kind))
@@ -127,7 +128,7 @@ def main():
         raise SystemExit('a side failed')
     a, b = (json.load(open(runs[k][1], encoding='utf8')) for k in ('python', 'rust'))
     shutil.rmtree(tmp, ignore_errors=True)
-    bad, x, y = 0, a.pop('tags'), b.pop('tags')
+    bad, x, y = 0, a.pop('tags', {}), b.pop('tags', {})
     both = x.keys() & y.keys()
     for uid in sorted(both):
         if x[uid] != y[uid]:

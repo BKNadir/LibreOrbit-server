@@ -4,13 +4,16 @@
 mod common;
 
 use common::{World, check, num};
-use lo_bots::crowd::{Crowd, Society};
+use lo_bots::crowd::{AtClans, Crowd, Society};
 use lo_bots::society::{Ask, News, Order, Person, Squad, Task};
 use lo_core::pyrandom::Random;
 use lo_core::settings::Settings;
 use lo_data::GameData;
 use lo_game::auction::{Auction, Lot};
-use lo_game::cbs_assets::CbsAssets;
+use lo_game::bank::Bank;
+use lo_game::bundles::Templates;
+use lo_game::cbs::{self, Cbs, Impact, Yard};
+use lo_game::cbs_assets::{ASSET_BASE, CbsAssets};
 use lo_game::clan::{self, Book, Notice};
 use lo_game::contacts::{self, Step};
 use lo_game::group::{Cx, Groups, Icons, Mate, Out, Wingman};
@@ -44,13 +47,30 @@ struct Office {
     settings: Settings,
     cbs: CbsAssets,
     told: Vec<(String, Notice)>,
+    /// The asteroids everybody shares.
+    stations: Option<cbs::Shared>,
+    asteroids: Arc<Cbs>,
+    bank: Bank,
+    view: cbs::View,
     /// The bots as the last request saw them.
     bots: Arc<Vec<clan::Person>>,
 }
 
 impl Server {
     fn at_clans<R>(&mut self, f: impl FnOnce(&mut Book, &clan::Cx, &mut Profile) -> R) -> R {
+        self.at_yard(|book, cx, p, _| f(book, cx, p))
+    }
+
+    fn at_yard<R>(
+        &mut self,
+        f: impl FnOnce(&mut Book, &clan::Cx, &mut Profile, Option<Yard>) -> R,
+    ) -> R {
         let o = &mut self.clans;
+        let yard = o.stations.as_mut().map(|shared| Yard {
+            cbs: &o.asteroids,
+            bank: &o.bank,
+            shared,
+        });
         let cx = clan::Cx {
             shop: &o.shop,
             items: &self.items,
@@ -67,7 +87,102 @@ impl Server {
             now: self.now,
             log: &|_| {},
         };
-        f(&mut o.book, &cx, &mut o.save)
+        f(&mut o.book, &cx, &mut o.save, yard)
+    }
+
+    /// The player's session at the asteroids.
+    fn at_stations(&mut self, map: Option<i64>, f: impl FnOnce(&mut cbs::Cx)) {
+        let o = &mut self.clans;
+        let mut cx = cbs::Cx {
+            cbs: &o.asteroids,
+            book: &mut o.book,
+            shared: o.stations.as_mut(),
+            host: true,
+            p: &mut o.save,
+            view: &mut o.view,
+            here: map.map(|map| cbs::Here {
+                map,
+                ..Default::default()
+            }),
+            shop: &o.shop,
+            items: &self.items,
+            links: &self.links,
+            bank: &o.bank,
+            people: &[],
+            now: self.now,
+            attack_interval: 1.0,
+            rng: &mut Random::default(),
+            log: &|_| {},
+            posts: Vec::new(),
+        };
+        cx.prepare();
+        f(&mut cx);
+        let paid = std::mem::take(&mut cx.posts);
+        for post in paid {
+            if let cbs::Post::Pay {
+                to,
+                uridium,
+                credits,
+                ..
+            } = post
+            {
+                assert_eq!(to, "captain");
+                for (k, n) in [("uridium", uridium), ("credits", credits)] {
+                    o.save.d["pilot"][k] = json!(o.save.d["pilot"][k].as_i64().unwrap() + n);
+                }
+            }
+        }
+    }
+
+    /// The shared asteroids as they are written.
+    fn yard(&self) -> Value {
+        let Some(h) = &self.clans.stations else {
+            return Value::Null;
+        };
+        let kept = ["asteroids", "pending", "shared_seq", "bot_clans"];
+        let all = kept.map(|k| (k.to_string(), h.record(k).clone()));
+        let all = all.into_iter().filter(|(_, v)| !v.is_null());
+        let mut out = Value::Object(all.collect());
+        // the empty deflector of a free asteroid is written sooner than OpenOrbit's
+        let all = out["asteroids"].as_object_mut().into_iter().flatten();
+        for (_, a) in all.filter(|(_, a)| a["state"] == "vacant") {
+            a.as_object_mut().unwrap().shift_remove("deflector");
+        }
+        out
+    }
+
+    /// The player at a bots' station: its deflector goes down, its modules are hit once or until they fall.
+    fn shot_act(&mut self, what: &str, x: i64) -> Option<Value> {
+        let yard = self.yard();
+        let all = yard["asteroids"].as_object().unwrap().iter();
+        let built = all.filter(|(_, a)| a["state"] == "built");
+        let built: Vec<i64> = built.map(|(id, _)| id.parse().unwrap()).collect();
+        if built.is_empty() || what == "look_at" {
+            let pilot = &self.clans.save.d["pilot"];
+            return Some(json!([self.now, pilot["uridium"], pilot["credits"]]));
+        }
+        let aid = built[x as usize % built.len()];
+        if what == "down" {
+            self.at_yard(|_, _, _, yard| {
+                yard.unwrap().edit(aid, |a| {
+                    a["deflector"]["on"] = json!(false);
+                    a["deflector"]["sec"] = json!(0.0);
+                });
+            });
+            return None;
+        }
+        let dmg = (40000 + 5000 * x) * if what == "siege" { 20 } else { 1 };
+        for n in 0..if what == "siege" { 6 } else { 1 } {
+            let slot = if x % 5 != 0 { (x + n) % cbs::SLOTS } else { 0 };
+            if slot != cbs::DEFLECTOR {
+                let uid = ASSET_BASE + aid * 100 + slot;
+                let map = Some(self.clans.asteroids.map_of(aid));
+                self.at_stations(map, |c| {
+                    c.asset_damage(uid, dmg, 1, Impact::Both, 77);
+                });
+            }
+        }
+        None
     }
 
     /// The player at the auction, bidding or only looking -> what the window shows.
@@ -303,10 +418,15 @@ impl Society for Shared {
         s.clans.book.relation(clan, other, s.now)
     }
 
-    fn clans(&mut self, bots: &Arc<Vec<clan::Person>>, f: &mut dyn FnMut(&mut Book, &clan::Cx)) {
+    fn vacant(&self, asteroid: i64) -> bool {
+        let s = self.0.lock().unwrap();
+        s.clans.stations.as_ref().is_none_or(|h| h.vacant(asteroid))
+    }
+
+    fn clans(&mut self, bots: &Arc<Vec<clan::Person>>, f: &mut AtClans) {
         let mut s = self.0.lock().unwrap();
         s.clans.bots = bots.clone();
-        s.at_clans(|book, cx, _| f(book, cx));
+        s.at_yard(|book, cx, _, yard| f(book, cx, yard));
     }
 
     fn clans_told(&mut self, notices: Vec<(String, Notice)>) {
@@ -377,6 +497,18 @@ fn compare(crowd: &mut Crowd, row: &Value, at: &str) {
     }
 }
 
+fn asteroids(data: &GameData) -> Cbs {
+    let read = |f: &str| -> Value {
+        let text = std::fs::read_to_string(World::layout().data.join("defaults").join(f));
+        serde_json::from_str(&text.expect(f)).expect(f)
+    };
+    let links = MapLinks::load(data).unwrap();
+    let templates = Templates::new(json!({}), read("maps.json"), json!({}), &links);
+    let assets = CbsAssets::load(data).unwrap();
+    let settings = Arc::new(Settings::unbound());
+    Cbs::load(data, &assets, &templates, &links, settings).unwrap()
+}
+
 fn order(v: &Value) -> Order {
     let aliens = v["aliens"].as_array().unwrap().iter();
     Order {
@@ -409,6 +541,7 @@ fn bots_group_like_openorbits() {
         let p = &pack["player"];
         let whole = |i: usize| p[i].as_i64().unwrap();
         let me = whole(0);
+        let asteroids = Arc::new(asteroids(&data));
         let server = Shared(Arc::new(Mutex::new(Server {
             groups: Groups::default(),
             icons: Icons::load(&data).unwrap(),
@@ -443,6 +576,10 @@ fn bots_group_like_openorbits() {
                     settings: Settings::unbound(),
                     cbs: CbsAssets::load(&data).unwrap(),
                     told: Vec::new(),
+                    stations: None,
+                    asteroids: asteroids.clone(),
+                    bank: Bank::load(&data, Arc::new(Settings::unbound())).unwrap(),
+                    view: Default::default(),
                     bots: Default::default(),
                 }
             },
@@ -458,6 +595,15 @@ fn bots_group_like_openorbits() {
         );
         let auction = Arc::new(Auction::load(&data).unwrap());
         crowd.open_auction(auction.clone());
+        if !pack["yard"].is_null() {
+            crowd.open_stations(asteroids);
+            let mut s = server.0.lock().unwrap();
+            let o = &mut s.clans;
+            o.asteroids.absorb(&mut o.save);
+            let mut shared = cbs::Shared::take(&mut o.save);
+            shared.let_bots(true);
+            o.stations = Some(shared);
+        }
         let mut auctions = pack["auctions"].as_array().unwrap().iter();
         crowd.logos = (1..41).map(|i| format!("clan_{i:03}")).collect();
         let mut rows = pack["rows"].as_array().unwrap().iter().peekable();
@@ -518,6 +664,12 @@ fn bots_group_like_openorbits() {
                         s.clans.bots = bots;
                         s.clan_act(what, x);
                     }
+                    what @ ("hit" | "down" | "siege" | "look_at") => {
+                        if let Some(own) = server.0.lock().unwrap().shot_act(what, x) {
+                            let at = format!("{name}, tick {n}, the player's money");
+                            check(&own, auctions.next().unwrap(), &at);
+                        }
+                    }
                     what @ ("lot" | "look") => {
                         let own = server.0.lock().unwrap().auction_act(&auction, what, x);
                         check(
@@ -550,6 +702,11 @@ fn bots_group_like_openorbits() {
                 .lock()
                 .unwrap()
                 .with(&wings, 0, |g, cx| g.update(cx));
+            if !pack["yard"].is_null() {
+                server.0.lock().unwrap().at_stations(None, |c| {
+                    c.tick();
+                });
+            }
             crowd.hear_news(now);
             crowd.tick(now);
             if rows.peek().is_some_and(|r| num(&r[0]) <= now) {
@@ -557,6 +714,10 @@ fn bots_group_like_openorbits() {
                 if let Some(clans) = row.get(2) {
                     let own = json!(server.0.lock().unwrap().clans.book.all());
                     check(&own, clans, &format!("{name}, tick {n}, the clans"));
+                }
+                if let Some(yard) = row.get(3) {
+                    let own = server.0.lock().unwrap().yard();
+                    check(&own, yard, &format!("{name}, tick {n}, the asteroids"));
                 }
                 compare(&mut crowd, row, &format!("{name}, tick {n}"));
             }
@@ -571,6 +732,7 @@ fn bots_group_like_openorbits() {
             let s = server.0.lock().unwrap();
             let clans = json!(s.clans.book.all());
             check(&clans, &pack["last"], &format!("{name}, the clans"));
+            check(&s.yard(), &pack["yard"], &format!("{name}, the asteroids"));
             for k in ["credits", "clanId", "clanTag"] {
                 let own = &s.clans.save.d["pilot"][k];
                 check(own, &pack["pilot"][k], &format!("{name}, the player's {k}"));

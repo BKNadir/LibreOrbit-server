@@ -1,13 +1,15 @@
 //! Clan Battle Stations (`cbs.py`): the asteroids where a clan fits modules and builds its station, the deflector, repairs, boosters, the
 //! virtual rival clans, the damage and what a destruction pays, the clan window's page and log. `raid` holds the fights around a station,
-//! `window` what the client shows.
+//! `window` what the client shows, `bots` what the bots' clans change.
 //!
 //! The asteroids are in the pilot's save in single player; on a multiplayer server everybody shares those of the server's own player
 //! ([`Shared`]), and a fitted module then lies in its slot with its owner.
 
+mod bots;
 mod raid;
 mod window;
 
+pub use bots::{Yard, stock};
 pub use raid::{Foe, RaidAct, Raider, StationShot, Unit, missed};
 
 use crate::bank::Bank;
@@ -138,6 +140,8 @@ pub struct Shared {
     changed: bool,
     /// When the timed work runs next, whichever session does it.
     next: f64,
+    /// The bots' clans race for the asteroids (`with_bots`).
+    bots: bool,
 }
 
 const SHARED_KEYS: [&str; 7] = [
@@ -197,6 +201,7 @@ impl Shared {
             d,
             changed: false,
             next: 0.0,
+            bots: false,
         }
     }
 
@@ -1308,12 +1313,18 @@ impl Cx<'_> {
         if let Some(Some(clan)) = clan {
             r["clan"] = clan;
         }
+        let mut race = None;
         if let Some(r) = r.as_object_mut() {
-            for k in ["rival", "rival_progress", "race"] {
+            for k in ["rival", "rival_progress"] {
                 r.shift_remove(k);
             }
+            race = r.shift_remove("race");
         }
         self.mark();
+        // the bots' clans that raced for it keep their modules
+        for (clan, r) in race.iter().filter_map(Value::as_object).flatten() {
+            bots::refund(self.book, clan, &r["modules"]);
+        }
         self.note(aid, "BUILD_START", json!({"buildSeconds": minutes * 60}));
         (self.log)(&format!(
             "   CBS: {} being built ({minutes} min)",
@@ -1882,7 +1893,11 @@ impl Cx<'_> {
             .map(|(n, v)| (n.clone(), f(v)))
             .filter(|(_, v)| *v > 0.0)
             .collect();
-        if dealt.is_empty() && text(a, "owner") == "rival" {
+        // a bots' station whose shares were reset: whoever shot last
+        let last = text(a, "owner") == "bot"
+            && self.now - field(a, "last_player") < 30.0
+            && text(a, "last_attacker") == text(&self.p.d["pilot"], "userName");
+        if dealt.is_empty() && (text(a, "owner") == "rival" || last) {
             dealt.push((self.me(), 1.0));
         }
         let total: f64 = dealt.iter().map(|d| d.1).sum();

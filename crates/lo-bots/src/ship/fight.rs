@@ -340,7 +340,10 @@ impl Crowd {
         let own = self.bots[i].value().power.max(0.5);
         let b = &self.bots[i];
         let at_home = catalog.links.company(v.map) == Some(b.company());
-        let hunts = matches!(b.goal, Some(Goal::Pvp | Goal::Assist | Goal::Duel));
+        let hunts = matches!(
+            b.goal,
+            Some(Goal::Pvp | Goal::Assist | Goal::Duel | Goal::Station)
+        );
         let [aggression, rivalry, risk] = ["aggression", "rivalry", "risk"].map(|t| b.trait_of(t));
         let (confidence, clan) = (b.mood.get(Emotion::Confidence), b.int("clan"));
         let (company, me) = (b.company(), b.uid() as u64);

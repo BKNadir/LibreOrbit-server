@@ -1,7 +1,5 @@
 //! What a bot can decide to do (`bot/goals/`): when it is possible, how much it wants it, how it starts, what it does without a ship on a map
 //! and when it is over. The choice itself is in `brain.rs`.
-//!
-//! Not ported yet: `station`, which needs the bots' clans.
 
 mod group;
 mod pvp;
@@ -43,6 +41,8 @@ pub enum Goal {
     Queue,
     /// The only goal of the simple mode.
     Simple,
+    /// In the crew at its clan's asteroid.
+    Station,
 }
 
 /// How a goal is carried out.
@@ -69,7 +69,17 @@ pub struct Plan {
     pub in_match: Option<LobbyKey>,
     /// The pilot it follows, and since when the order it carries out holds.
     pub leader: Option<i64>,
+    pub crew: Option<Crew>,
     pub order: Option<f64>,
+}
+
+/// Its place at the asteroid its clan builds on.
+#[derive(Clone, Copy, Debug)]
+pub struct Crew {
+    pub asteroid: i64,
+    pub seat: i64,
+    /// The clan's row among those that race there.
+    pub row: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -97,7 +107,7 @@ const HOUR: f64 = 3600.0;
 
 impl Goal {
     /// In the order they are weighed.
-    pub const ALL: [Goal; 17] = [
+    pub const ALL: [Goal; 18] = [
         Goal::Shopping,
         Goal::Resting,
         Goal::Duel,
@@ -115,6 +125,7 @@ impl Goal {
         Goal::Match,
         Goal::Queue,
         Goal::Simple,
+        Goal::Station,
     ];
 
     /// Its name in the records, what the pack must allow, the least time it lasts.
@@ -137,6 +148,7 @@ impl Goal {
             Goal::Match => ("pvp_match", Some("pvp"), HOUR),
             Goal::Queue => ("pvp_event", Some("pvp"), 600.0),
             Goal::Simple => ("simple", None, 1e9),
+            Goal::Station => ("station", Some("clan_cbs"), 300.0),
         }
     }
 
@@ -242,6 +254,9 @@ impl Crowd {
             Goal::Assist => self
                 .asked(i, goal)
                 .is_some_and(|p| lo_save::truthy(&p["map"])),
+            Goal::Station => self
+                .asked(i, goal)
+                .is_some_and(|p| lo_save::truthy(&p["asteroid"])),
             Goal::Raid => {
                 let b = &mut self.bots[i];
                 now >= number(&b.k["bl_next"]) && b.can_raid()
@@ -317,6 +332,7 @@ impl Crowd {
             Goal::Pvp => self.hunt_points(i, now),
             Goal::Selling => 0.6 + 1.2 * b.cargo_fill().min(1.0) + 0.2 * o("frugality"),
             Goal::Assist => 0.3 + 0.5 * o("helpfulness"),
+            Goal::Station => 0.4 + 0.4 * o("helpfulness"),
             Goal::Raid => {
                 let mut p =
                     0.55 + 0.35 * o("ambition") + 0.25 * o("sociability") + 0.15 * o("risk");
@@ -411,6 +427,20 @@ impl Crowd {
                     self.bots[i].plan.finished = true;
                 }
             }
+            Goal::Station => {
+                let plan = self.asked(i, goal).cloned().unwrap_or_default();
+                let of = |k: &str| plan[k].as_i64().unwrap_or(0);
+                let own = &mut self.bots[i].plan;
+                own.map = Some(of("map"));
+                own.crew = Some(Crew {
+                    asteroid: of("asteroid"),
+                    seat: of("seat"),
+                    row: of("row"),
+                });
+                if !self.go(i, of("map"), now) {
+                    self.bots[i].plan.finished = true;
+                }
+            }
             Goal::Raid => self.raid_start(i, now),
             Goal::Palladium => {
                 self.bots[i].plan.map = Some(MARKET);
@@ -489,6 +519,20 @@ impl Crowd {
                     self.farm(i, dt * 0.5, None);
                 }
             }
+            Goal::Station => {
+                if self.journey(i) {
+                    return;
+                }
+                // a ship would appear there
+                let b = &self.bots[i];
+                let there = Some(b.map()) == b.plan.map;
+                let spot = b.plan.crew.filter(|_| there);
+                if let Some((x, y)) = spot.and_then(|c| self.crew_spot(c)) {
+                    let k = &mut self.bots[i].k;
+                    k["x"] = json!(x as i64);
+                    k["y"] = json!(y as i64);
+                }
+            }
             Goal::Raid => {
                 if self.journey(i) {
                     return;
@@ -517,6 +561,15 @@ impl Crowd {
         let now = c.now;
         if goal == Goal::Group {
             return self.group_over(i);
+        }
+        if goal == Goal::Station {
+            // built, taken by others, or the call ran out: the clan calls again while it needs a crew
+            let b = &self.bots[i];
+            let over = b.k["intent"]["target"] != goal.name();
+            let aid = b.plan.crew.map_or(0, |c| c.asteroid);
+            return b.plan.finished
+                || over && now - b.goal_start > goal.min_sec()
+                || !self.society.vacant(aid);
         }
         let b = &mut self.bots[i];
         match goal {

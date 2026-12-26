@@ -1346,7 +1346,9 @@ Ordre des verrous : sauvegarde, puis stations communes, puis clans ; jamais la s
 
 Corrigé au passage : la mort du pilote met fin à son attaque sans message (LibreOrbit envoyait un arrêt de tir à la sélection suivante).
 
-Reste : clans de bots, P.E.T. en garde ou en kamikaze sur un module, commande `battleStation` de la console GM.
+Les clans de bots ont leurs stations aussi (`cbs/bots.rs`, voir « Stations de clan des bots »).
+
+Reste : P.E.T. en garde ou en kamikaze sur un module, commande `battleStation` de la console GM.
 
 Vérification : `tools/cbs_diff/compare.py` (80 étapes, 0 écart ; `--prime`, raid de 19 h : 17 étapes, 0 écart, le nombre d'aliens et les
 dégâts étant tirés au hasard) et `crates/lo-game/tests/cbs_run.rs` (deux jours simulés, même graine : clans rivaux, déflecteur, réparations).
@@ -1747,8 +1749,8 @@ Deathmatch et Sector Control entre bots), `fights` (combats entre compagnies et 
 
 Le gestionnaire est lancé par le serveur (voir plus bas, « Bots sur les cartes »).
 
-Restent à porter de ces fichiers : les objectifs groupe, duel et station, les ordres d'un groupe ou d'un clan, les avertissements, le tchat
-(l'appel à la bataille, les bonjours et au revoir sont seulement signalés par `Crowd::cues`), les équipages de station, les matchs où un joueur
+Restent à porter de ces fichiers : les ordres d'un groupe ou d'un clan écrits dans le tchat, les avertissements, le tchat
+(l'appel à la bataille, les bonjours et au revoir sont seulement signalés par `Crowd::cues`), les matchs où un joueur
 attend des bots, la partie du joueur de Galactic Strife (fenêtres, coffres, protections).
 
 Vérification : `crates/lo-bots/tests/crowd.rs`, dix packs joués par le gestionnaire d'OpenOrbit et par celui de LibreOrbit avec les mêmes graines
@@ -1825,11 +1827,28 @@ Les bots passent par les mêmes demandes et le même registre (`lo-game::clan::B
 transmet les nouvelles dans les deux sens (`Hub::bot_people`, `Hub::bot_clans`). Leur clan et leur sigle sont sur leurs vaisseaux, dans la
 fenêtre de groupe et dans le tchat. En solo, les clans sont gardés dans le dossier du pack (`clans.json`), comme dans OpenOrbit.
 
-Reste : les stations de clan des bots (`bot/clan_stations.py`, champ `cbs`, ordres de clan) et les promesses faites dans le tchat.
+Reste : les ordres de clan et les promesses écrits dans le tchat.
 
 Vérification : `crates/lo-bots/tests/society.rs` (45 bots et un joueur qui fonde, postule, accepte, négocie et part ; registre des clans
 identique, aussi avec cinq autres tirages) et `tools/bots_diff/clan_compare.py` (un vrai joueur entre dans un clan de bots et en repart sur les deux
 serveurs : listes, sigles et grades identiques ; les tirages diffèrent, donc le reste est compté).
+
+### Stations de clan des bots (`bot/clan_stations.py`, `bot/goals/station.py`)
+
+Quand le pack permet `clan` et `clan_cbs`, il n'y a plus de clan rival virtuel : les astéroïdes s'ouvrent vides et les clans de bots font la
+course. `lo-bots::society::clan_stations` : choix de l'astéroïde, plan des dix modules selon le caractère du chef, achat avec la part « station »
+de la trésorerie, équipe appelée sur place (aucun module n'est posé sans membre présent, plus d'équipiers si un autre clan est là), construction
+par le premier clan complet, réparation et montée de niveau des modules, défense par vagues, nouvelles et courrier du clan. L'objectif `station`
+range l'équipe à côté de l'astéroïde ; deux équipes de compagnies différentes se battent.
+
+`lo-game::cbs::Yard` (`cbs/bots.rs`) change les astéroïdes communs pour eux ; `Society::clans` le donne avec le registre des clans, dans l'ordre
+des verrous (stations, puis clans). Les astéroïdes sont alors communs aussi pour un joueur seul, et le restent dès qu'un clan de bots a couru
+(`bot_clans`). Un joueur qui construit rend leurs modules aux clans en course ; celui qui tire sur une station de bots est connu du clan.
+
+Les ordres d'un joueur écrits dans le tchat du clan viendront avec le tchat ; le résumé destiné au modèle de langage n'est pas porté.
+
+Vérification : `crates/lo-bots/tests/society.rs` (45 bots, cinq clans et un joueur qui abat des stations : bots, clans et astéroïdes identiques) et
+`tools/bots_diff/station_compare.py` (un joueur à côté d'un astéroïde où une équipe arrive et construit, sur les deux serveurs).
 
 ### Enchères des bots (`auction`, `lot_importance` et `settle_bot` de `bot/society.py`)
 
