@@ -100,7 +100,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 | `urgent_quests.py` | 282 | à porter | étape `game_diff urgent_*` réelle | `quest_tracker`, `event_calendar` |
 | `hitac_lottery.py` | 207 | à porter | étape `game_diff lottery` réelle | `loot`, `event_calendar` |
 | `return_pass.py` | 412 | à porter | étape `game_diff return_*` | `season`, `quest_tracker` |
-| `particle.py` (vol) | 650 | partiel (tout sauf le vol) | fixture `particle` + combat | monde, `lasers` |
+| `particle.py` | 704 | fait | fixture `particle`, `tools/shot_diff/particle_compare.py` et `particle_flight_compare.py` | — |
 | Reste saison/passes | `season.py`, `battle_pass.py` | partiel | étapes de passe existantes | boutique, `GameEvent` |
 
 ## 4. Panneau et client
@@ -125,7 +125,7 @@ les fonctions pures reçoivent une fixture `tools/<module>_diff/gen_fixture.py` 
 
 | Module | Lignes | État | Vérification | Dépendances |
 | --- | ---: | --- | --- | --- |
-| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes capacités et objets actifs faits ; tactiques d'équipe, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
+| `bot/` (72 fichiers) | 22 346 | en cours : fiches, économie, activités, décisions, vie hors carte et vaisseaux sur les cartes, capacités et objets actifs faits ; tactiques d'équipe, vie sociale et tchat à porter | tests de `lo-bots` ; ensuite scénario réseau avec bots, `game_diff` TDM/SC | jeu interne sans socket, monde, modes |
 | `pilot/` (26 fichiers) | 4 472 | **hors périmètre** (décision du 25/12/2026) : le mode auto sera fait dans LibreOrbit-client | — | — |
 
 Les bots sont des clients internes (mêmes messages que le réseau, sans socket) ; le LLM reste optionnel et

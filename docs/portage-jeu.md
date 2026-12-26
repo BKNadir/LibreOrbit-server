@@ -877,7 +877,7 @@ et `MenuItemCooldownGroupTimerCommand` (état 2) partent avec le changement. Le 
 vaisseaux conservés), `UnstableModuleRestabiliseRequest` (garder les nouveaux attributs ou payer le coût de Salvage
 pour revenir aux précédents) et `UnstableModuleRecycleRequest` (le module démonté, retiré de sa configuration, l'Éclat
 rendu), avec la liste renvoyée à chaque fois et, si le module est équipé, l'équipement et `apply_stats`. La branche des
-canons de `particle.py` n'est pas portée : elle ne répond pas.
+canons de `particle.py` a été portée ensuite (voir « Canons à particules du joueur »).
 
 Vérifié : les chemins de refus (objet inconnu ou non instable) donnent le même message et le même journal que le fork.
 Les succès ont été comparés grâce à deux options de `tools/game_diff/compare.py` : `--item=<loot>` ajoute un objet au
@@ -1791,7 +1791,20 @@ immobilisation de Midas) et champ du Singularity Drive. Les briseurs et les lent
 `MapCmd::Jam` fait perdre la cible à ceux qui visent le bot et les empêche de le reprendre pendant 3 s.
 
 Limites : la carte ne sait pas qui un joueur a sélectionné, donc l'EMP d'un bot part si le joueur l'a touché récemment ; Backup Shields ne
-dépasse pas le bouclier maximal du vaisseau. Le tir des canons à particules **du joueur** n'est toujours pas porté (`particle.py`, vol).
+dépasse pas le bouclier maximal du vaisseau.
 
 Vérification : `crates/lo-bots/tests/ship.rs` (chasse, riposte, fuite, boîtes, compagnies, soin, défense, poison, renvoi de dégâts, chaque objet actif, chaque canon) et `tools/bots_diff/ships_compare.py` (même pack
 et même état sur les deux serveurs, un joueur regarde : apparences comparées, messages comptés ; les tirages diffèrent, donc les nombres aussi).
+
+### Canons à particules et Singularity Drive du joueur (`particle.py`, classe `Shot`)
+
+`lo-net::particles` : choix et tir d'un slug ou d'un GSP depuis la barre, refus notés dans le journal, recharges des groupes 60 et 61, tir
+automatique avec les lasers (CPU RG-SL et AGS-X), éclats de Helios, corrosion de Nidhogg (elle augmente tous les dégâts du pilote sur la cible,
+`Blow.more`), chaîne d'Indra, immobilisation de Midas, champ du Singularity Drive et ses changements par le Strike Resonator (Expansion, Collapse,
+Evernight, Aftershock, Stagnation, Adhesion), Quantum Amplifier de l'Hyperion. Les dégâts sont dans `lo-game::particle` (`cannon_shot`,
+`drive_power`, `resonate`) et `lo-game::resonator` (`strike_mods`). Comme dans OpenOrbit, ces armes visent les aliens et les vaisseaux des
+bots, pas un autre joueur ; les briseurs et les lentilles des bots comptent (`Defense.shell`), et leurs alliés sont épargnés si le panneau le demande.
+
+Vérification : `tools/shot_diff/particle_compare.py` (mêmes tirs et mêmes champs avec la même graine) et `tools/shot_diff/particle_flight_compare.py`
+(en jeu sur les deux serveurs : messages, refus, recharges, fin des effets). La première a révélé un bug plus ancien, corrigé : le bonus de vaisseau
+d'un Strike Resonator neuf n'était pas tiré comme `random.randrange` avec un pas.

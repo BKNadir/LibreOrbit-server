@@ -200,3 +200,25 @@ fn same_as_openorbit() {
         "resources after"
     );
 }
+
+/// The numbers of `particle.Shot.resonate` for a field of 100 a second over 8 s and 600 units.
+#[test]
+fn a_strike_resonator_changes_the_field() {
+    use lo_game::particle::resonate;
+    let field = |mods: &[(&str, f64)]| {
+        let mods: Vec<_> = mods.iter().map(|m| (m.0.to_string(), m.1)).collect();
+        resonate(100.0, 600.0, 8.0, &mods)
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} instead of {b}");
+    let plain = field(&[]);
+    assert_eq!((plain.sec, plain.damage, plain.area), (8.0, 100.0, 600.0));
+    let longer = field(&[("damage", 10.0), ("evernight", 20.0)]);
+    near(longer.sec, 12.0);
+    near(longer.damage, 100.0 * 1.1 * 1.2 * 8.0 / 12.0);
+    let burst = field(&[("damage", 0.0), ("aftershock", 0.0)]);
+    near(burst.damage, 75.0);
+    assert_eq!(burst.after, Some((200.0, 900.0)));
+    let follower = field(&[("damage", 0.0), ("adhesion", 20.0)]);
+    assert!(follower.follows);
+    near(follower.damage, 80.0);
+}

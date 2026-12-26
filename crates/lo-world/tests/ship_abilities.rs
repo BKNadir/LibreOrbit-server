@@ -128,6 +128,10 @@ fn a_marked_alien_takes_more_and_a_weak_shield_melts_faster() {
     );
     m.strike(P, id, &shot, 0.0);
     assert_eq!(left(&m, id), (8450, 2200));
+    // corroded by the pilot's own cannon: 10% more on top
+    let corroded = Blow { more: 0.1, ..shot };
+    m.strike(P, id, &corroded, 0.0);
+    assert_eq!(left(&m, id), (7850, 1600));
 }
 
 #[test]

@@ -35,6 +35,8 @@ pub struct Blow {
     pub hull_only: bool,
     /// An explosion's exact shares of the shield and the hull.
     pub split: Option<(i64, i64)>,
+    /// Nidhogg's corrosion: this part more damage.
+    pub more: f64,
     /// The particle cannon's kind, for its look.
     pub cannon: i64,
     /// The share of the drained shield that does not go to the shooter.
@@ -79,6 +81,7 @@ impl Around {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Aim {
     pub distance: f64,
+    pub at: crate::Pos,
     pub name: String,
     /// The alien's row; `None` for a player's ship.
     pub data: Option<serde_json::Value>,
@@ -100,6 +103,8 @@ pub struct AimedShip {
     pub evasion: f64,
     /// `laser_taken`: a ratio added to 1.
     pub laser_taken: f64,
+    /// A bot's ship, and what it keeps off.
+    pub shell: Option<crate::msg::Shell>,
 }
 
 /// The outcome of an attack.
@@ -127,6 +132,7 @@ impl MapState {
         if let Some(a) = self.aliens.get(&target) {
             return (a.hp > 0 && !a.kind.friendly).then(|| Aim {
                 distance: a.pos(now).distance(from),
+                at: a.pos(now),
                 name: a.kind.name.clone(),
                 data: Some(a.kind.data.clone()),
                 faction: 0,
@@ -136,6 +142,7 @@ impl MapState {
         let s = self.ships.get(&target)?;
         (s.alive && s.player != player && now >= s.jammed).then(|| Aim {
             distance: s.pos(now).distance(from),
+            at: s.pos(now),
             name: s.name.clone(),
             data: None,
             faction: s.faction,
@@ -147,6 +154,7 @@ impl MapState {
                 clan: s.stance.clan,
                 evasion: s.defense.evasion,
                 laser_taken: s.defense.laser_taken,
+                shell: s.defense.shell,
             }),
         })
     }
@@ -178,10 +186,14 @@ impl MapState {
         // Target Marker, an infection: the pilots' hits do more
         let marked = self.aliens.get(&target).map(|a| {
             (
-                1.0 + a.effects.damage_bonus(now),
+                1.0 + a.effects.damage_bonus(now) + blow.more,
                 a.effects.shield_damage(now),
             )
         });
+        if marked.is_none() && blow.more > 0.0 {
+            blow.damage = (blow.damage as f64 * (1.0 + blow.more)) as i64;
+            blow.shield = (blow.shield as f64 * (1.0 + blow.more)) as i64;
+        }
         if let Some((more, melt)) = marked.filter(|_| !blow.hull_only) {
             blow.damage = (blow.damage as f64 * more) as i64;
             blow.shield = (blow.shield as f64 * more) as i64;

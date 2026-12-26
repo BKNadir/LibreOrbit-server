@@ -54,6 +54,17 @@ fn loaded(p: &Profile) -> (String, i64) {
     (ammo.as_str().unwrap_or("").to_string(), n as i64)
 }
 
+/// Notes a cooldown group's end in the profile -> its milliseconds.
+fn set_timer(p: &mut Profile, group: i64, now: f64, sec: f64) -> i64 {
+    let ms = (sec * 1000.0) as i64;
+    if !p.d[items::TIMERS].is_object() {
+        p.d[items::TIMERS] = json!({});
+    }
+    p.d[items::TIMERS][group.to_string()] = json!([now + sec, ms]);
+    p.mark_dirty();
+    ms
+}
+
 /// `cooldown`: starts the item's cooldown group -> its group, end and message.
 fn start_cooldown(c: &shot::Ctx, p: &mut Profile, loot: &str) -> Option<(i64, f64, Msg)> {
     let (group, sec) = items::item_cooldown(c.items, loot)?;
@@ -65,12 +76,8 @@ fn start_cooldown(c: &shot::Ctx, p: &mut Profile, loot: &str) -> Option<(i64, f6
         sec *= extras::mine_factor(c.items, p) * (1.0 + own).max(0.0);
     }
     sec *= c.settings.multiplier("skill_cooldown", Some("item"));
-    let (group, ms) = (group.as_i64().unwrap_or(0), (sec * 1000.0) as i64);
-    if !p.d[items::TIMERS].is_object() {
-        p.d[items::TIMERS] = json!({});
-    }
-    p.d[items::TIMERS][group.to_string()] = json!([c.now + sec, ms]);
-    p.mark_dirty();
+    let group = group.as_i64().unwrap_or(0);
+    let ms = set_timer(p, group, c.now, sec);
     Some((group, c.now + sec, shot::timer_msg(group, ms, true)))
 }
 
@@ -124,6 +131,22 @@ impl Session {
         waiting.retain(|(g, _)| *g != group);
         waiting.push((group, end));
         Some(msg)
+    }
+
+    /// `particle.cool`: a cooldown group without an item of its own.
+    pub(crate) fn particle_cool(
+        &mut self,
+        c: &shot::Ctx,
+        p: &mut Profile,
+        group: i64,
+        sec: f64,
+    ) -> Msg {
+        let sec = sec * c.settings.multiplier("skill_cooldown", Some("particle"));
+        let ms = set_timer(p, group, c.now, sec);
+        let waiting = self.gear.waiting.get_or_insert_default();
+        waiting.retain(|(g, _)| *g != group);
+        waiting.push((group, c.now + sec));
+        shot::timer_msg(group, ms, true)
     }
 
     pub(crate) fn ready(&self, p: &Profile, group: &Value, now: f64) -> bool {

@@ -489,6 +489,7 @@ impl Session {
         let at = self.with_stations(Some(here), |c| c.asset_pos(uid))?;
         Some(lo_world::Aim {
             distance: (at.0 - here.x).hypot(at.1 - here.y),
+            at: lo_world::Pos::new(at.0, at.1),
             name: String::new(),
             data: None,
             faction: 0,

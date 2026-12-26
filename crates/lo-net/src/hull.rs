@@ -471,6 +471,7 @@ impl Session {
             player_damage: game.settings.multiplier("player_damage", Some("pve")),
             undying: ability("undying"),
             last_stand,
+            shell: None,
         }
     }
 }

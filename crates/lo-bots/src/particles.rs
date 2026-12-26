@@ -315,6 +315,13 @@ impl Bot {
             .sum()
     }
 
+    pub fn shell(&self) -> lo_world::msg::Shell {
+        lo_world::msg::Shell {
+            points: ELEMENTS.map(|e| self.breaker_defense(e.0)),
+            lens: self.lens_defense(),
+        }
+    }
+
     /// The cannon and the slug that do the most damage among those it has slugs for.
     pub fn pick_slug(&self) -> Option<(String, String)> {
         let p = &self.catalog().particle;

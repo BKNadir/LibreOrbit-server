@@ -25,6 +25,7 @@ mod mines;
 mod modes;
 mod multiplayer;
 mod panel_channel;
+mod particles;
 mod pickup;
 mod player;
 mod pvp;
@@ -1447,6 +1448,7 @@ struct Session {
     jump_cpu: jumps::JumpCpu,
     hero_effects: mines::HeroEffects,
     tech: tech::Tech,
+    particles: particles::Particles,
     abilities: abilities::Abilities,
     /// The last state sent of the items whose counter depends on mines and Xenomit.
     gear_shown: std::collections::HashMap<String, Value>,
@@ -1741,6 +1743,7 @@ impl Session {
             jump_cpu: Default::default(),
             hero_effects: Default::default(),
             tech: Default::default(),
+            particles: Default::default(),
             abilities: Default::default(),
             gear_shown: Default::default(),
             wish: None,
@@ -2580,6 +2583,7 @@ impl Session {
                     self.jump_cpu_tick(now).await;
                     self.ability_tick(now).await;
                     self.tech_tick(now).await;
+                    self.particle_tick(now).await;
                     let sums = self
                         .hits
                         .lock()
@@ -10356,6 +10360,7 @@ impl Session {
             (self.opening, self.warp) = (None, None);
             self.jump_cpu = jumps::JumpCpu::new(now);
             self.tech = tech::Tech::new(game, map_id, now);
+            self.particles = Default::default();
             self.abilities = abilities::Abilities::new(game, now);
         }
         self.gate_enter(map_id, now);

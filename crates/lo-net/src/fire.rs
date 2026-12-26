@@ -463,6 +463,9 @@ impl Session {
         if !pilot {
             self.auto_launcher(target, now).await;
         }
+        if !module {
+            self.particle_auto(target, now).await;
+        }
     }
 
     /// Starts a cooldown group's countdown; its end is sent when no newer shot restarted it.
@@ -519,10 +522,11 @@ impl Session {
     pub(crate) async fn strike(
         &mut self,
         target: i64,
-        blow: lo_world::Blow,
+        mut blow: lo_world::Blow,
         npc: Option<&Value>,
         now: f64,
     ) {
+        blow.more = self.corrosion(target, now);
         let Some(player) = self.map.as_ref().map(|l| l.player) else {
             return;
         };
@@ -746,6 +750,10 @@ impl Session {
         let game = self.game.clone();
         let kind = match lo_game::combat_items::ammo_kind(&game.items, item) {
             Some(k @ ("laser" | "rocket" | "launcher")) => k,
+            Some(k @ ("slug" | "gsp")) => {
+                self.particle_menu(item, k, action).await;
+                return Ok(true);
+            }
             _ => return Ok(false),
         };
         if !(0..=1).contains(&action) {

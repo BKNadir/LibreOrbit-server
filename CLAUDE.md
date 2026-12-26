@@ -36,7 +36,8 @@ client. The goal: the same behaviour as OpenOrbit (strict parity with the fork, 
     safe zone, rockets, mines, fireworks, sprays; what each client receives, about 3 minutes, `--only=<name>[,<name>]` for some; run it
     without other load, or the logins are late and the steps are lost; damage is random, so the number of hits varies);
   * the pilot's shots: `tools/shot_diff/compare.py <OpenOrbit>` (same seeded salvos: hull and shield damage, critical hits, beam color,
-    range, the ammo taken when one runs out);
+    range, the ammo taken when one runs out); `particle_compare.py <OpenOrbit>` beside it does the same for the particle cannons and the
+    Singularity Drive, `particle_flight_compare.py <OpenOrbit> <libreorbit> <lo-probe> .` fires them in the game (about 60 s);
   * galaxy gates: `tools/gate_diff/compare.py <OpenOrbit> <libreorbit> <lo-probe> .` (last wave, rewards, Hades, preparation, Dispatch;
     about 100 s; which Sibelon destroys the guest is random: 2 differences on its name, in the kill screen and in gs.log, are expected
     from time to time; OpenOrbit may also send a prepared gate's portal after the reply, when its world loop is in a step); every wave of every gate with one seed in `crates/lo-game/tests/gate_run.rs` (fixture from `gen_fixture.py`);

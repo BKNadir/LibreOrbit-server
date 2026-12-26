@@ -19,6 +19,21 @@ pub struct Resonator {
     pub client_items: Value,
 }
 
+/// `effect_value`: an attribute's value at a tier, in percent.
+fn effect_value(e: &Value, tier: i64) -> f64 {
+    let all = e["values"].as_array().into_iter().flatten();
+    let v: Vec<f64> = all.filter_map(Value::as_f64).collect();
+    let Some([start, cap, step]) = v.last_chunk::<3>() else {
+        return 0.0;
+    };
+    let steps = (tier - 1) as f64;
+    if e["name"] == "adhesion" {
+        // it falls with the tier: start, floor, step
+        return (v[0] - v[2] * steps).max(v[1]) / 100.0;
+    }
+    (start + steps * step).min(*cap) / 100.0
+}
+
 impl Resonator {
     pub fn load(data: &GameData) -> Result<Resonator, String> {
         let d = data
@@ -175,6 +190,50 @@ impl Resonator {
         p.d.get("resonators")?.get(iid.to_string())?.as_object()
     }
 
+    /// `strike_mods`: what the active Strike Resonator changes in the drive's field, in percent, by name.
+    pub fn strike_mods(&self, p: &mut Profile, rng: &mut Random) -> Vec<(String, f64)> {
+        let fitted: Vec<i64> = {
+            let config = p.config(None, None);
+            let ids = config.get("xeno_resonators");
+            let ids = ids.and_then(Value::as_array).into_iter().flatten();
+            ids.filter_map(Value::as_i64).collect()
+        };
+        let loot =
+            |p: &Profile, iid: i64| p.d["items"][iid.to_string()].as_str().map(str::to_string);
+        let strike = fitted.into_iter().filter_map(|i| Some((i, loot(p, i)?)));
+        let Some((iid, loot)) = strike
+            .filter(|(_, l)| self.kind_of(l) == Some("strike"))
+            .last()
+        else {
+            return Vec::new();
+        };
+        self.ensure(p, iid, rng);
+        let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
+        let level = self.level_of(&loot);
+        let row = rows(&self.d["levels"]);
+        let row = row.iter().find(|r| r["level"].as_i64() == Some(level));
+        let bp = row.and_then(|r| r["damage_bp"].as_f64()).unwrap_or(0.0);
+        let mut out = vec![("damage".to_string(), bp / 100.0)];
+        let model = self.model(p.ship(None)["lootId"].as_str().unwrap_or(""));
+        let Some(st) = self.state(p, iid) else {
+            return out;
+        };
+        let whole = |k: &str| st.get(k).and_then(Value::as_i64).unwrap_or(0);
+        if whole("ship") != 0 && whole("ship") == model {
+            out.push(("ship".to_string(), whole("ship_bp") as f64 / 100.0));
+        }
+        let effects = rows(&self.d["effects"]["strike"]);
+        let known = effects
+            .iter()
+            .find(|e| e["effect"].as_i64() == Some(whole("effect")));
+        if let Some(e) = known {
+            let tier = st.get("tier").and_then(Value::as_i64).unwrap_or(1);
+            let name = e["name"].as_str().unwrap_or("").to_string();
+            out.push((name, effect_value(e, tier)));
+        }
+        out
+    }
+
     /// `_model`: the client's model id of a ship item.
     fn model(&self, loot: &str) -> i64 {
         self.client_items["items"]
@@ -205,7 +264,8 @@ impl Resonator {
         let ship = rng.choice(&ships).clone();
         (
             self.model(&ship),
-            rng.randrange(lo, hi + 1).div_euclid(step) * step,
+            // Python's `randrange` with a step
+            lo + step * rng.randrange(0, (hi - lo) / step + 1),
         )
     }
 

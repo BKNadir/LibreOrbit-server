@@ -223,6 +223,36 @@ impl Stance {
     }
 }
 
+/// What a bot's breakers keep off of the cannons of each element (`ELEMENTS`), and its lenses of the drives.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shell {
+    pub points: [f64; 4],
+    pub lens: f64,
+}
+
+impl Shell {
+    pub const ELEMENTS: [&str; 4] = ["aurum", "corrosive", "thermal", "electro"];
+
+    fn left(damage: f64, points: f64, half: f64) -> f64 {
+        const CAP: f64 = 0.6;
+        if points <= 0.0 {
+            return damage;
+        }
+        damage * (1.0 - (points / (points + half)).min(CAP))
+    }
+
+    pub fn after_cannon(&self, damage: f64, element: &str) -> f64 {
+        const HALF: f64 = 5000.0;
+        let n = Shell::ELEMENTS.iter().position(|e| *e == element);
+        Shell::left(damage, n.map_or(0.0, |n| self.points[n]), HALF)
+    }
+
+    pub fn after_drive(&self, damage: f64) -> f64 {
+        const HALF: f64 = 2000.0;
+        Shell::left(damage, self.lens, HALF)
+    }
+}
+
 /// What protects a ship: its session computes it from the profile and refreshes it every second.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Defense {
@@ -265,6 +295,8 @@ pub struct Defense {
     pub undying: f64,
     /// Last Stand is set.
     pub last_stand: bool,
+    /// A bot's breakers and lenses; `None` for a player.
+    pub shell: Option<Shell>,
 }
 
 impl Default for Defense {
@@ -294,6 +326,7 @@ impl Default for Defense {
             player_damage: 1.0,
             undying: 0.0,
             last_stand: false,
+            shell: None,
         }
     }
 }

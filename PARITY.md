@@ -13,7 +13,7 @@ Légende : `[x]` identique · `[~]` partiel · `[ ]` à faire · `[!]` BLOQUÉ o
 
 - Requêtes du protocole : **308 / 308** cases cochées, 0 BLOQUÉES, soit **295 / 295** requêtes distinctes (une requête traitée par deux modules a deux cases).
 - Protocole texte (`LegacyModule`) : **4 / 6** clés faites, 1 BLOQUÉE.
-- Modules Python : **65 complets**, 39 partiels,
+- Modules Python : **66 complets**, 38 partiels,
   21 à faire.
 
 ## 1. Protocole du serveur de jeu
@@ -537,7 +537,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `new_systems.py` | 115 | Armory Unlock, Hyperforge (listes, forge et recyclage réels, récompenses de cœurs), roster/ressources N.O.V.A., verrous du Singularity Drive ; reste l'équipement et l'effet des QFC sur le vaisseau, les capitaines et l'autopilote de carte |
 | [x] | `nova.py` | 297 | lo-game::nova (roster et énergie, commandes getRosterList/getResources/updateActiveCaptain/dismissCaptain/upgradePerk, recrues et embauche, amélioration des perks, indices ActivePerkUpdate, effets lus par `stats` ; `tools/game_diff` captain_* : roster vide, refus et équipement identiques, embauche de même forme, valeurs tirées non semées) |
 | [~] | `panel_channel.py` | 610 | lo-net::panel_channel et lo-game::panel_view : Boutique, Hangar, Skylab, Enchères et saisons du panneau pendant le jeu (`tools/panel_diff/channel_compare.py`, 252 étapes, 0 écart) ; restent les routes des bots |
-| [~] | `particle.py` | 704 | partie profil et intégration : rangs et qualité, tirages, instances, sous-attributs, outil de hangar, Restabilize, verrous du Singularity Drive, récompenses d'objets (`shop.reward` : objet, ligne de hangar, liste) ; fixture `particle` et `tools/game_diff` (Restabilize 0 différence, canon d'Armory même suite de messages) ; reste le vol (`Shot` : slugs, GSP, effets visuels) avec le monde |
+| [x] | `particle.py` | 704 | lo-game::particle (rangs et qualité, tirages, instances, sous-attributs, hangar, Restabilize, verrous du Singularity Drive, récompenses, dégâts des tirs) et lo-net::particles (slugs, GSP, CPU RG-SL et AGS-X, éclats, corrosion, chaîne, immobilisation, champ et Strike Resonator) ; fixture `particle`, `tools/game_diff`, `tools/shot_diff/particle_compare.py` (mêmes tirs semés) et `particle_flight_compare.py` (en jeu) |
 | [x] | `paths.py` | 77 | lo-core::Layout (`save`, `slots`, `slot_dir`, `panel.json`, `profile_path`, `settings_path`, `trash`, `legacy_profile`, templates) |
 | [ ] | `payment.py` | 218 | à porter |
 | [~] | `pet.py` | 1890 | connexion (réparation, HEAT) ; requêtes et monde à faire |
@@ -557,7 +557,7 @@ Une case par requête que le serveur sait recevoir, groupée par module Python q
 | [~] | `refraction_zone.py` | 31 | requêtes de veille (file et inscription) et état de file renvoyé au départ du monde (attach) ; rechargement de carte à faire |
 | [x] | `remote_accounts.py` | 127 | lo-gateway::accounts (jetons identiques à ceux du Python ; `tests/sign_in.rs`, `tools/gateway_diff`) |
 | [~] | `remote_gateway.py` | 697 | lo-gateway (`libreorbit gateway`, et `serve` quand l'accès à distance est actif ; `tools/gateway_diff`) ; le mode auto sera fait côté client |
-| [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; slots et équipement du hangar, effets sur le vaisseau et démontage à faire |
+| [~] | `resonator.py` | 337 | enregistrements (`ensure`, bonus de vaisseau des Strike), configuration, inventaire par lots, Intensify (quatre matières, niveau suivant, effet aléatoire aux niveaux 6/7), opérations Activate/Select/Calibrate, lignes de hangar ; `tools/game_diff` xeno_* ; bonus et effets du Strike sur le champ du Singularity Drive (`particle_compare.py`) ; protection de l'Aegis du joueur et démontage à faire |
 | [ ] | `return_pass.py` | 412 | à porter |
 | [x] | `reward_renewal.py` | 166 | lo-game::reward_renewal (`crates/lo-game/tests/reward_renewal.rs`, fixture de `tools/reward_diff/gen_fixture.py`) |
 | [ ] | `save_migration.py` | 470 | à porter |
@@ -1114,7 +1114,7 @@ copiée dans le dépôt (4,6 Go).
 
 ## 8. Conditions de fin
 
-- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **120 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 65 modules complets sur 125)
+- [ ] Toutes les cases ci-dessus cochées ou marquées BLOQUÉ — **120 restent à faire** (308 requêtes cochées, 0 BLOQUÉES, 66 modules complets sur 125)
 - [x] Front copié en entier dans `frontend/openorbit/` et versionné (`git ls-files`, 173 fichiers : 172 d'OpenOrbit + `libreorbit.js`)
 - [x] `libreorbit` démarre seul : jeu, tchat et panneau, sans Python (`libreorbit serve` vérifié le 30-11 : 8077/8081/7771/8090 ouverts)
 - [x] `cargo build --release`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt --all --check` verts

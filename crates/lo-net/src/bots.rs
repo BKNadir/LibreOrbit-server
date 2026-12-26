@@ -407,6 +407,7 @@ impl Fleet {
                 reflect: e.guard.reflect,
                 undying: e.guard.undying,
                 last_stand: e.guard.last_stand,
+                shell: Some(self.crowd.bots[e.bot].shell()),
                 ..Defense::default()
             }),
         });

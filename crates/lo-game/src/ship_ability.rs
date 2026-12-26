@@ -99,6 +99,23 @@ pub fn state_of<'a>(p: &'a mut Profile, item: &str) -> &'a mut Map<String, Value
     row.as_object_mut().expect("ability")
 }
 
+/// `take`: an effect that applies once, to the next shot -> its value, or 0.
+pub fn take(items: &ItemData, p: &mut Profile, key: &str) -> f64 {
+    for item in ship_items(items, p) {
+        if !effect_def(items, p, &item).contains_key(key) {
+            continue;
+        }
+        let own = state(p).get_mut(&item).and_then(Value::as_object_mut);
+        let Some(own) = own.filter(|s| s.get("pending").is_some_and(lo_save::truthy)) else {
+            continue;
+        };
+        let value = own.shift_remove("pending");
+        p.mark_dirty();
+        return value.and_then(|v| v.as_f64()).unwrap_or(0.0);
+    }
+    0.0
+}
+
 /// `charge`: one more charge for the abilities filled by `kind` (`kills`, `chain`).
 pub fn charge(items: &ItemData, p: &mut Profile, kind: &str, n: f64) {
     for item in ship_items(items, p) {

@@ -50,6 +50,64 @@ pub fn slot_of(loot: &str) -> Option<&'static str> {
     None
 }
 
+/// What a ship's drives do together: how many, the damage of a second, the field's radius, the best one's look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrivePower {
+    pub count: i64,
+    pub damage: f64,
+    pub area: f64,
+    pub best: i64,
+}
+
+/// A Singularity Drive's field once the Strike Resonator changed it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Field {
+    pub sec: f64,
+    pub damage: f64,
+    pub area: f64,
+    pub slow: f64,
+    pub follows: bool,
+    /// Aftershock: the damage at the end, and its reach.
+    pub after: Option<(f64, f64)>,
+}
+
+/// `resonate`: `strike` has the resonator's values in percent, by name.
+pub fn resonate(damage: f64, area: f64, sec: f64, strike: &[(String, f64)]) -> Field {
+    let get = |k: &str| strike.iter().find(|a| a.0 == k).map(|a| a.1);
+    let mut f = Field {
+        sec,
+        damage,
+        area,
+        slow: 0.0,
+        follows: false,
+        after: None,
+    };
+    if strike.is_empty() {
+        return f;
+    }
+    let own = get("damage").unwrap_or(0.0) + get("ship").unwrap_or(0.0);
+    let mut total = 1.0 + own / 100.0;
+    if let Some(v) = get("collapse") {
+        (f.sec, total) = (sec * 0.9, total * (1.0 + v / 100.0));
+    } else if let Some(v) = get("evernight") {
+        (f.sec, total) = (sec * 1.5, total * (1.0 + v / 100.0));
+    } else if let Some(v) = get("aftershock") {
+        total *= 1.0 + v / 100.0;
+    }
+    f.damage = damage * total * sec / f.sec;
+    f.area = area * (1.0 + get("expansion").unwrap_or(0.0) / 100.0);
+    if get("aftershock").is_some() {
+        f.after = Some((f.damage * 0.25 * f.sec, f.area * 1.5));
+        f.damage *= 0.75;
+    }
+    f.slow = get("stagnation").unwrap_or(0.0) / 100.0;
+    if let Some(v) = get("adhesion") {
+        f.follows = true;
+        f.damage *= 1.0 - v / 100.0;
+    }
+    f
+}
+
 /// `is_item`: a cannon, breaker, drive or lens.
 pub fn is_item(loot: &str) -> bool {
     slot_of(loot).is_some()
@@ -467,6 +525,94 @@ impl Particle {
                     .and_then(Value::as_str)
                     == Some(element)
             })
+    }
+
+    /// The roll of `fire_cannon`: the damage of a shot that hits, before the target's defense, and whether it is a critical one. `bonus`:
+    /// the ship's own (`cannon_hit`, `top`).
+    pub fn cannon_shot(
+        &self,
+        items: &ItemData,
+        p: &mut Profile,
+        iid: i64,
+        slug: &str,
+        bonus: (f64, f64),
+        rng: &mut Random,
+    ) -> Option<(f64, bool)> {
+        let c = &self.d["cannon_common"];
+        let num = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let element = self.d["slugs"][slug]["element"].as_str().unwrap_or("");
+        let attrs = self.attrs(p, iid, rng);
+        let attr = |name: String| {
+            let found = attrs.iter().rev().find(|a| a.0 == name);
+            found.map_or(0.0, |a| a.1)
+        };
+        let chance = 1.0 + attr(format!("cannon_hit_chance_{element}")) / 100.0 + bonus.0;
+        if rng.random() >= num(&c["hit"]) * chance {
+            return None;
+        }
+        let ship = p.ship(None)["lootId"].as_str().map(str::to_string);
+        let level = 1.0 + 0.005 * (Self::level(p, iid) - 1) as f64;
+        let own = match element {
+            "corrosive" => "cannon_corrosive_damage",
+            "electro" => "cannon_electro_damage",
+            "aurum" => "cannon_damage_aurum",
+            _ => "cannon_damage_thermal",
+        };
+        // drawn before the breakers' own attributes, which may be rolled here
+        let range = &c["damage_range"];
+        let luck = rng.uniform(num(&range[0]), num(&range[1]));
+        let more = attr(own.to_string())
+            + attr(format!("cannon_damage_npc_{element}"))
+            + self.shield_npc(p, element, rng);
+        let mut damage = self.base_damage(items, p, iid, ship.as_deref())
+            * level
+            * num(&self.d["slugs"][slug]["multiplier"])
+            * (luck * (1.0 + more / 100.0))
+            * (1.0 + bonus.1);
+        let strike = num(&c["crit"]) + attr(format!("cannon_strike_{element}")) / 100.0;
+        let crit = rng.random() < strike;
+        if crit {
+            let more = attr(format!("cannon_strike_damage_{element}")) / 100.0;
+            damage *= 1.0 + num(&c["crit_damage"]) + more;
+        }
+        Some((damage, crit))
+    }
+
+    /// `drive_power`: the fitted drives together.
+    pub fn drive_power(&self, p: &mut Profile, rng: &mut Random) -> DrivePower {
+        let num = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let rules = &self.d["drive_common"];
+        let ids = Self::equipped(p, "drive", None, None);
+        let row = |p: &Profile, iid: i64| {
+            let loot = p.d["items"][iid.to_string()].as_str().unwrap_or("");
+            self.d["drives"][loot].clone()
+        };
+        let rows: Vec<(i64, Value)> = ids.iter().map(|i| (*i, row(p, *i))).collect();
+        let big = |r: &Value| num(&r["shot"]) >= 2.0;
+        let n = rows.iter().filter(|r| big(&r.1)).count() as f64;
+        let mut out = DrivePower {
+            count: ids.len() as i64,
+            damage: 0.0,
+            area: num(&rules["area"]),
+            best: 1,
+        };
+        let mut set = 1.0;
+        for s in rules["set"].as_array().into_iter().flatten() {
+            if n >= num(&s[0]) {
+                (set, out.area) = (num(&s[1]), num(&s[2]));
+            }
+        }
+        for (iid, r) in &rows {
+            let attrs = self.attrs(p, *iid, rng);
+            let own = attrs.iter();
+            let own = own.filter(|a| a.0 == "drive_damage" || a.0 == "drive_damage_npc");
+            let more: f64 = own.map(|a| a.1).sum();
+            let level = 1.0 + 0.005 * (Self::level(p, *iid) - 1) as f64;
+            let damage = num(&r["damage"]) * level * (1.0 + more / 100.0);
+            out.damage += damage * if big(r) { set } else { 1.0 };
+            out.best = out.best.max(r["shot"].as_i64().unwrap_or(1));
+        }
+        out
     }
 
     /// `shield_npc`: the equipped breakers' damage bonus against aliens of an element.
